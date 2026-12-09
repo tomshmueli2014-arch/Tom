@@ -1,0 +1,620 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { PITCH, StadiumAtmosphere } from './types';
+
+/**
+ * Local uploaded web assets stored in /public:
+ * - /models/football-player.glb (rigged Mixamo footballer with 22 mocap animations)
+ * - /models/ball.glb (3D FIFA soccer ball model)
+ * - /models/stadium.glb (3D football stadium model)
+ * - /models/crowd-spectator.glb (Khronos 3D human spectator model)
+ * - /hdr/*.hdr (Poly Haven midday, sunset, and night HDRI skies)
+ * - /textures/grass/*.jpg (Poly Haven PBR leafy grass textures)
+ * - /textures/seats.jpg, concrete.jpg (stadium textures)
+ */
+export const UPLOADED_ASSETS = {
+  skyMidday: '/hdr/orlando_stadium_1k.hdr',
+  skySunset: '/hdr/stadium_01_1k.hdr',
+  skyNight: '/hdr/clarens_night_01_1k.hdr',
+  ballGlb: '/models/ball.glb',
+  ballonDorGlb: '/models/ballondor.glb',
+  playerGlb: '/models/football-player.glb',
+  playerAnimsGlb: '/models/player-animations.glb',
+  stadiumGlb: '/models/stadium.glb',
+  crowdGlb: '/models/crowd-spectator.glb',
+  grassDiff: '/textures/grass/diff.jpg',
+  grassNor: '/textures/grass/nor.jpg',
+  grassRough: '/textures/grass/rough.jpg',
+  seatsTex: '/textures/seats.jpg',
+  concreteTex: '/textures/concrete.jpg',
+  skillConeGlb: '/models/skill/traffic-cone.glb',
+  skillMannequinGlb: '/models/skill/mannequin.glb',
+  skillTargetGlb: '/models/skill/target-round.glb',
+  skillPylonGlb: '/models/skill/pylon.glb',
+  skillFlagGlb: '/models/skill/flag-pole.glb',
+} as const;
+
+export type HeadVariantKey =
+  | 'head_messi'
+  | 'head_ronaldo'
+  | 'head_pele'
+  | 'head_maradona'
+  | 'head_cruyff'
+  | 'head_zidane'
+  | 'head_ronaldinho'
+  | 'head_mbappe'
+  | 'head_haaland'
+  | 'head_henry'
+  | 'head_maldini'
+  | 'head_bellingham'
+  | 'head_vinicius'
+  | 'head_rodri'
+  | 'head_neymar'
+  | 'head_salah'
+  | 'head_debruyne'
+  | 'head_kane'
+  | 'head_alisson'
+  | 'head_courtois'
+  | 'head_buffon'
+  | 'head_yashin'
+  | 'head_martinez'
+  | 'head_vandijk'
+  | 'head_lewandowski'
+  | 'head_beckham'
+  | 'head_yamal'
+  | 'head_saka'
+  | 'head_modric'
+  | 'head_pedri'
+  | 'head_palmer'
+  | 'head_custom'
+  | 'head_latino_1'
+  | 'head_latino_2'
+  | 'head_euro_1'
+  | 'head_euro_2'
+  | 'head_euro_3'
+  | 'head_afro_1'
+  | 'head_afro_2'
+  | 'head_afro_3'
+  | 'head_mena_1'
+  | 'head_youth_1'
+  | 'head_youth_2';
+
+const HEAD_URL_MAP: Record<HeadVariantKey, string> = {
+  head_messi: '/models/heads/head_messi.glb',
+  head_ronaldo: '/models/heads/head_ronaldo.glb',
+  head_pele: '/models/heads/head_pele.glb',
+  head_maradona: '/models/heads/head_maradona.glb',
+  head_cruyff: '/models/heads/head_cruyff.glb',
+  head_zidane: '/models/heads/head_zidane.glb',
+  head_ronaldinho: '/models/heads/head_ronaldinho.glb',
+  head_mbappe: '/models/heads/head_mbappe.glb',
+  head_haaland: '/models/heads/head_haaland.glb',
+  head_henry: '/models/heads/head_henry.glb',
+  head_maldini: '/models/heads/head_maldini.glb',
+  head_bellingham: '/models/heads/head_bellingham.glb',
+  head_vinicius: '/models/heads/head_vinicius.glb',
+  head_rodri: '/models/heads/head_rodri.glb',
+  head_neymar: '/models/heads/head_neymar.glb',
+  head_salah: '/models/heads/head_salah.glb',
+  head_debruyne: '/models/heads/head_debruyne.glb',
+  head_kane: '/models/heads/head_kane.glb',
+  head_alisson: '/models/heads/head_alisson.glb',
+  head_courtois: '/models/heads/head_courtois.glb',
+  head_buffon: '/models/heads/head_buffon.glb',
+  head_yashin: '/models/heads/head_yashin.glb',
+  head_martinez: '/models/heads/head_martinez.glb',
+  head_vandijk: '/models/heads/head_vandijk.glb',
+  head_lewandowski: '/models/heads/head_lewandowski.glb',
+  head_beckham: '/models/heads/head_beckham.glb',
+  head_yamal: '/models/heads/head_yamal.glb',
+  head_saka: '/models/heads/head_saka.glb',
+  head_modric: '/models/heads/head_modric.glb',
+  head_pedri: '/models/heads/head_pedri.glb',
+  head_palmer: '/models/heads/head_palmer.glb',
+  head_custom: '/models/heads/head_custom.glb',
+  head_latino_1: '/models/heads/head_latino_1.glb',
+  head_latino_2: '/models/heads/head_latino_2.glb',
+  head_euro_1: '/models/heads/head_euro_1.glb',
+  head_euro_2: '/models/heads/head_euro_2.glb',
+  head_euro_3: '/models/heads/head_euro_3.glb',
+  head_afro_1: '/models/heads/head_afro_1.glb',
+  head_afro_2: '/models/heads/head_afro_2.glb',
+  head_afro_3: '/models/heads/head_afro_3.glb',
+  head_mena_1: '/models/heads/head_mena_1.glb',
+  head_youth_1: '/models/heads/head_youth_1.glb',
+  head_youth_2: '/models/heads/head_youth_2.glb',
+};
+
+const CORE_HEAD_KEYS: HeadVariantKey[] = [
+  'head_messi',
+  'head_ronaldo',
+  'head_courtois',
+  'head_alisson',
+  'head_buffon',
+  'head_yashin',
+  'head_martinez',
+  'head_bellingham',
+  'head_vinicius',
+  'head_mbappe',
+  'head_yamal',
+  'head_custom',
+  'head_latino_1',
+  'head_latino_2',
+  'head_euro_1',
+  'head_euro_2',
+  'head_euro_3',
+  'head_afro_1',
+  'head_afro_3',
+  'head_mena_1',
+  'head_youth_1',
+  'head_youth_2',
+];
+
+const globalHeadCache: HeadTemplateMap = {};
+const globalHeadInflight = new Map<HeadVariantKey, Promise<THREE.Group | null>>();
+let globalPlayerTemplateCache: PlayerTemplateAsset | null = null;
+let globalPlayerTemplateInflight: Promise<PlayerTemplateAsset | null> | null = null;
+let globalBallonDorCache: THREE.Group | null = null;
+let globalBallonDorInflight: Promise<THREE.Group | null> | null = null;
+
+export type HeadTemplateMap = Partial<Record<HeadVariantKey, THREE.Group>>;
+
+export interface PlayerTemplateAsset {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+  headTemplates?: HeadTemplateMap;
+}
+
+export interface SkillArenaAssetTemplates {
+  cone: THREE.Group | null;
+  mannequin: THREE.Group | null;
+  target: THREE.Group | null;
+  pylon: THREE.Group | null;
+  flag: THREE.Group | null;
+}
+
+export class AssetLoader {
+  private pmremGenerator: THREE.PMREMGenerator;
+  private rgbeLoader = new RGBELoader();
+  private gltfLoader = new GLTFLoader();
+  private skillLoadingManager = new THREE.LoadingManager();
+  private skillGltfLoader: GLTFLoader;
+  private texLoader = new THREE.TextureLoader();
+  private envCache = new Map<string, THREE.Texture>();
+  private defaultStudioEnv: THREE.Texture;
+  private skillAssetsCache: SkillArenaAssetTemplates | null = null;
+
+  constructor(renderer: THREE.WebGLRenderer) {
+    this.gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    this.skillLoadingManager.setURLModifier((url) =>
+      url.includes('Textures/colormap.png')
+        ? 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
+        : url,
+    );
+    this.skillGltfLoader = new GLTFLoader(this.skillLoadingManager);
+    this.skillGltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    this.pmremGenerator = new THREE.PMREMGenerator(renderer);
+    this.pmremGenerator.compileEquirectangularShader();
+    this.defaultStudioEnv = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+  }
+
+  public getDefaultEnv(): THREE.Texture {
+    return this.defaultStudioEnv;
+  }
+
+  public createProceduralSkyTexture(atmosphere: StadiumAtmosphere): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+
+    if (atmosphere === 'midday') {
+      grad.addColorStop(0.0, '#1e5aa8');
+      grad.addColorStop(0.45, '#599ae6');
+      grad.addColorStop(0.7, '#b5d6f7');
+      grad.addColorStop(1.0, '#2a3a2f');
+    } else if (atmosphere === 'sunset') {
+      grad.addColorStop(0.0, '#141d3d');
+      grad.addColorStop(0.35, '#563c73');
+      grad.addColorStop(0.58, '#d96f49');
+      grad.addColorStop(0.72, '#f4b56a');
+      grad.addColorStop(1.0, '#1e2620');
+    } else {
+      grad.addColorStop(0.0, '#040710');
+      grad.addColorStop(0.5, '#0b1426');
+      grad.addColorStop(0.75, '#17233a');
+      grad.addColorStop(1.0, '#091016');
+    }
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  public async loadStadiumSky(atmosphere: StadiumAtmosphere): Promise<{
+    background: THREE.Texture;
+    environment: THREE.Texture;
+    fromWeb: boolean;
+  }> {
+    const url =
+      atmosphere === 'midday'
+        ? UPLOADED_ASSETS.skyMidday
+        : atmosphere === 'sunset'
+        ? UPLOADED_ASSETS.skySunset
+        : UPLOADED_ASSETS.skyNight;
+
+    if (this.envCache.has(url)) {
+      const cached = this.envCache.get(url)!;
+      return { background: cached, environment: cached, fromWeb: true };
+    }
+
+    try {
+      const hdr = await this.withTimeout(
+        new Promise<THREE.DataTexture>((resolve, reject) => {
+          this.rgbeLoader.load(url, resolve, undefined, reject);
+        }),
+        10000,
+      );
+      const envMap = this.pmremGenerator.fromEquirectangular(hdr).texture;
+      hdr.dispose();
+      this.envCache.set(url, envMap);
+      return { background: envMap, environment: envMap, fromWeb: true };
+    } catch {
+      const fallback = this.createProceduralSkyTexture(atmosphere);
+      return { background: fallback, environment: this.defaultStudioEnv, fromWeb: false };
+    }
+  }
+
+  public createProceduralBall(): THREE.Group {
+    const group = new THREE.Group();
+    const geo = new THREE.SphereGeometry(PITCH.BALL_RADIUS, 28, 20);
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      roughness: 0.24,
+      metalness: 0.12,
+      envMapIntensity: 1.25,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return group;
+  }
+
+  public async loadUploadedBallModel(): Promise<THREE.Group | null> {
+    try {
+      const gltf = await this.withTimeout(
+        new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+          this.gltfLoader.load(UPLOADED_ASSETS.ballGlb, resolve, undefined, reject);
+        }),
+        10000,
+      );
+
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const maxDim = Math.max(size.x, size.y, size.z);
+      if (maxDim <= 0) return null;
+
+      const targetDiameter = PITCH.BALL_RADIUS * 2;
+      const scale = targetDiameter / maxDim;
+      model.scale.setScalar(scale);
+      model.position.copy(center).multiplyScalar(-scale);
+
+      model.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const m = child as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
+
+      const wrapper = new THREE.Group();
+      wrapper.add(model);
+      return wrapper;
+    } catch {
+      return null;
+    }
+  }
+
+  public async loadBallonDorModel(): Promise<THREE.Group | null> {
+    if (globalBallonDorCache) {
+      return globalBallonDorCache.clone(true);
+    }
+    if (!globalBallonDorInflight) {
+      globalBallonDorInflight = this.withTimeout(
+        new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+          this.gltfLoader.load(UPLOADED_ASSETS.ballonDorGlb, resolve, undefined, reject);
+        }),
+        15000,
+      )
+        .then((gltf) => {
+          gltf.scene.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              const m = child as THREE.Mesh;
+              m.castShadow = true;
+              m.receiveShadow = true;
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              mats.forEach((mat) => {
+                if (mat && (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                  (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.65;
+                }
+              });
+            }
+          });
+          globalBallonDorCache = gltf.scene;
+          return gltf.scene;
+        })
+        .catch(() => null)
+        .finally(() => {
+          globalBallonDorInflight = null;
+        });
+    }
+    const loaded = await globalBallonDorInflight;
+    return loaded ? loaded.clone(true) : null;
+  }
+
+  private headCache: HeadTemplateMap = globalHeadCache;
+
+  public async loadHeadTemplates(neededHeads?: HeadVariantKey[]): Promise<HeadTemplateMap> {
+    const requested = new Set<HeadVariantKey>(
+      neededHeads && neededHeads.length > 0 ? neededHeads : CORE_HEAD_KEYS,
+    );
+    requested.add('head_custom');
+
+    const keysToLoad = Array.from(requested).filter((k) => !this.headCache[k]);
+    if (keysToLoad.length > 0) {
+      await Promise.all(
+        keysToLoad.map(async (key) => {
+          const url = HEAD_URL_MAP[key];
+          if (!url) return;
+          let promise = globalHeadInflight.get(key);
+          if (!promise) {
+            promise = this.withTimeout(
+              new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+                this.gltfLoader.load(url, resolve, undefined, reject);
+              }),
+              25000,
+            )
+              .then((gltf) => {
+                this.headCache[key] = gltf.scene;
+                return gltf.scene;
+              })
+              .catch(() => null)
+              .finally(() => {
+                globalHeadInflight.delete(key);
+              });
+            globalHeadInflight.set(key, promise);
+          }
+          await promise;
+        }),
+      );
+    }
+
+    return this.headCache;
+  }
+
+  public async loadUploadedPlayerTemplate(_neededHeads?: HeadVariantKey[]): Promise<PlayerTemplateAsset | null> {
+    if (globalPlayerTemplateCache) {
+      return {
+        ...globalPlayerTemplateCache,
+        headTemplates: this.headCache,
+      };
+    }
+    if (globalPlayerTemplateInflight) {
+      return globalPlayerTemplateInflight;
+    }
+
+    globalPlayerTemplateInflight = (async () => {
+      try {
+        const [gltf, animGltf] = await Promise.all([
+          this.withTimeout(
+            new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((resolve, reject) => {
+              this.gltfLoader.load(UPLOADED_ASSETS.playerGlb, resolve, undefined, reject);
+            }),
+            45000,
+          ),
+          this.withTimeout(
+            new Promise<{ animations: THREE.AnimationClip[] }>((resolve, reject) => {
+              this.gltfLoader.load(UPLOADED_ASSETS.playerAnimsGlb, resolve, undefined, reject);
+            }),
+            45000,
+          ).catch(() => ({ animations: [] as THREE.AnimationClip[] })),
+        ]);
+        const loaded: PlayerTemplateAsset = {
+          scene: gltf.scene,
+          animations: animGltf.animations.length > 0 ? animGltf.animations : (gltf.animations || []),
+          headTemplates: this.headCache,
+        };
+        globalPlayerTemplateCache = loaded;
+        return loaded;
+      } catch {
+        return null;
+      } finally {
+        globalPlayerTemplateInflight = null;
+      }
+    })();
+
+    return globalPlayerTemplateInflight;
+  }
+
+  public async loadCrowdSpectatorAsset(): Promise<{
+    standingGeo: THREE.BufferGeometry;
+    cheeringGeo: THREE.BufferGeometry;
+    map: THREE.Texture | null;
+  } | null> {
+    try {
+      const gltf = await this.withTimeout(
+        new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+          this.gltfLoader.load(UPLOADED_ASSETS.crowdGlb, resolve, undefined, reject);
+        }),
+        10000,
+      );
+
+      let skinned: THREE.SkinnedMesh | null = null;
+      let fallbackMesh: THREE.Mesh | null = null;
+      gltf.scene.traverse((obj) => {
+        if (!skinned && (obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          skinned = obj as THREE.SkinnedMesh;
+        } else if (!fallbackMesh && (obj as THREE.Mesh).isMesh) {
+          fallbackMesh = obj as THREE.Mesh;
+        }
+      });
+
+      const foundSkinned = skinned as THREE.SkinnedMesh | null;
+      const foundMesh = fallbackMesh as THREE.Mesh | null;
+      const targetMesh: THREE.Mesh | null = foundSkinned ?? foundMesh;
+      if (!targetMesh) return null;
+
+      let map: THREE.Texture | null = null;
+      const mat = Array.isArray(targetMesh.material)
+        ? targetMesh.material[0]
+        : targetMesh.material;
+      if (mat && (mat as THREE.MeshStandardMaterial).map) {
+        map = (mat as THREE.MeshStandardMaterial).map!;
+        map.colorSpace = THREE.SRGBColorSpace;
+      }
+
+      const bakeMeshGeometry = (): THREE.BufferGeometry => {
+        gltf.scene.updateMatrixWorld(true);
+        const src = targetMesh.geometry;
+        const posAttr = src.attributes.position as THREE.BufferAttribute;
+        const baked = new THREE.BufferGeometry();
+        if (src.index) baked.setIndex(src.index.clone());
+        if (src.attributes.uv) baked.setAttribute('uv', src.attributes.uv.clone());
+
+        const outPos = new Float32Array(posAttr.count * 3);
+        const v = new THREE.Vector3();
+        if (foundSkinned) {
+          foundSkinned.skeleton.update();
+          for (let i = 0; i < posAttr.count; i++) {
+            v.fromBufferAttribute(posAttr, i);
+            foundSkinned.applyBoneTransform(i, v);
+            v.applyMatrix4(foundSkinned.matrixWorld);
+            outPos[i * 3] = v.x;
+            outPos[i * 3 + 1] = v.y;
+            outPos[i * 3 + 2] = v.z;
+          }
+        } else {
+          for (let i = 0; i < posAttr.count; i++) {
+            v.fromBufferAttribute(posAttr, i).applyMatrix4(targetMesh.matrixWorld);
+            outPos[i * 3] = v.x;
+            outPos[i * 3 + 1] = v.y;
+            outPos[i * 3 + 2] = v.z;
+          }
+        }
+        baked.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+        baked.computeBoundingBox();
+        const box = baked.boundingBox;
+        if (box) {
+          const cx = (box.min.x + box.max.x) * 0.5;
+          const cz = (box.min.z + box.max.z) * 0.5;
+          const h = Math.max(0.05, box.max.y - box.min.y);
+          const s = 1.68 / h;
+          baked.translate(-cx, -box.min.y, -cz);
+          baked.scale(s, s, s);
+        }
+        baked.computeVertexNormals();
+        baked.computeBoundingSphere();
+        return baked;
+      };
+
+      // Pose A: standing / ready spectator straight from GLB pose
+      const standingGeo = bakeMeshGeometry();
+
+      // Pose B: raise both shoulder joints upward into a realistic cheering pose
+      const armR = gltf.scene.getObjectByName('Skeleton_arm_joint_R');
+      const armL = gltf.scene.getObjectByName('Skeleton_arm_joint_L__4_');
+      if (armR) armR.rotateZ(-1.35);
+      if (armL) armL.rotateZ(1.35);
+      const cheeringGeo = bakeMeshGeometry();
+
+      return { standingGeo, cheeringGeo, map };
+    } catch {
+      return null;
+    }
+  }
+
+  public async loadCrowdSpectatorGeometry(): Promise<THREE.BufferGeometry | null> {
+    const asset = await this.loadCrowdSpectatorAsset();
+    if (!asset) return null;
+    asset.cheeringGeo.dispose();
+    return asset.standingGeo;
+  }
+
+  public async loadStadiumBowlModel(): Promise<THREE.Group | null> {
+    try {
+      const gltf = await this.withTimeout(
+        new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+          this.gltfLoader.load(UPLOADED_ASSETS.stadiumGlb, resolve, undefined, reject);
+        }),
+        15000,
+      );
+      return gltf.scene;
+    } catch {
+      return null;
+    }
+  }
+
+  private async loadSingleGlb(url: string, timeoutMs = 15000): Promise<THREE.Group | null> {
+    try {
+      const gltf = await this.withTimeout(
+        new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+          this.skillGltfLoader.load(url, resolve, undefined, reject);
+        }),
+        timeoutMs,
+      );
+      return gltf.scene;
+    } catch {
+      return null;
+    }
+  }
+
+  public async loadSkillArenaAssets(): Promise<SkillArenaAssetTemplates> {
+    if (this.skillAssetsCache) return this.skillAssetsCache;
+    const [cone, mannequin, target, pylon, flag] = await Promise.all([
+      this.loadSingleGlb(UPLOADED_ASSETS.skillConeGlb),
+      this.loadSingleGlb(UPLOADED_ASSETS.skillMannequinGlb),
+      this.loadSingleGlb(UPLOADED_ASSETS.skillTargetGlb),
+      this.loadSingleGlb(UPLOADED_ASSETS.skillPylonGlb),
+      this.loadSingleGlb(UPLOADED_ASSETS.skillFlagGlb),
+    ]);
+    this.skillAssetsCache = { cone, mannequin, target, pylon, flag };
+    return this.skillAssetsCache;
+  }
+
+  public loadRepeatedTexture(url: string, rx: number, ry: number, srgb = true): THREE.Texture {
+    const tex = this.texLoader.load(url);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+    return Promise.race([
+      promise,
+      new Promise<T>((_, reject) => setTimeout(() => reject(new Error('Asset load timeout')), ms)),
+    ]);
+  }
+
+  public dispose(): void {
+    this.envCache.forEach((tex) => tex.dispose());
+    this.envCache.clear();
+    this.defaultStudioEnv.dispose();
+    this.pmremGenerator.dispose();
+  }
+}

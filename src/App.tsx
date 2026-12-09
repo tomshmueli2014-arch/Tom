@@ -1,0 +1,1094 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
+import { CareerModeView } from './components/CareerModeView';
+import { FriendMatchModal } from './components/FriendMatchModal';
+import { LoadingScreen } from './components/LoadingScreen';
+import { MainMenu, MenuSection } from './components/MainMenu';
+import { MatchHUD } from './components/MatchHUD';
+import { TouchActionKind } from './components/MobileControls';
+import { PlayerCreatorModal } from './components/PlayerCreatorModal';
+import { VsAttackLobbyView } from './components/VsAttackLobbyView';
+import {
+  buildCareerMatchPayload,
+  buildCareerPlayerProfile,
+  CareerPlayerConfig,
+  CareerState,
+  createCareerFromWizard,
+  loadCareerState,
+  negotiateTransferOffer,
+  recordCareerMatchResult,
+  resetCareerState,
+  resolveCareerDilemma,
+  runCareerTrainingDrill,
+  setTargetTransferClub,
+  simulateCareerMatch,
+  SquadRole,
+  syncCareerCalendar,
+  unlockGrowthNode,
+  updateCareerAppearance,
+  updateCareerSettings,
+} from './game/careerStore';
+import {
+  autoBuildBestSquad,
+  BALLONDOR_WIN_REWARD_GEMS,
+  buyPlayerWithShards,
+  claimCalendarLoginReward,
+  getPlayerRank,
+  getRankedPlayerProfile,
+  loadClubState,
+  MATCH_FINISH_GEMS,
+  openDraftPack,
+  rankUpClubPlayer,
+  saveClubState,
+  sellPlayerForShards,
+  WIN_REWARD_GEMS,
+} from './game/clubStore';
+import {
+  applyVsAttackMatchOutcome,
+  claimWeeklyMilestone,
+  DivisionRivalsState,
+  loadDivisionState,
+  MatchmakingOpponent,
+  syncDivisionTimers,
+  triggerSeasonalSoftReset,
+  VsAttackOutcomeSummary,
+} from './game/divisionRivalsStore';
+import {
+  claimLaLigaMilestone,
+  completeLaLigaChallenge,
+} from './game/laLigaEvent';
+import { PLAYERS } from './game/legends';
+import { MultiplayerClient } from './game/MultiplayerClient';
+import { SoccerEngine } from './game/SoccerEngine';
+import {
+  DEFAULT_USER_SETTINGS,
+  loadUserSettings,
+  saveUserSettings,
+  UserSettings,
+} from './game/settingsStore';
+import { useGamepadNavigation } from './game/useGamepadNavigation';
+import {
+  CardTier,
+  ClubState,
+  HUDState,
+  LegendId,
+  MatchConfig,
+  PackedCardResult,
+  PlayerId,
+  PlayerProfile,
+  PracticeDrill,
+  SquadSource,
+  StadiumAtmosphere,
+} from './game/types';
+
+const INITIAL_HUD: HUDState = {
+  mode: 'menu',
+  eventType: 'standard',
+  paused: false,
+  fullTime: false,
+  isGoldenGoal: false,
+  homeScore: 0,
+  awayScore: 0,
+  clockSeconds: 180,
+  totalDurationSeconds: 180,
+  cameraMode: 'broadcast',
+  atmosphere: 'night',
+  practiceDrill: 'freeplay',
+  activePlayer: {
+    id: 'messi',
+    name: 'Lionel Messi',
+    number: 10,
+    ovr: 122,
+    stamina: 100,
+    hasBall: false,
+  },
+  shotCharge: 0,
+  shotType: 'normal',
+  fps: 60,
+  webAssetsStatus: {
+    skyLoaded: false,
+    ballModelLoaded: false,
+  },
+  goalBanner: null,
+  lastEventText: null,
+  replay: null,
+  walkoutCutscene: null,
+  homeTeamShort: 'LEG',
+  awayTeamShort: 'WLD',
+  gamepadName: null,
+  gamepadFamily: null,
+  radar: [],
+  stats: {
+    homeShots: 0,
+    awayShots: 0,
+    homeOnTarget: 0,
+    awayOnTarget: 0,
+    homeSaves: 0,
+    awaySaves: 0,
+    homePasses: 0,
+    awayPasses: 0,
+    homePossessionFrames: 1,
+    awayPossessionFrames: 1,
+    topShotKmh: 0,
+    lastShotKmh: 0,
+    lastShotCurveDeg: 0,
+    streakSaves: 0,
+    practiceGoals: 0,
+    practiceAttempts: 0,
+  },
+};
+
+function detectTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia('(pointer: coarse)').matches
+  );
+}
+
+export default function App() {
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<SoccerEngine | null>(null);
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
+  if (!mpClientRef.current) {
+    mpClientRef.current = new MultiplayerClient();
+  }
+  const lastMatchConfigRef = useRef<MatchConfig | null>(null);
+  const wasCareerSessionRef = useRef<boolean>(false);
+  const wasVsAttackSessionRef = useRef<boolean>(false);
+  const activeLaLigaChallengeRef = useRef<string | null>(null);
+
+  const [club, setClub] = useState<ClubState>(() => loadClubState());
+  const [career, setCareer] = useState<CareerState>(() => loadCareerState());
+  const [divisionState, setDivisionState] = useState<DivisionRivalsState>(() => loadDivisionState());
+  const [inCareerHub, setInCareerHub] = useState(false);
+  const [inVsAttackLobby, setInVsAttackLobby] = useState(false);
+  const [menuDefaultSection, setMenuDefaultSection] = useState<MenuSection>('play');
+  const [vsAttackSquadSource, setVsAttackSquadSource] = useState<SquadSource>('legends');
+  const [careerCreatorMode, setCareerCreatorMode] = useState<'create' | 'edit' | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const handleLoadingComplete = useCallback((profile: import('./game/devicePerformance').DevicePerformanceProfile) => {
+    engineRef.current?.applyPerformanceProfile(profile);
+    setIsLoading(false);
+  }, []);
+  const [lastMatchReward, setLastMatchReward] = useState<number | null>(null);
+  const [lastMatchRankPoints, setLastMatchRankPoints] = useState<number | null>(null);
+  const [lastSkillReward, setLastSkillReward] = useState<{
+    rankUpPoints: number;
+    gems: number;
+    shards: number;
+  } | null>(null);
+  const [lastVsAttackOutcome, setLastVsAttackOutcome] = useState<VsAttackOutcomeSummary | null>(null);
+  const [hud, setHud] = useState<HUDState>(INITIAL_HUD);
+  const [settings, setSettings] = useState<UserSettings>(() => loadUserSettings());
+  const settingsRef = useRef<UserSettings>(settings);
+  settingsRef.current = settings;
+  const [selectedStar, setSelectedStar] = useState<LegendId>('messi');
+
+  const atmosphere = settings.atmosphere;
+  const muted = settings.muted;
+  const commentaryEnabled = settings.commentaryEnabled;
+  const touchEnabled =
+    settings.touchControlsMode === 'auto' ? detectTouchDevice() : settings.touchControlsMode === 'on';
+
+  useEffect(() => {
+    const runSync = () => {
+      setCareer((prev) => syncCareerCalendar(prev));
+      setDivisionState((prev) => {
+        const res = syncDivisionTimers(prev);
+        if (res.autoRewardGems > 0 || res.autoRewardShards > 0) {
+          setClub((c) => {
+            const nextClub: ClubState = {
+              ...c,
+              gems: c.gems + res.autoRewardGems,
+              shards: c.shards + res.autoRewardShards,
+            };
+            saveClubState(nextClub);
+            return nextClub;
+          });
+        }
+        return res.nextState;
+      });
+    };
+    runSync();
+    const id = window.setInterval(runSync, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const [initialInviteCode, setInitialInviteCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const raw = new URLSearchParams(window.location.search).get('invite');
+    if (!raw) return null;
+    const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    return clean.length >= 4 ? clean : null;
+  });
+  const [showFriendModal, setShowFriendModal] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const raw = new URLSearchParams(window.location.search).get('invite');
+    return Boolean(raw && raw.trim().length >= 4);
+  });
+
+  useEffect(() => {
+    if (initialInviteCode && typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('invite');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, [initialInviteCode]);
+
+  useEffect(() => {
+    const mp = mpClientRef.current;
+    if (!mp) return;
+    mp.setMatchStartedHandler((room, side) => {
+      setLastMatchReward(null);
+      setShowFriendModal(false);
+      setInitialInviteCode(null);
+      setSettings((prev) => {
+        const next = { ...prev, atmosphere: room.atmosphere };
+        saveUserSettings(next);
+        return next;
+      });
+      engineRef.current?.startFriendMatch(room, side, mp, settingsRef.current.cameraMode);
+    });
+    return () => {
+      mp.setMatchStartedHandler(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = canvasMountRef.current;
+    if (!el) return;
+
+    const engine = new SoccerEngine(
+      el,
+      (nextHud) => {
+        setHud(nextHud);
+      },
+      ({
+        won,
+        draw,
+        homeScore,
+        awayScore,
+        eventType,
+        homeGoalsByPlayer,
+        homeAssistsByPlayer,
+        careerContext,
+      }) => {
+        const lastCfg = lastMatchConfigRef.current;
+        let extraPromoGems = 0;
+        if (lastCfg?.mode === 'vs_attack') {
+          const isRanked = Boolean(lastCfg.vsAttackRanked);
+          const opp = lastCfg.vsAttackOpponent;
+          setDivisionState((prev) => {
+            const res = applyVsAttackMatchOutcome(prev, {
+              isRanked,
+              homeScore,
+              awayScore,
+              opponentName: opp?.name || 'Rival XI',
+              opponentDivision: opp?.divisionName || 'Division 10',
+              opponentOvr: opp?.ovr || 92,
+            });
+            extraPromoGems = res.summary.promotionBonusGems;
+            setLastVsAttackOutcome(res.summary);
+            return res.nextState;
+          });
+        }
+
+        let reward =
+          (eventType === 'ballondor'
+            ? BALLONDOR_WIN_REWARD_GEMS
+            : won
+            ? WIN_REWARD_GEMS
+            : MATCH_FINISH_GEMS) + extraPromoGems;
+        const activeChallengeId = activeLaLigaChallengeRef.current;
+        activeLaLigaChallengeRef.current = null;
+        let challengeRankUpPts = 0;
+
+        engine.playRewardChime();
+        setClub((prev) => {
+          let workingClub = prev;
+          if (eventType === 'laliga' && activeChallengeId) {
+            const challengeRes = completeLaLigaChallenge(prev, activeChallengeId, won);
+            if (challengeRes) {
+              workingClub = challengeRes.nextState;
+              challengeRankUpPts = challengeRes.rankUpPointsEarned;
+              reward += challengeRes.gemsEarned;
+            }
+          }
+          const baseGemsBonus = eventType === 'laliga' && challengeRankUpPts > 0
+            ? (won ? WIN_REWARD_GEMS : MATCH_FINISH_GEMS) + extraPromoGems
+            : reward;
+          const next: ClubState = {
+            ...workingClub,
+            gems: workingClub.gems + baseGemsBonus,
+            matchesWon: workingClub.matchesWon + (won ? 1 : 0),
+          };
+          saveClubState(next);
+          return next;
+        });
+        setLastMatchReward(reward);
+        setLastMatchRankPoints(challengeRankUpPts > 0 ? challengeRankUpPts : null);
+        if (careerContext) {
+          setCareer((prev) =>
+            recordCareerMatchResult(prev, {
+              won,
+              draw,
+              homeScore,
+              awayScore,
+              opponentClubId: careerContext.opponentClubId,
+              playerGoals: homeGoalsByPlayer?.[careerContext.lockedPlayerId] || 0,
+              playerAssists: homeAssistsByPlayer?.[careerContext.lockedPlayerId] || 0,
+            }),
+          );
+        }
+      },
+      ({ starsEarned }) => {
+        const challengeId = activeLaLigaChallengeRef.current;
+        if (!challengeId) return;
+        activeLaLigaChallengeRef.current = null;
+        const passed = starsEarned > 0;
+        setClub((prev) => {
+          const res = completeLaLigaChallenge(prev, challengeId, passed);
+          if (!res) return prev;
+          setLastSkillReward({
+            rankUpPoints: res.rankUpPointsEarned,
+            gems: res.gemsEarned,
+            shards: res.shardsEarned,
+          });
+          engine.playRewardChime();
+          return res.nextState;
+        });
+      },
+    );
+    engineRef.current = engine;
+    const initSettings = loadUserSettings();
+    engine.applyAtmosphere(initSettings.atmosphere);
+    engine.setMuted(initSettings.muted);
+    engine.setCommentaryEnabled(initSettings.commentaryEnabled);
+    engine.setSwipeCurveSensitivity(initSettings.swipeCurveSensitivity);
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const handleOpenDraft = (
+    count: 1 | 10,
+    mode: 'ultimate' | 'laliga',
+  ): PackedCardResult[] | null => {
+    const res = openDraftPack(club, count, mode);
+    if (!res) return null;
+    setClub(res.nextState);
+    return res.cards;
+  };
+
+  const handleSellPlayerForShards = (playerId: PlayerId): { shardsEarned: number } | null => {
+    const res = sellPlayerForShards(club, playerId);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return { shardsEarned: res.shardsEarned };
+  };
+
+  const handleBuyPlayerWithShards = (playerId: PlayerId): { cost: number } | null => {
+    const res = buyPlayerWithShards(club, playerId);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return { cost: res.cost };
+  };
+
+  const handleClaimLoginReward = (day: number): number | null => {
+    const res = claimCalendarLoginReward(club, day);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return res.gemsEarned;
+  };
+
+  const handleAutoBuildClub = () => {
+    setClub((prev) => autoBuildBestSquad(prev));
+  };
+
+  const handleRankUpPlayer = (
+    playerId: PlayerId,
+    chancePct: 20 | 50 | 100,
+  ): { succeeded: boolean; newRank: number; pointsSpent: number } | null => {
+    const res = rankUpClubPlayer(club, playerId, chancePct);
+    if (!res) return null;
+    setClub(res.nextState);
+    if (res.succeeded) {
+      engineRef.current?.playRewardChime();
+    }
+    return {
+      succeeded: res.succeeded,
+      newRank: res.newRank,
+      pointsSpent: res.pointsSpent,
+    };
+  };
+
+  const handleClaimLaLigaFree = (challengeId: string) => {
+    const res = completeLaLigaChallenge(club, challengeId, true);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return {
+      rankUpPointsEarned: res.rankUpPointsEarned,
+      gemsEarned: res.gemsEarned,
+      shardsEarned: res.shardsEarned,
+      challengeTitle: res.challengeTitle,
+    };
+  };
+
+  const handleClaimLaLigaMilestone = (milestoneId: string) => {
+    const res = claimLaLigaMilestone(club, milestoneId);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return {
+      rankUpPointsEarned: res.rankUpPointsEarned,
+      gemsEarned: res.gemsEarned,
+      shardsEarned: res.shardsEarned,
+      label: res.label,
+    };
+  };
+
+  const handleAssignClubSlot = (
+    slot: keyof ClubState['activeLineup'],
+    playerId: PlayerId,
+  ) => {
+    setClub((prev) => {
+      const nextLineup = { ...prev.activeLineup };
+      // If outfield player is already assigned to another outfield slot, swap cleanly
+      if (slot !== 'goalkeeper') {
+        const prevInSlot = nextLineup[slot];
+        const outfieldKeys: ('forward' | 'winger' | 'midfielder')[] = [
+          'forward',
+          'winger',
+          'midfielder',
+        ];
+        for (const k of outfieldKeys) {
+          if (k !== slot && nextLineup[k] === playerId) {
+            nextLineup[k] = prevInSlot;
+          }
+        }
+      }
+      nextLineup[slot] = playerId;
+      const next: ClubState = { ...prev, activeLineup: nextLineup };
+      saveClubState(next);
+      return next;
+    });
+  };
+
+  const handlePlayPackRevealAudio = (tier: CardTier) => {
+    engineRef.current?.playPackReveal(tier);
+  };
+
+  const handlePlayPackLaserSweep = () => {
+    engineRef.current?.playPackLaserSweep();
+  };
+
+  const handlePlayPackPyroBlast = () => {
+    engineRef.current?.playPackPyroBlast();
+  };
+
+  const handlePlayPackWalkoutExplosion = () => {
+    engineRef.current?.playPackWalkoutExplosion();
+  };
+
+  const handleSelectStar = (star: LegendId) => {
+    setSelectedStar(star);
+    engineRef.current?.setSelectedShowcaseStar(star);
+  };
+
+  const handleUpdateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setSettings((prev) => {
+      const next: UserSettings = { ...prev, ...patch };
+      saveUserSettings(next);
+      if (patch.atmosphere !== undefined) {
+        engineRef.current?.applyAtmosphere(patch.atmosphere);
+      }
+      if (patch.muted !== undefined) {
+        engineRef.current?.setMuted(patch.muted);
+      }
+      if (patch.commentaryEnabled !== undefined) {
+        engineRef.current?.setCommentaryEnabled(patch.commentaryEnabled);
+      }
+      if (patch.swipeCurveSensitivity !== undefined) {
+        engineRef.current?.setSwipeCurveSensitivity(patch.swipeCurveSensitivity);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleResetSettings = useCallback(() => {
+    const fresh: UserSettings = { ...DEFAULT_USER_SETTINGS };
+    saveUserSettings(fresh);
+    setSettings(fresh);
+    engineRef.current?.applyAtmosphere(fresh.atmosphere);
+    engineRef.current?.setMuted(fresh.muted);
+    engineRef.current?.setCommentaryEnabled(fresh.commentaryEnabled);
+    engineRef.current?.setSwipeCurveSensitivity(fresh.swipeCurveSensitivity);
+  }, []);
+
+  const handleChangeAtmosphere = (atmo: StadiumAtmosphere) => {
+    handleUpdateSettings({ atmosphere: atmo });
+  };
+
+  const handleToggleMute = () => {
+    handleUpdateSettings({ muted: !settings.muted });
+  };
+
+  const handleToggleCommentary = () => {
+    handleUpdateSettings({ commentaryEnabled: !settings.commentaryEnabled });
+  };
+
+  const buildRankedClubProfiles = useCallback((): Record<string, PlayerProfile> => {
+    const map: Record<string, PlayerProfile> = {};
+    for (const id of club.ownedIds) {
+      const base = PLAYERS[id];
+      if (!base) continue;
+      const rank = getPlayerRank(club, id);
+      if (rank > 0) {
+        map[id] = getRankedPlayerProfile(base, rank);
+      }
+    }
+    return map;
+  }, [club]);
+
+  const handleStartMatch = (config: MatchConfig) => {
+    setLastMatchReward(null);
+    setLastMatchRankPoints(null);
+    setLastSkillReward(null);
+    setLastVsAttackOutcome(null);
+    const rankedProfiles = buildRankedClubProfiles();
+    const mergedConfig: MatchConfig =
+      Object.keys(rankedProfiles).length > 0
+        ? {
+            ...config,
+            customProfiles: {
+              ...rankedProfiles,
+              ...(config.customProfiles || {}),
+            },
+          }
+        : config;
+    lastMatchConfigRef.current = mergedConfig;
+    engineRef.current?.startMatch(mergedConfig);
+  };
+
+  const handleLaunchLaLigaSkill = (challengeId: string, drill: PracticeDrill) => {
+    activeLaLigaChallengeRef.current = challengeId;
+    handleStartMatch({
+      mode: 'practice',
+      cameraMode: settings.cameraMode === 'stadium' ? 'pro' : settings.cameraMode,
+      atmosphere,
+      difficulty: settings.difficulty,
+      matchDurationSec: 180,
+      selectedStar,
+      practiceDrill: drill,
+      squadSource: 'legends',
+      eventType: 'laliga',
+      skipWalkout: true,
+    });
+  };
+
+  const handleLaunchLaLigaMatch = (challengeId: string) => {
+    activeLaLigaChallengeRef.current = challengeId;
+    handleStartMatch({
+      mode: 'kickoff',
+      cameraMode: settings.cameraMode,
+      atmosphere,
+      difficulty: settings.difficulty,
+      matchDurationSec: settings.matchDurationSec,
+      selectedStar,
+      practiceDrill: 'freeplay',
+      squadSource: settings.squadSource,
+      clubOutfieldIds: [
+        club.activeLineup.forward,
+        club.activeLineup.winger,
+        club.activeLineup.midfielder,
+      ],
+      clubGkId: club.activeLineup.goalkeeper,
+      awayOutfieldIds: ['mbappe', 'vinicius', 'bellingham'],
+      awayGkId: 'courtois',
+      eventType: 'laliga',
+      skipWalkout: false,
+    });
+  };
+
+  const handleRestartMatch = () => {
+    setLastMatchReward(null);
+    setLastMatchRankPoints(null);
+    setLastSkillReward(null);
+    setLastVsAttackOutcome(null);
+    if (hud.isFriendMatch) {
+      mpClientRef.current?.requestRematch();
+      return;
+    }
+    if (lastMatchConfigRef.current) {
+      engineRef.current?.startMatch(lastMatchConfigRef.current);
+    }
+  };
+
+  const handleExitToMenu = () => {
+    const wasLaLiga = lastMatchConfigRef.current?.eventType === 'laliga';
+    activeLaLigaChallengeRef.current = null;
+    setLastMatchReward(null);
+    setLastMatchRankPoints(null);
+    setLastSkillReward(null);
+    setLastVsAttackOutcome(null);
+    if (hud.isFriendMatch) {
+      mpClientRef.current?.leaveRoom();
+    }
+    if (wasCareerSessionRef.current) {
+      wasCareerSessionRef.current = false;
+      setInCareerHub(true);
+    } else if (wasVsAttackSessionRef.current) {
+      wasVsAttackSessionRef.current = false;
+      setInVsAttackLobby(true);
+    } else {
+      setMenuDefaultSection(wasLaLiga ? 'laliga' : 'play');
+    }
+    engineRef.current?.setupMenuShowcase();
+  };
+
+  const handleStartVsAttackFromLobby = (params: {
+    isRanked: boolean;
+    squadSource: SquadSource;
+    opponent: MatchmakingOpponent;
+  }) => {
+    setInVsAttackLobby(false);
+    wasVsAttackSessionRef.current = true;
+    handleStartMatch({
+      mode: 'vs_attack',
+      cameraMode: settings.cameraMode,
+      atmosphere,
+      difficulty:
+        settings.difficulty === 'worldclass' || params.opponent.divisionIndex >= 7
+          ? 'worldclass'
+          : settings.difficulty,
+      matchDurationSec: 90,
+      selectedStar,
+      practiceDrill: 'freeplay',
+      squadSource: params.squadSource,
+      clubOutfieldIds: [
+        club.activeLineup.forward,
+        club.activeLineup.winger,
+        club.activeLineup.midfielder,
+      ],
+      clubGkId: club.activeLineup.goalkeeper,
+      vsAttackRanked: params.isRanked,
+      vsAttackOpponent: {
+        name: params.opponent.clubName,
+        divisionName: params.opponent.divisionName,
+        ovr: params.opponent.ovr,
+        oppScoreIntervalSec: params.opponent.oppScoreIntervalSec,
+      },
+      skipWalkout: true,
+    });
+  };
+
+  const handleSelectPracticeDrill = (drill: PracticeDrill) => {
+    engineRef.current?.setPracticeDrill(drill);
+  };
+
+  const handleResetDrill = () => {
+    engineRef.current?.setPracticeDrill(hud.practiceDrill);
+  };
+
+  const handleTogglePause = () => {
+    engineRef.current?.togglePause();
+  };
+
+  const handleJoystickMove = (nx: number, ny: number) => {
+    engineRef.current?.setVirtualJoystick(nx, ny);
+  };
+
+  const handleTouchAction = (action: TouchActionKind, phase: 'start' | 'end') => {
+    engineRef.current?.triggerTouchAction(action, phase);
+  };
+
+  const handleSwitchStar = () => {
+    engineRef.current?.switchActiveStarFromUI();
+  };
+
+  const handleSkipReplay = () => {
+    engineRef.current?.skipGoalReplay();
+  };
+
+  const handleSetReplaySpeed = (speed: 0.25 | 0.5 | 1) => {
+    engineRef.current?.setReplaySpeed(speed);
+  };
+
+  const handleToggleReplayPause = () => {
+    engineRef.current?.toggleReplayPause();
+  };
+
+  const handleRewindReplay = () => {
+    engineRef.current?.rewindReplay(2.5);
+  };
+
+  const handleScrubReplay = (progress: number) => {
+    engineRef.current?.scrubReplay(progress);
+  };
+
+  const handleSelectReplayAngle = (mode: 'auto' | 'orbit' | 'zoom' | 'ball') => {
+    engineRef.current?.setReplayAngleMode(mode);
+  };
+
+  const handleSkipWalkout = () => {
+    engineRef.current?.skipWalkoutCutscene();
+  };
+
+  const handleOpenCareer = () => {
+    const synced = syncCareerCalendar(career);
+    setCareer(synced);
+    if (!synced.created) {
+      setCareerCreatorMode('create');
+    } else {
+      setInCareerHub(true);
+    }
+  };
+
+  const handleSaveCareerPlayer = (
+    config: Omit<
+      CareerPlayerConfig,
+      'id' | 'ovr' | 'stats' | 'skillMoves' | 'weakFoot' | 'preferredFoot' | 'heightLabel'
+    >,
+  ) => {
+    if (careerCreatorMode === 'create') {
+      const next = createCareerFromWizard(career, config);
+      setCareer(next);
+      setCareerCreatorMode(null);
+      setInCareerHub(true);
+      engineRef.current?.playRewardChime();
+    } else {
+      const next = updateCareerAppearance(career, config);
+      setCareer(next);
+      setCareerCreatorMode(null);
+    }
+  };
+
+  const handleLaunchCareerMatch = () => {
+    if (career.injury.status === 'INJURED') {
+      return;
+    }
+    setInCareerHub(false);
+    wasCareerSessionRef.current = true;
+    const payload = buildCareerMatchPayload(career);
+    handleStartMatch({
+      mode: 'kickoff',
+      cameraMode: settings.cameraMode,
+      atmosphere,
+      difficulty: career.difficultySetting,
+      matchDurationSec: career.matchDurationSec,
+      selectedStar: 'messi',
+      practiceDrill: 'freeplay',
+      squadSource: 'club',
+      clubOutfieldIds: payload.homeOutfieldIds,
+      clubGkId: payload.homeGkId,
+      awayOutfieldIds: payload.awayOutfieldIds,
+      awayGkId: payload.awayGkId,
+      customProfiles: payload.customProfiles,
+      careerContext: {
+        clubId: payload.homeClub.id,
+        clubName: payload.homeClub.name,
+        clubShort: payload.homeClub.short,
+        opponentClubId: payload.opponentClub.id,
+        opponentClubName: payload.opponentClub.name,
+        opponentShort: payload.opponentClub.short,
+        leagueName: payload.homeClub.leagueName,
+        matchday: career.matchday,
+        season: career.season,
+        objectiveTitle: career.currentObjective.title,
+        teamTalkTone: career.activeDrillBoost?.label,
+        lockedPlayerId: 'career_you',
+      },
+      skipWalkout: false,
+      eventType: 'standard',
+    });
+  };
+
+  const handleLaunchCareerPractice = (drill: PracticeDrill) => {
+    setInCareerHub(false);
+    wasCareerSessionRef.current = true;
+    const youProfile = buildCareerPlayerProfile(career);
+    handleStartMatch({
+      mode: 'practice',
+      cameraMode: 'pro',
+      atmosphere,
+      difficulty: 'pro',
+      matchDurationSec: 180,
+      selectedStar: 'messi',
+      practiceDrill: drill,
+      customProfiles: {
+        messi: youProfile,
+      },
+      skipWalkout: true,
+    });
+  };
+
+  useGamepadNavigation({
+    enabled: hud.mode !== 'menu' && (hud.paused || hud.fullTime),
+    onBack: () => {
+      if (hud.paused && !hud.fullTime) {
+        engineRef.current?.togglePause();
+      } else if (hud.fullTime) {
+        handleExitToMenu();
+      }
+    },
+    onStart: () => {
+      if (hud.paused && !hud.fullTime) {
+        engineRef.current?.togglePause();
+      } else if (hud.fullTime) {
+        handleRestartMatch();
+      }
+    },
+  });
+
+  const homeTeamLabel =
+    lastMatchConfigRef.current?.squadSource === 'club' &&
+    lastMatchConfigRef.current?.clubOutfieldIds
+      ? lastMatchConfigRef.current.clubOutfieldIds
+          .map(
+            (id) =>
+              lastMatchConfigRef.current?.customProfiles?.[id]?.shirtName ||
+              PLAYERS[id]?.shirtName ||
+              id,
+          )
+          .join(' · ')
+      : 'Messi · Ronaldo · Pelé';
+
+  return (
+    <main
+      className={`relative w-full h-dvh overflow-hidden ${
+        hud.mode === 'menu' ? 'bg-[#040B11]' : 'bg-[#07090E]'
+      }`}
+    >
+      {/* Isolated WebGL Viewport Container */}
+      <div
+        ref={canvasMountRef}
+        className="w-full h-full"
+        aria-label="3D Soccer Stadium Viewport"
+      />
+
+      {hud.mode === 'menu' ? (
+        inCareerHub ? (
+          <CareerModeView
+            career={career}
+            onEditPlayer={() => setCareerCreatorMode('edit')}
+            onPlayMatch={handleLaunchCareerMatch}
+            onQuickSimMatch={() => {
+              const res = simulateCareerMatch(career);
+              setCareer(res.nextState);
+              engineRef.current?.playRewardChime();
+              return {
+                scoreline: res.scoreline,
+                playerGoals: res.playerGoals,
+                playerAssists: res.playerAssists,
+                won: res.won,
+              };
+            }}
+            onUnlockGrowthNode={(nodeId) => {
+              const res = unlockGrowthNode(career, nodeId);
+              if (!res) return null;
+              setCareer(res.nextState);
+              engineRef.current?.playRewardChime();
+              return { summary: res.summary };
+            }}
+            onRunDrill={(drillId) => {
+              const res = runCareerTrainingDrill(career, drillId);
+              if (!res) return null;
+              setCareer(res.nextState);
+              engineRef.current?.playRewardChime();
+              return { summary: res.summary, injuredNotice: res.injuredNotice };
+            }}
+            onLaunchPracticeDrill={handleLaunchCareerPractice}
+            onResolveDilemma={(choice) => {
+              const res = resolveCareerDilemma(career, choice);
+              if (!res) return null;
+              setCareer(res.nextState);
+              engineRef.current?.playRewardChime();
+              return { summary: res.summary };
+            }}
+            onSetTargetClub={(clubId) => {
+              setCareer((prev) => setTargetTransferClub(prev, clubId));
+            }}
+            onNegotiateOffer={(offerId, proposedWage, proposedRole: SquadRole, requestedClauseM) => {
+              const res = negotiateTransferOffer(
+                career,
+                offerId,
+                proposedWage,
+                proposedRole,
+                requestedClauseM,
+              );
+              setCareer(res.nextState);
+              if (res.accepted) {
+                engineRef.current?.playRewardChime();
+              }
+              return { accepted: res.accepted, message: res.message };
+            }}
+            onUpdateSettings={(patch) => {
+              setCareer((prev) => updateCareerSettings(prev, patch));
+            }}
+            onResetCareer={() => {
+              const fresh = resetCareerState();
+              setCareer(fresh);
+              setInCareerHub(false);
+              setCareerCreatorMode('create');
+            }}
+            onBack={() => setInCareerHub(false)}
+          />
+        ) : inVsAttackLobby ? (
+          <VsAttackLobbyView
+            club={club}
+            divisionState={divisionState}
+            squadSource={vsAttackSquadSource}
+            onChangeSquadSource={setVsAttackSquadSource}
+            onBack={() => {
+              setMenuDefaultSection('play');
+              setInVsAttackLobby(false);
+            }}
+            onOpenClub={() => {
+              setMenuDefaultSection('club');
+              setInVsAttackLobby(false);
+            }}
+            onOpenPacks={() => {
+              setMenuDefaultSection('packs');
+              setInVsAttackLobby(false);
+            }}
+            onClaimWeeklyReward={(tier) => {
+              const res = claimWeeklyMilestone(divisionState, tier);
+              if (!res) return null;
+              setDivisionState(res.nextState);
+              setClub((prev) => {
+                const nextClub: ClubState = {
+                  ...prev,
+                  gems: prev.gems + res.gemsEarned,
+                  shards: prev.shards + res.shardsEarned,
+                };
+                saveClubState(nextClub);
+                return nextClub;
+              });
+              engineRef.current?.playRewardChime();
+              return { gemsEarned: res.gemsEarned, shardsEarned: res.shardsEarned };
+            }}
+            onSimulateSeasonReset={() => {
+              const res = triggerSeasonalSoftReset(divisionState);
+              setDivisionState(res.nextState);
+              if (res.autoRewardGems > 0 || res.autoRewardShards > 0) {
+                setClub((prev) => {
+                  const nextClub: ClubState = {
+                    ...prev,
+                    gems: prev.gems + res.autoRewardGems,
+                    shards: prev.shards + res.autoRewardShards,
+                  };
+                  saveClubState(nextClub);
+                  return nextClub;
+                });
+              }
+              engineRef.current?.playRewardChime();
+              return res.seasonResetMessage;
+            }}
+            onStartVsAttackMatch={handleStartVsAttackFromLobby}
+          />
+        ) : (
+          <MainMenu
+            club={club}
+            selectedStar={selectedStar}
+            atmosphere={atmosphere}
+            muted={muted}
+            commentaryEnabled={commentaryEnabled}
+            settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            onResetSettings={handleResetSettings}
+            onSelectStar={handleSelectStar}
+            onChangeAtmosphere={handleChangeAtmosphere}
+            onToggleMute={handleToggleMute}
+            onToggleCommentary={handleToggleCommentary}
+            onStartMatch={handleStartMatch}
+            onOpenDraft={handleOpenDraft}
+            onSellPlayerForShards={handleSellPlayerForShards}
+            onBuyPlayerWithShards={handleBuyPlayerWithShards}
+            onClaimLoginReward={handleClaimLoginReward}
+            onPlayPackRevealAudio={handlePlayPackRevealAudio}
+            onPlayPackLaserSweep={handlePlayPackLaserSweep}
+            onPlayPackPyroBlast={handlePlayPackPyroBlast}
+            onPlayPackWalkoutExplosion={handlePlayPackWalkoutExplosion}
+            onAutoBuildClub={handleAutoBuildClub}
+            onAssignClubSlot={handleAssignClubSlot}
+            onRankUpPlayer={handleRankUpPlayer}
+            onClaimLaLigaFree={handleClaimLaLigaFree}
+            onClaimLaLigaMilestone={handleClaimLaLigaMilestone}
+            onLaunchLaLigaSkill={handleLaunchLaLigaSkill}
+            onLaunchLaLigaMatch={handleLaunchLaLigaMatch}
+            onOpenFriendMatch={() => setShowFriendModal(true)}
+            career={career}
+            onOpenCareer={handleOpenCareer}
+            divisionState={divisionState}
+            onOpenVsAttackLobby={() => setInVsAttackLobby(true)}
+            defaultSection={menuDefaultSection}
+          />
+        )
+      ) : (
+        <MatchHUD
+          hud={hud}
+          touchEnabled={touchEnabled}
+          defaultShowHints={settings.showControlsHint}
+          lastMatchReward={lastMatchReward}
+          lastMatchRankPoints={lastMatchRankPoints}
+          lastSkillReward={lastSkillReward}
+          lastVsAttackOutcome={lastVsAttackOutcome}
+          homeTeamLabel={homeTeamLabel}
+          onTogglePause={handleTogglePause}
+          onSelectPracticeDrill={handleSelectPracticeDrill}
+          onResetDrill={handleResetDrill}
+          onRestartMatch={handleRestartMatch}
+          onExitToMenu={handleExitToMenu}
+          onJoystickMove={handleJoystickMove}
+          onTouchAction={handleTouchAction}
+          onSwitchStar={handleSwitchStar}
+          onSkipReplay={handleSkipReplay}
+          onSetReplaySpeed={handleSetReplaySpeed}
+          onToggleReplayPause={handleToggleReplayPause}
+          onRewindReplay={handleRewindReplay}
+          onScrubReplay={handleScrubReplay}
+          onSelectReplayAngle={handleSelectReplayAngle}
+          onSkipWalkout={handleSkipWalkout}
+        />
+      )}
+
+      {hud.mode === 'menu' && careerCreatorMode && (
+        <PlayerCreatorModal
+          career={career}
+          mode={careerCreatorMode}
+          onSave={handleSaveCareerPlayer}
+          onClose={() => setCareerCreatorMode(null)}
+        />
+      )}
+
+      {hud.mode === 'menu' && showFriendModal && mpClientRef.current && (
+        <FriendMatchModal
+          club={club}
+          atmosphere={atmosphere}
+          initialInviteCode={initialInviteCode}
+          mpClient={mpClientRef.current}
+          existingRoom={mpClientRef.current.currentRoom}
+          existingSide={mpClientRef.current.mySide}
+          onAtmosphereChange={handleChangeAtmosphere}
+          onClose={() => {
+            setShowFriendModal(false);
+            setInitialInviteCode(null);
+          }}
+        />
+      )}
+
+      {/* Interactive SL 27 Messi World Cup Loading Screen with 0-100% Progress */}
+      <AnimatePresence>
+        {isLoading && <LoadingScreen onComplete={handleLoadingComplete} />}
+      </AnimatePresence>
+    </main>
+  );
+}

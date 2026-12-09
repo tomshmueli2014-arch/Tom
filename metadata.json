@@ -1,0 +1,8 @@
+{
+  "name": "FC Legends 27",
+  "description": "60 FPS 3D 3v3 Soccer featuring Lionel Messi, Cristiano Ronaldo, and Pele with real-world ball physics, smart goalkeeper AI, Practice Arena, Pro Camera, and 3v3 Kick Off.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

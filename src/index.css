@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+html {
+  font-size: clamp(11px, 3vw, 15px);
+}
+
+@media (min-width: 640px) {
+  html {
+    font-size: clamp(10px, min(0.84vw, 1.48vh), 16px);
+  }
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #07090e;
+  font-family: var(--font-sans);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-gamepad-active="true"] button:focus,
+[data-gamepad-active="true"] select:focus {
+  outline: 2.5px solid #c8ff29;
+  outline-offset: 2px;
+  box-shadow: 0 0 18px rgba(200, 255, 41, 0.45);
+}

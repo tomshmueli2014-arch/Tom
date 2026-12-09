@@ -1,0 +1,1445 @@
+import * as THREE from 'three';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { HeadTemplateMap, HeadVariantKey } from './AssetLoader';
+import { PlayerProfile } from './types';
+
+export type PlayerAnimState =
+  | 'idle'
+  | 'run'
+  | 'sprint'
+  | 'dribble'
+  | 'kick'
+  | 'pass'
+  | 'tackle'
+  | 'rainbow'
+  | 'gk_crouch'
+  | 'gk_dive_left'
+  | 'gk_dive_right'
+  | 'gk_catch'
+  | 'gk_throw'
+  | 'celebrate_siuuu'
+  | 'celebrate_sky'
+  | 'celebrate_fist';
+
+export type ReplayOneShotKind =
+  | 'kick'
+  | 'chip'
+  | 'pass'
+  | 'tackle'
+  | 'rainbow'
+  | 'gk_dive_left'
+  | 'gk_dive_right'
+  | 'gk_catch'
+  | 'gk_throw'
+  | 'gk_parry';
+
+export interface PlayerJoints {
+  root: THREE.Group;
+  modelWrap: THREE.Group;
+  shadowDisc: THREE.Mesh;
+  activeRing: THREE.Mesh;
+  passTargetRing: THREE.Mesh;
+  nameSprite: THREE.Sprite;
+}
+
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(0,0,0,0.78)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.42)');
+  grad.addColorStop(0.78, 'rgba(0,0,0,0.14)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(canvas);
+}
+
+let sharedActiveRingTex: THREE.CanvasTexture | null = null;
+function createActiveRingTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const cx = 128;
+  const cy = 128;
+
+  // Soft outer radial halo
+  const halo = ctx.createRadialGradient(cx, cy, 56, cx, cy, 108);
+  halo.addColorStop(0, 'rgba(255,255,255,0)');
+  halo.addColorStop(0.55, 'rgba(255,255,255,0.22)');
+  halo.addColorStop(0.78, 'rgba(255,255,255,0.08)');
+  halo.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 108, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp primary inner turf ring
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 78, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Faint secondary dashed ring
+  ctx.save();
+  ctx.setLineDash([18, 14]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 94, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Forward directional chevron pointing toward +Y in plane UV (aligned with player +Z facing after -PI/2 X rotation)
+  ctx.fillStyle = 'rgba(255,255,255,0.98)';
+  ctx.beginPath();
+  ctx.moveTo(cx, 12);
+  ctx.lineTo(cx + 22, 42);
+  ctx.lineTo(cx, 32);
+  ctx.lineTo(cx - 22, 42);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createNameplateTexture(profile: PlayerProfile): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 220;
+  canvas.height = 84;
+  const ctx = canvas.getContext('2d')!;
+
+  // Lightweight shadow text for shirt number + name (no boxy opaque banner wall)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 22px "Barlow Condensed", sans-serif';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(4, 10, 16, 0.88)';
+  const label = `${profile.number} ${profile.shirtName}`;
+  ctx.strokeText(label, 110, 22);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(label, 110, 22);
+
+  // Authentic FC Mobile glowing inverted cursor triangle directly above head
+  ctx.fillStyle = '#1df59c';
+  ctx.beginPath();
+  ctx.moveTo(96, 40);
+  ctx.lineTo(124, 40);
+  ctx.lineTo(110, 68);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#03120b';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+const AVATAR_SDK_HEADS = new Set<HeadVariantKey>(['head_euro_3']);
+
+const SELF_ALIGNED_HEADS = new Set<HeadVariantKey>([
+  'head_messi',
+  'head_ronaldo',
+  'head_pele',
+  'head_maradona',
+  'head_cruyff',
+  'head_zidane',
+  'head_ronaldinho',
+  'head_mbappe',
+  'head_haaland',
+  'head_henry',
+  'head_maldini',
+  'head_bellingham',
+  'head_vinicius',
+  'head_rodri',
+  'head_neymar',
+  'head_salah',
+  'head_debruyne',
+  'head_kane',
+  'head_alisson',
+  'head_courtois',
+  'head_buffon',
+  'head_yashin',
+  'head_martinez',
+  'head_vandijk',
+  'head_lewandowski',
+  'head_beckham',
+  'head_yamal',
+  'head_saka',
+  'head_modric',
+  'head_pedri',
+  'head_palmer',
+]);
+
+const REAL_LIFE_HEAD_BY_ID: Record<string, HeadVariantKey> = {
+  messi: 'head_messi',
+  ronaldo: 'head_ronaldo',
+  pele: 'head_pele',
+  maradona: 'head_maradona',
+  cruyff: 'head_cruyff',
+  zidane: 'head_zidane',
+  ronaldinho: 'head_ronaldinho',
+  mbappe: 'head_mbappe',
+  haaland: 'head_haaland',
+  henry: 'head_henry',
+  maldini: 'head_maldini',
+  bellingham: 'head_bellingham',
+  vinicius: 'head_vinicius',
+  rodri: 'head_rodri',
+  neymar: 'head_neymar',
+  salah: 'head_salah',
+  debruyne: 'head_debruyne',
+  kane: 'head_kane',
+  alisson: 'head_alisson',
+  courtois: 'head_courtois',
+  buffon: 'head_buffon',
+  yashin: 'head_yashin',
+  martinez: 'head_martinez',
+  martinez_gk: 'head_martinez',
+  vandijk: 'head_vandijk',
+  lewandowski: 'head_lewandowski',
+  beckham: 'head_beckham',
+  yamal: 'head_yamal',
+  saka: 'head_saka',
+  modric: 'head_modric',
+  gk_home: 'head_latino_1',
+  gk_away: 'head_euro_1',
+  // Premier League, La Liga, Bundesliga, Serie A draft stars
+  palmer: 'head_palmer',
+  foden: 'head_latino_1',
+  rice: 'head_euro_2',
+  odegaard: 'head_latino_1',
+  saliba: 'head_afro_1',
+  son: 'head_youth_1',
+  bruno: 'head_latino_2',
+  trent: 'head_afro_3',
+  isak: 'head_afro_3',
+  macallister: 'head_euro_3',
+  bernardo: 'head_latino_2',
+  rubendias: 'head_latino_2',
+  valverde: 'head_euro_1',
+  pedri: 'head_pedri',
+  raphinha: 'head_afro_3',
+  alvarez: 'head_youth_1',
+  griezmann: 'head_euro_2',
+  camavinga: 'head_afro_1',
+  rodrygo: 'head_afro_3',
+  gavi: 'head_youth_1',
+  olmo: 'head_euro_2',
+  kounde: 'head_afro_1',
+  nicowilliams: 'head_afro_1',
+  musiala: 'head_youth_2',
+  wirtz: 'head_euro_2',
+  kimmich: 'head_euro_1',
+  lautaro: 'head_latino_2',
+  leao: 'head_afro_1',
+  dybala: 'head_youth_1',
+};
+
+const LEGACY_HEAD_REMAP: Partial<Record<HeadVariantKey, HeadVariantKey>> = {};
+
+export function resolvePlayerHeadKey(profile: PlayerProfile): HeadVariantKey {
+  if (profile.appearance.headVariant) {
+    return LEGACY_HEAD_REMAP[profile.appearance.headVariant] || profile.appearance.headVariant;
+  }
+  const lower = (profile.basePlayerId || profile.id).toLowerCase().replace(/_(laliga|bdor)$/, '');
+  const baseId = lower.startsWith('career_') ? lower.split('_').pop() || lower : lower;
+  const match = REAL_LIFE_HEAD_BY_ID[baseId];
+  if (match) return match;
+
+  const lum = hexLuminance(profile.appearance.skinHex);
+  if (lum < 0.28) return 'head_afro_1';
+  if (lum < 0.44) return 'head_afro_3';
+  if (lum < 0.62) return 'head_latino_1';
+  return 'head_euro_1';
+}
+
+function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
+  const S = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  const { jerseyPrimary, jerseySecondary, jerseyAccent } = profile.appearance;
+
+  ctx.fillStyle = jerseyPrimary;
+  ctx.fillRect(0, 0, S, S);
+
+  // Kit design tailored by star/club silhouette
+  const id = (profile.basePlayerId || profile.id).toLowerCase().replace(/_(laliga|bdor)$/, '');
+  const baseId = id.startsWith('career_') ? id.split('_').pop() || id : id;
+  const isBarcaClub = /barcelona|barça/i.test(profile.clubName || '');
+  if (
+    isBarcaClub ||
+    baseId === 'messi' ||
+    baseId === 'maradona' ||
+    baseId === 'lautaro' ||
+    baseId === 'bastoni' ||
+    baseId === 'barella' ||
+    baseId === 'dimarco' ||
+    baseId === 'thuram' ||
+    baseId === 'leao' ||
+    baseId === 'pulisic' ||
+    baseId === 'reijnders' ||
+    baseId === 'yildiz' ||
+    baseId === 'mckennie' ||
+    baseId === 'weah' ||
+    baseId === 'gimenez' ||
+    baseId === 'lewandowski' ||
+    baseId === 'pedri' ||
+    baseId === 'gavi' ||
+    baseId === 'olmo' ||
+    baseId === 'araujo' ||
+    baseId === 'kounde' ||
+    baseId === 'yamal' ||
+    baseId === 'raphinha' ||
+    baseId === 'nicowilliams' ||
+    baseId === 'isak' ||
+    baseId === 'gordon' ||
+    baseId === 'alvarez' ||
+    baseId === 'griezmann' ||
+    baseId === 'depaul'
+  ) {
+    // Classic vertical stripes aligned to Player_Jersey atlas scale
+    ctx.fillStyle = jerseySecondary;
+    for (let x = 0; x < S; x += 48) {
+      ctx.fillRect(x, 0, 22, S);
+    }
+  } else if (
+    baseId === 'ronaldo' ||
+    baseId === 'neymar' ||
+    baseId === 'cruyff' ||
+    baseId === 'mbappe' ||
+    baseId === 'dembele' ||
+    baseId === 'hakimi' ||
+    baseId === 'vitinha' ||
+    baseId === 'barcola'
+  ) {
+    // Bold diagonal sash / athletic chevron
+    ctx.fillStyle = jerseySecondary;
+    ctx.beginPath();
+    ctx.moveTo(0, 660);
+    ctx.lineTo(S, 300);
+    ctx.lineTo(S, S);
+    ctx.lineTo(0, S);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = jerseyAccent;
+    ctx.beginPath();
+    ctx.moveTo(0, 630);
+    ctx.lineTo(S, 270);
+    ctx.lineTo(S, 304);
+    ctx.lineTo(0, 664);
+    ctx.closePath();
+    ctx.fill();
+  } else if (profile.position === 'GK') {
+    ctx.fillStyle = jerseySecondary;
+    ctx.fillRect(0, 0, S, 112);
+    ctx.fillRect(0, 896, S, 128);
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = jerseyAccent;
+    for (let y = 144; y < 880; y += 96) {
+      for (let x = y % 192 === 0 ? 0 : 48; x < S; x += 96) {
+        ctx.beginPath();
+        ctx.moveTo(x + 44, y);
+        ctx.lineTo(x + 88, y + 44);
+        ctx.lineTo(x + 44, y + 88);
+        ctx.lineTo(x, y + 44);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.fillStyle = jerseySecondary;
+    ctx.fillRect(0, 0, S, 76);
+    ctx.fillRect(0, 932, S, 92);
+    ctx.fillStyle = jerseyAccent;
+    ctx.fillRect(0, 76, S, 18);
+    ctx.fillRect(0, 914, S, 18);
+  }
+
+  // Subtle breathable knit lines
+  ctx.fillStyle = 'rgba(255,255,255,0.035)';
+  for (let y = 0; y < S; y += 10) {
+    ctx.fillRect(0, y, S, 2);
+  }
+
+  // === BOLD BLACK PLAYER SURNAME & NUMBER DIRECTLY ON PLAYER_JERSEY BACK UV ISLAND ===
+  // Exact Mixamo Player_Jersey back center panel (verified zero overlap with front):
+  // U: 0.492..0.608 (px 504..622, center 563), V: 0.670..0.893 (py 686..914)
+  const centerX = 563;
+  const lum = hexLuminance(jerseyPrimary);
+  const secLum = hexLuminance(jerseySecondary);
+  const isLightKit = lum > 0.62 && secLum > 0.52;
+
+  // Clean subtle back number panel on striped/multi-color kits so bold black prints crisply like real match kits
+  if (!isLightKit) {
+    ctx.save();
+    ctx.fillStyle = jerseyPrimary;
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath();
+    ctx.roundRect(508, 694, 110, 176, 10);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const haloColor = isLightKit ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.95)';
+  const label = (profile.shirtName || profile.name).toUpperCase().slice(0, 14);
+  const nameFontPx = label.length >= 11 ? 17 : label.length >= 8 ? 20 : 23;
+  ctx.font = `900 ${nameFontPx}px "Barlow Condensed", "Impact", "Arial Black", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = haloColor;
+  ctx.lineWidth = isLightKit ? 2.5 : 4.2;
+  ctx.strokeText(label, centerX, 718, 104);
+  ctx.fillStyle = '#050505';
+  ctx.fillText(label, centerX, 718, 104);
+
+  const numStr = String(profile.number);
+  ctx.font = '900 84px "Barlow Condensed", "Impact", "Arial Black", sans-serif';
+  ctx.strokeStyle = haloColor;
+  ctx.lineWidth = isLightKit ? 4 : 6.5;
+  ctx.strokeText(numStr, centerX, 796, 102);
+  ctx.fillStyle = '#050505';
+  ctx.fillText(numStr, centerX, 796, 102);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createPlayerBodyTexture(profile: PlayerProfile): THREE.CanvasTexture {
+  const S = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = profile.appearance.skinHex;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+
+let sharedShadowTex: THREE.CanvasTexture | null = null;
+
+export class PlayerRig {
+  public readonly profile: PlayerProfile;
+  public readonly joints: PlayerJoints;
+  public animState: PlayerAnimState = 'idle';
+
+  private mixer: THREE.AnimationMixer | null = null;
+  private actions: Record<string, THREE.AnimationAction> = {};
+  private activeOneShot: THREE.AnimationAction | null = null;
+  private oneShotTimer = 0;
+  private oneShotDuration = 0;
+  private oneShotMaxWeight = 1;
+  private oneShotClamp = false;
+  private celebrationKind: 'siuuu' | 'sky_point' | 'fist_pump' | null = null;
+  private celebrationElapsed = 0;
+  private celebrationSpinY = 0;
+  private celebrationAction: THREE.AnimationAction | null = null;
+  private lastYaw = 0;
+  private hasLastYaw = false;
+  private smoothedSpeed = 0;
+  private smoothedDribbleScale = 1;
+  private smoothedRunScale = 1;
+  private smoothedSprintScale = 1;
+  private readonly scaleFactor: number;
+  public oneShotSeq = 0;
+  public lastOneShotKind: ReplayOneShotKind | null = null;
+  private lastRingVisible = false;
+  private lastRingColor = 0xc8ff29;
+
+  private boneHead: THREE.Object3D | null = null;
+  private boneLeftToe: THREE.Object3D | null = null;
+  private boneRightToe: THREE.Object3D | null = null;
+  private boneLeftFoot: THREE.Object3D | null = null;
+  private boneRightFoot: THREE.Object3D | null = null;
+  private smoothedGroundY = -0.012;
+  private readonly _footScratch = new THREE.Vector3();
+
+  // Fallback mesh until GLB finishes hydrating (takes <50ms from local /public)
+  private fallbackCapsule: THREE.Mesh;
+
+  constructor(profile: PlayerProfile) {
+    this.profile = profile;
+    this.scaleFactor = profile.heightMeters / 1.78;
+    const { joints, fallbackCapsule } = this.buildBaseContainer(profile);
+    this.joints = joints;
+    this.fallbackCapsule = fallbackCapsule;
+  }
+
+  private buildBaseContainer(profile: PlayerProfile) {
+    const root = new THREE.Group();
+
+    if (!sharedShadowTex) {
+      sharedShadowTex = createContactShadowTexture();
+    }
+
+    const shadowDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.28, 1.28),
+      new THREE.MeshBasicMaterial({
+        map: sharedShadowTex,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    shadowDisc.rotation.x = -Math.PI / 2;
+    shadowDisc.position.y = 0.014;
+    root.add(shadowDisc);
+
+    if (!sharedActiveRingTex) {
+      sharedActiveRingTex = createActiveRingTexture();
+    }
+
+    const activeRing = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.42, 1.42),
+      new THREE.MeshBasicMaterial({
+        map: sharedActiveRingTex,
+        color: 0xc8ff29,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+      }),
+    );
+    activeRing.rotation.x = -Math.PI / 2;
+    activeRing.rotation.z = Math.PI;
+    activeRing.position.y = 0.022;
+    activeRing.visible = false;
+    root.add(activeRing);
+
+    const passTargetRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.50, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      }),
+    );
+    passTargetRing.rotation.x = -Math.PI / 2;
+    passTargetRing.position.y = 0.019;
+    passTargetRing.visible = false;
+    root.add(passTargetRing);
+
+    // GLB wrap: football-player.glb faces -Z at rest, so rotate Y by PI so it faces +Z (yaw = 0).
+    // Subtle -0.012m Y ground offset keeps cleats kissing the grass blades cleanly.
+    const modelWrap = new THREE.Group();
+    modelWrap.rotation.y = Math.PI;
+    modelWrap.position.y = -0.012;
+    modelWrap.scale.setScalar(this.scaleFactor);
+    root.add(modelWrap);
+
+    const fallbackCapsule = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.22, 1.1, 4, 8),
+      new THREE.MeshStandardMaterial({
+        color: profile.appearance.jerseyPrimary,
+        roughness: 0.6,
+      }),
+    );
+    fallbackCapsule.position.y = 0.85;
+    modelWrap.add(fallbackCapsule);
+
+    // Overhead FC Mobile triangle cursor + compact active name badge (hidden unless active)
+    const spriteMat = new THREE.SpriteMaterial({
+      map: createNameplateTexture(profile),
+      transparent: true,
+      depthTest: false,
+    });
+    const nameSprite = new THREE.Sprite(spriteMat);
+    nameSprite.position.set(0, 2.16 * this.scaleFactor, 0);
+    nameSprite.scale.set(0.98, 0.38, 1);
+    nameSprite.renderOrder = 6;
+    nameSprite.visible = false;
+    root.add(nameSprite);
+
+    return {
+      joints: {
+        root,
+        modelWrap,
+        shadowDisc,
+        activeRing,
+        passTargetRing,
+        nameSprite,
+      },
+      fallbackCapsule,
+    };
+  }
+
+  private disposeAttachedModel(): void {
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      this.mixer.uncacheRoot(this.mixer.getRoot());
+      this.mixer = null;
+    }
+    this.actions = {};
+    this.activeOneShot = null;
+    this.celebrationAction = null;
+    this.oneShotTimer = 0;
+    this.oneShotDuration = 0;
+    this.oneShotClamp = false;
+    this.boneHead = null;
+    this.boneLeftToe = null;
+    this.boneRightToe = null;
+    this.boneLeftFoot = null;
+    this.boneRightFoot = null;
+    this.smoothedGroundY = -0.012;
+
+    for (let i = this.joints.modelWrap.children.length - 1; i >= 0; i--) {
+      const child = this.joints.modelWrap.children[i];
+      if (child === this.fallbackCapsule) continue;
+      this.joints.modelWrap.remove(child);
+      child.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.geometry?.dispose();
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => m.dispose());
+          } else {
+            mesh.material?.dispose();
+          }
+        }
+      });
+    }
+  }
+
+  private mountHeadModel(headTemplates?: HeadTemplateMap): void {
+    if (!this.boneHead) return;
+    for (let i = this.boneHead.children.length - 1; i >= 0; i--) {
+      const prev = this.boneHead.children[i];
+      if ((prev as THREE.Object3D & { userData?: { isCustomHead?: boolean } }).userData?.isCustomHead) {
+        this.boneHead.remove(prev);
+        prev.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (m.isMesh) {
+            if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+            else m.material?.dispose();
+          }
+        });
+      }
+    }
+
+    const resolvedHeadKey = resolvePlayerHeadKey(this.profile);
+    const headTmpl = headTemplates?.[resolvedHeadKey] || headTemplates?.['head_custom'];
+    if (!headTmpl) return;
+
+    const headClone = headTmpl.clone(true);
+    headClone.userData.isCustomHead = true;
+    headClone.traverse((child) => {
+      const m = child as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = false;
+      m.frustumCulled = false;
+
+      const origMat = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (origMat && (origMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        const mat = (origMat as THREE.MeshStandardMaterial).clone();
+        const matName = (mat.name || '').toLowerCase();
+        if (resolvedHeadKey === 'head_ronaldo') {
+          if (matName.includes('hair') || matName.includes('eyelash')) {
+            mat.alphaTest = 0.36;
+            mat.transparent = false;
+            mat.depthWrite = true;
+            mat.side = THREE.DoubleSide;
+            mat.roughness = 0.78;
+            mat.metalness = 0.02;
+          } else if (matName === 'eyes') {
+            mat.roughness = 0.28;
+            mat.metalness = 0.05;
+          } else {
+            mat.roughness = Math.max(mat.roughness, 0.60);
+            mat.metalness = Math.min(mat.metalness, 0.04);
+          }
+        } else if (resolvedHeadKey === 'head_messi') {
+          if (matName.includes('eyelash')) {
+            mat.transparent = true;
+            mat.opacity = 0.72;
+            mat.depthWrite = false;
+          } else if (matName.includes('eyeball')) {
+            mat.roughness = 0.25;
+            mat.metalness = 0.04;
+          } else {
+            mat.roughness = Math.max(mat.roughness, 0.64);
+            mat.metalness = Math.min(mat.metalness, 0.04);
+          }
+        } else {
+          mat.roughness = Math.max(mat.roughness, 0.62);
+          mat.metalness = Math.min(mat.metalness, 0.05);
+          if (resolvedHeadKey === 'head_custom') {
+            if (matName === 'head' || matName.includes('skin')) {
+              const targetSkin = new THREE.Color(this.profile.appearance.skinHex);
+              mat.color.copy(targetSkin).lerp(new THREE.Color('#ffffff'), 0.42);
+            } else if (matName === 'eyes' && this.profile.appearance.eyeHex) {
+              const targetEye = new THREE.Color(this.profile.appearance.eyeHex);
+              mat.color.copy(targetEye).lerp(new THREE.Color('#ffffff'), 0.45);
+            } else if (matName === 'eyeao') {
+              mat.transparent = true;
+            }
+          }
+        }
+        m.material = mat;
+      }
+    });
+
+    if (SELF_ALIGNED_HEADS.has(resolvedHeadKey)) {
+      headClone.scale.setScalar(1);
+      headClone.position.set(0, 0, 0);
+    } else if (resolvedHeadKey === 'head_custom') {
+      headClone.scale.set(0.96, 0.96, 0.98);
+      headClone.position.set(0, -0.078, 0.008);
+    } else if (resolvedHeadKey === 'head_youth_1' || resolvedHeadKey === 'head_youth_2') {
+      headClone.scale.set(1.18, 1.18, 1.18);
+      headClone.position.set(0, 0.025, 0.008);
+    } else if (AVATAR_SDK_HEADS.has(resolvedHeadKey)) {
+      headClone.scale.set(0.92, 0.92, 0.92);
+      headClone.position.set(0, -0.032, 0.0);
+    } else {
+      headClone.position.set(0, 0.0, 0.004);
+    }
+
+    this.boneHead.add(headClone);
+  }
+
+  public refreshHead(headTemplates?: HeadTemplateMap): boolean {
+    if (!this.mixer || !this.boneHead) return false;
+    this.mountHeadModel(headTemplates);
+    return true;
+  }
+
+  /**
+   * Hydrates this player rig with the uploaded Mixamo football-player.glb skeleton
+   * and motion-captured animations, customized per star with back name/number,
+   * bespoke kit graphics, 3D head, and GK gloves. Safe to call repeatedly.
+   */
+  public attachUploadedGlb(
+    templateScene: THREE.Group,
+    clips: THREE.AnimationClip[],
+    headTemplates?: HeadTemplateMap,
+  ): void {
+    this.disposeAttachedModel();
+    this.fallbackCapsule.visible = false;
+
+    const cloned = cloneSkeleton(templateScene) as THREE.Group;
+    const jerseyTex = createJerseyStripTexture(this.profile);
+    const bodyTex = createPlayerBodyTexture(this.profile);
+
+    cloned.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = false;
+
+      const name = mesh.name;
+      if (name === 'Player_Jersey') {
+        mesh.material = new THREE.MeshStandardMaterial({
+          map: jerseyTex,
+          roughness: 0.62,
+          metalness: 0.04,
+        });
+      } else if (name === 'Player_Shorts') {
+        mesh.material = new THREE.MeshStandardMaterial({
+          color: this.profile.appearance.shortsHex,
+          roughness: 0.66,
+          metalness: 0.03,
+        });
+      } else if (name === 'Player_Socks') {
+        mesh.material = new THREE.MeshStandardMaterial({
+          color: this.profile.appearance.socksHex,
+          roughness: 0.72,
+          metalness: 0.02,
+        });
+      } else if (name === 'Ch38_Shoes') {
+        mesh.material = new THREE.MeshStandardMaterial({
+          color: this.profile.appearance.bootsHex,
+          roughness: 0.26,
+          metalness: 0.36,
+        });
+      } else if (name === 'Ch38_Hair') {
+        // Hide original Mixamo bald mannequin hair cap completely
+        mesh.visible = false;
+      } else if (/body/i.test(name)) {
+        mesh.material = new THREE.MeshStandardMaterial({
+          map: bodyTex,
+          roughness: 0.58,
+          metalness: 0.02,
+        });
+        // Remove mannequin head above collar line (midY >= 1.502 && |midX| < 0.14),
+        // cleanly preserving neck collar, arms, hands, legs, and boots
+        if (mesh.geometry) {
+          mesh.geometry = mesh.geometry.clone();
+          const geom = mesh.geometry;
+          const pos = geom.attributes.position;
+          const idx = geom.index;
+          if (idx && pos) {
+            const oldIndices = idx.array;
+            const newIndices: number[] = [];
+            for (let i = 0; i < oldIndices.length; i += 3) {
+              const a = oldIndices[i];
+              const b = oldIndices[i + 1];
+              const c = oldIndices[i + 2];
+              const yA = pos.getY(a);
+              const yB = pos.getY(b);
+              const yC = pos.getY(c);
+              const xA = pos.getX(a);
+              const xB = pos.getX(b);
+              const xC = pos.getX(c);
+              const midY = (yA + yB + yC) / 3;
+              const midX = (xA + xB + xC) / 3;
+              if (midY >= 1.502 && Math.abs(midX) < 0.14) {
+                continue;
+              }
+              newIndices.push(a, b, c);
+            }
+            geom.setIndex(newIndices);
+            geom.computeVertexNormals();
+          }
+        }
+      }
+    });
+
+    this.joints.modelWrap.add(cloned);
+
+    const getMixamoBone = (suffix: string): THREE.Object3D | null =>
+      cloned.getObjectByName(`mixamorig5${suffix}`) ||
+      cloned.getObjectByName(`mixamorig5:${suffix}`) ||
+      null;
+
+    this.boneHead = getMixamoBone('Head');
+    this.boneLeftToe = getMixamoBone('LeftToe_End') || getMixamoBone('LeftToeBase');
+    this.boneRightToe = getMixamoBone('RightToe_End') || getMixamoBone('RightToeBase');
+    this.boneLeftFoot = getMixamoBone('LeftFoot');
+    this.boneRightFoot = getMixamoBone('RightFoot');
+
+    // Attach real 3D Head model onto mixamorig5Head
+    this.mountHeadModel(headTemplates);
+
+    // 2. Padded goalkeeper gloves on LeftHand & RightHand for keepers
+    if (this.profile.position === 'GK') {
+      const gloveColor = this.profile.appearance.glovesHex || '#c8ff29';
+      const gloveMat = new THREE.MeshStandardMaterial({
+        color: gloveColor,
+        roughness: 0.42,
+        metalness: 0.08,
+      });
+      const cuffMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        roughness: 0.65,
+      });
+      for (const handSuffix of ['LeftHand', 'RightHand']) {
+        const handBone = getMixamoBone(handSuffix);
+        if (!handBone) continue;
+        const palm = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.145, 0.044), gloveMat);
+        palm.position.set(0, 0.082, 0.004);
+        palm.castShadow = true;
+        handBone.add(palm);
+
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.036, 0.045, 10), cuffMat);
+        cuff.position.set(0, 0.008, 0);
+        handBone.add(cuff);
+      }
+    }
+
+    this.mixer = new THREE.AnimationMixer(cloned);
+    this.actions = {};
+    clips.forEach((clip) => {
+      const act = this.mixer!.clipAction(clip);
+      act.setEffectiveWeight(0);
+      this.actions[clip.name] = act;
+    });
+
+    // Keep core locomotion & GK stance loops playing continuously with smooth weight blending (zero pop)
+    (['Idle', 'Dribble', 'Run', 'Sprint', 'GK_Idle', 'GK_Hold'] as const).forEach((name) => {
+      const act = this.actions[name];
+      if (!act) return;
+      act.reset().play();
+      const startIdle =
+        this.profile.position === 'GK' && this.actions['GK_Idle']
+          ? name === 'GK_Idle'
+          : name === 'Idle';
+      act.setEffectiveWeight(startIdle ? 1 : 0);
+    });
+  }
+
+  private clearActiveOneShot(): void {
+    if (this.activeOneShot) {
+      this.activeOneShot.setEffectiveWeight(0);
+      this.activeOneShot.stop();
+      this.activeOneShot = null;
+    }
+    this.oneShotTimer = 0;
+    this.oneShotDuration = 0;
+    this.oneShotMaxWeight = 1;
+    this.oneShotClamp = false;
+    this.joints.modelWrap.scale.x = this.scaleFactor;
+  }
+
+  private playOneShot(
+    clipName: string,
+    maxDur?: number,
+    timeScale = 1,
+    startTime = 0,
+    maxWeight = 1,
+    clampEnd = false,
+    initialWeightFrac = 0.08,
+  ): void {
+    const act = this.actions[clipName];
+    if (!act) return;
+    if (this.activeOneShot && this.activeOneShot !== act) {
+      this.activeOneShot.setEffectiveWeight(0);
+      this.activeOneShot.stop();
+    }
+    act.reset();
+    act.setLoop(THREE.LoopOnce, 1);
+    act.clampWhenFinished = clampEnd;
+    act.timeScale = timeScale;
+    const clipDur = act.getClip().duration;
+    const safeStart = Math.min(startTime, Math.max(0, clipDur - 0.18));
+    act.time = safeStart;
+    // Start crisp kicks/passes with higher weight so foot strike aligns immediately with ball launch
+    act.setEffectiveWeight(initialWeightFrac * maxWeight);
+    act.play();
+    this.activeOneShot = act;
+    this.oneShotMaxWeight = maxWeight;
+    this.oneShotClamp = clampEnd;
+    const remainingClip = Math.max(0.22, clipDur - safeStart);
+    this.oneShotDuration = Math.min(remainingClip / timeScale, maxDur ?? 1.45);
+    this.oneShotTimer = this.oneShotDuration;
+  }
+
+  public triggerKick(isFinesse = false): void {
+    const kind: ReplayOneShotKind = isFinesse && this.actions['Chip'] ? 'chip' : 'kick';
+    this.oneShotSeq++;
+    this.lastOneShotKind = kind;
+    if (kind === 'chip' && this.actions['Chip']) {
+      this.playOneShot('Chip', 0.56, 1.72, 0.16, 1, false, 0.68);
+    } else if (this.actions['Kick']) {
+      this.playOneShot('Kick', 0.54, 1.78, 0.18, 1, false, 0.72);
+    }
+  }
+
+  public triggerPass(): void {
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'pass';
+    if (this.actions['Pass']) {
+      this.playOneShot('Pass', 0.44, 1.82, 0.12, 1, false, 0.68);
+    } else if (this.actions['Kick']) {
+      this.playOneShot('Kick', 0.44, 1.78, 0.16, 0.94, false, 0.68);
+    }
+  }
+
+  public triggerReceive(): void {
+    if (this.activeOneShot) return;
+    if (this.actions['Receive']) {
+      this.playOneShot('Receive', 0.62, 1.38, 0, 0.75);
+    }
+  }
+
+  public triggerRainbowFlick(): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'rainbow';
+    if (this.actions['Spin']) {
+      this.playOneShot('Spin', 0.76, 1.45, 0);
+    } else if (this.actions['Chip']) {
+      this.playOneShot('Chip', 0.68, 1.35, 0);
+    }
+  }
+
+  public triggerTackle(): void {
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'tackle';
+    if (this.actions['Tackle']) {
+      this.playOneShot('Tackle', 0.88, 1.30, 0, 0.98);
+    }
+  }
+
+  public triggerDive(diveLeft: boolean): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = diveLeft ? 'gk_dive_left' : 'gk_dive_right';
+    const clipName = diveLeft ? 'GK_Dive_Left' : 'GK_Dive_Right';
+    if (this.actions[clipName]) {
+      this.playOneShot(clipName, 0.96, 1.38, 0);
+    } else if (this.actions['GK_Dive']) {
+      this.joints.modelWrap.scale.x = diveLeft ? -this.scaleFactor : this.scaleFactor;
+      this.playOneShot('GK_Dive', 0.92, 1.75, 0.68);
+    }
+  }
+
+  public triggerCatch(): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'gk_catch';
+    if (this.actions['GK_Catch']) {
+      this.playOneShot('GK_Catch', 0.72, 1.35, 0, 1, true);
+    }
+  }
+
+  public triggerHandParry(): void {
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'gk_parry';
+    if (this.actions['GK_Catch']) {
+      this.playOneShot('GK_Catch', 0.56, 1.65, 0);
+    }
+  }
+
+  public triggerThrow(): void {
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'gk_throw';
+    if (this.actions['GK_Throw']) {
+      this.playOneShot('GK_Throw', 0.88, 1.45, 0);
+    }
+  }
+
+  public triggerReplayOneShot(kind: ReplayOneShotKind): void {
+    if (kind === 'kick') this.playOneShot('Kick', 0.62, 1.62, 0.16, 1, false, 0.62);
+    else if (kind === 'chip') {
+      if (this.actions['Chip']) this.playOneShot('Chip', 0.62, 1.56, 0.14, 1, false, 0.58);
+      else this.playOneShot('Kick', 0.62, 1.62, 0.16, 1, false, 0.62);
+    } else if (kind === 'pass') {
+      if (this.actions['Pass']) this.playOneShot('Pass', 0.52, 1.65, 0.10, 1, false, 0.55);
+      else this.playOneShot('Kick', 0.50, 1.62, 0.14, 0.92, false, 0.55);
+    } else if (kind === 'tackle') this.playOneShot('Tackle', 0.78, 1.45, 0.06, 0.98, false, 0.42);
+    else if (kind === 'rainbow') {
+      this.clearActiveOneShot();
+      if (this.actions['Spin']) this.playOneShot('Spin', 0.76, 1.45, 0);
+    } else if (kind === 'gk_dive_left' || kind === 'gk_dive_right') {
+      const diveLeft = kind === 'gk_dive_left';
+      this.clearActiveOneShot();
+      const clipName = diveLeft ? 'GK_Dive_Left' : 'GK_Dive_Right';
+      if (this.actions[clipName]) {
+        this.playOneShot(clipName, 0.96, 1.38, 0);
+      } else if (this.actions['GK_Dive']) {
+        this.joints.modelWrap.scale.x = diveLeft ? -this.scaleFactor : this.scaleFactor;
+        this.playOneShot('GK_Dive', 0.92, 1.75, 0.68);
+      }
+    } else if (kind === 'gk_catch') this.playOneShot('GK_Catch', 0.72, 1.35, 0, 1, true);
+    else if (kind === 'gk_parry') this.playOneShot('GK_Catch', 0.56, 1.65, 0);
+    else if (kind === 'gk_throw') this.playOneShot('GK_Throw', 0.88, 1.45, 0);
+  }
+
+  public resetPoseForReplay(): void {
+    this.clearActiveOneShot();
+    this.stopCelebrationClip();
+    this.celebrationKind = null;
+    this.celebrationElapsed = 0;
+    this.celebrationSpinY = 0;
+    this.hasLastYaw = false;
+    this.smoothedSpeed = 0;
+    this.smoothedDribbleScale = 1;
+    this.smoothedRunScale = 1;
+    this.smoothedSprintScale = 1;
+    this.joints.modelWrap.rotation.x = 0;
+    this.joints.modelWrap.rotation.y = Math.PI;
+    this.joints.modelWrap.rotation.z = 0;
+    this.joints.modelWrap.scale.x = this.scaleFactor;
+    if (this.actions['Idle']) this.actions['Idle'].setEffectiveWeight(1);
+    if (this.actions['Dribble']) this.actions['Dribble'].setEffectiveWeight(0);
+    if (this.actions['Run']) this.actions['Run'].setEffectiveWeight(0);
+    if (this.actions['Sprint']) this.actions['Sprint'].setEffectiveWeight(0);
+    if (this.actions['GK_Idle']) this.actions['GK_Idle'].setEffectiveWeight(0);
+    if (this.actions['GK_Hold']) this.actions['GK_Hold'].setEffectiveWeight(0);
+  }
+
+  private stopCelebrationClip(): void {
+    if (this.celebrationAction) {
+      this.celebrationAction.setEffectiveWeight(0);
+      this.celebrationAction.stop();
+      this.celebrationAction = null;
+    }
+  }
+
+  public triggerCelebration(kind: 'siuuu' | 'sky_point' | 'fist_pump'): void {
+    this.clearActiveOneShot();
+    this.stopCelebrationClip();
+    this.celebrationKind = kind;
+    this.celebrationElapsed = 0;
+    this.celebrationSpinY = 0;
+
+    const clipName =
+      kind === 'siuuu'
+        ? 'Celebrate_Siuuu'
+        : kind === 'sky_point'
+        ? 'Celebrate_Sky'
+        : 'Celebrate_Fist';
+    const act = this.actions[clipName] || this.actions['Celebrate_Sky'];
+    if (act) {
+      act.reset();
+      if (clipName === 'Celebrate_Sky') {
+        act.setLoop(THREE.LoopRepeat, Infinity);
+        act.clampWhenFinished = false;
+      } else {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      }
+      act.timeScale = 1;
+      act.setEffectiveWeight(0.25);
+      act.play();
+      this.celebrationAction = act;
+    }
+  }
+
+  public setActiveIndicator(active: boolean, colorHex = 0xc8ff29): void {
+    if (this.lastRingVisible !== active) {
+      this.lastRingVisible = active;
+      this.joints.activeRing.visible = active;
+      this.joints.nameSprite.visible = active;
+    }
+    if (active) {
+      this.joints.passTargetRing.visible = false;
+      if (this.lastRingColor !== colorHex) {
+        this.lastRingColor = colorHex;
+        (this.joints.activeRing.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
+      }
+    }
+  }
+
+  public setPassTargetIndicator(active: boolean): void {
+    this.joints.passTargetRing.visible = active && !this.joints.activeRing.visible;
+  }
+
+  public setNameplateVisible(visible: boolean): void {
+    this.joints.nameSprite.visible = visible;
+  }
+
+  public updateAnimation(dt: number, speed: number, state: PlayerAnimState): void {
+    this.animState = state;
+
+    if (!this.mixer) {
+      this.fallbackCapsule.position.y =
+        0.85 + Math.abs(Math.sin(performance.now() * 0.008)) * (speed > 0.4 ? 0.05 : 0.01);
+      return;
+    }
+
+    const isCelebrating =
+      state === 'celebrate_siuuu' || state === 'celebrate_sky' || state === 'celebrate_fist';
+
+    if (isCelebrating) {
+      const targetKind =
+        state === 'celebrate_siuuu'
+          ? 'siuuu'
+          : state === 'celebrate_sky'
+          ? 'sky_point'
+          : 'fist_pump';
+      if (this.celebrationKind !== targetKind) {
+        this.triggerCelebration(targetKind);
+      }
+      this.celebrationElapsed += dt;
+    } else if (this.celebrationKind !== null) {
+      this.stopCelebrationClip();
+      this.celebrationKind = null;
+      this.celebrationElapsed = 0;
+      this.celebrationSpinY = 0;
+      this.joints.modelWrap.rotation.y = Math.PI;
+    }
+
+    this.smoothedSpeed = THREE.MathUtils.damp(this.smoothedSpeed, speed, 18, dt);
+    const animSpeed = this.smoothedSpeed;
+
+    // 1. One-shot action envelope with fast-snap attack for kicks/passes + smooth release
+    let oneShotWeight = 0;
+    const stepDt = Math.max(0, dt);
+    if (this.activeOneShot) {
+      if (this.oneShotTimer > 0) {
+        this.oneShotTimer = Math.max(0, this.oneShotTimer - stepDt);
+        const elapsed = this.oneShotDuration - this.oneShotTimer;
+        const isFastStrike =
+          this.lastOneShotKind === 'kick' ||
+          this.lastOneShotKind === 'chip' ||
+          this.lastOneShotKind === 'pass' ||
+          this.lastOneShotKind === 'tackle';
+        const fadeIn = Math.min(1, elapsed / (isFastStrike ? 0.032 : 0.075));
+        const fadeOut = this.oneShotClamp ? 1 : Math.min(1, this.oneShotTimer / (isFastStrike ? 0.16 : 0.21));
+        const t = Math.min(fadeIn, fadeOut);
+        const targetW = t * t * (3 - 2 * t) * this.oneShotMaxWeight;
+        oneShotWeight = THREE.MathUtils.damp(
+          this.activeOneShot.getEffectiveWeight(),
+          targetW,
+          isFastStrike ? 38 : 24,
+          stepDt,
+        );
+        this.activeOneShot.setEffectiveWeight(oneShotWeight);
+        if (this.oneShotTimer === 0 && !this.oneShotClamp) {
+          this.clearActiveOneShot();
+          oneShotWeight = 0;
+        }
+      } else if (this.oneShotClamp) {
+        if (state === 'gk_catch') {
+          // Cross-fade seamlessly from GK_Catch end pose into breathing GK_Hold loop
+          oneShotWeight = THREE.MathUtils.damp(this.activeOneShot.getEffectiveWeight(), 0, 8, stepDt);
+          this.activeOneShot.setEffectiveWeight(oneShotWeight);
+          if (oneShotWeight < 0.02) {
+            this.clearActiveOneShot();
+            oneShotWeight = 0;
+          }
+        } else {
+          this.clearActiveOneShot();
+          oneShotWeight = 0;
+        }
+      }
+    }
+
+    // 2. Goal celebration clip weight
+    let celebWeight = 0;
+    if (this.celebrationAction) {
+      const fadeIn = Math.min(1, this.celebrationElapsed / 0.16);
+      celebWeight = THREE.MathUtils.damp(
+        this.celebrationAction.getEffectiveWeight(),
+        fadeIn,
+        14,
+        dt,
+      );
+      this.celebrationAction.setEffectiveWeight(celebWeight);
+    }
+
+    const isHoldingBall = state === 'gk_catch';
+    const isGkGuard = state === 'gk_crouch';
+    const locoBudget = Math.max(0, 1 - Math.max(oneShotWeight, celebWeight));
+
+    const idleAct = this.actions['Idle'];
+    const dribbleAct = this.actions['Dribble'];
+    const runAct = this.actions['Run'];
+    const sprintAct = this.actions['Sprint'];
+    const gkIdleAct = this.actions['GK_Idle'];
+    const gkHoldAct = this.actions['GK_Hold'];
+
+    if (idleAct && runAct && sprintAct) {
+      let targetIdle = 0;
+      let targetDribble = 0;
+      let targetRun = 0;
+      let targetSprint = 0;
+      let targetGkIdle = 0;
+      let targetGkHold = 0;
+
+      if (isHoldingBall && gkHoldAct) {
+        targetGkHold = 1;
+      } else if (isGkGuard && animSpeed < 0.35 && gkIdleAct) {
+        targetGkIdle = 1;
+      } else if (animSpeed < 0.14) {
+        if (isGkGuard && gkIdleAct) targetGkIdle = 1;
+        else targetIdle = 1;
+      } else if (state === 'dribble' && dribbleAct) {
+        if (animSpeed < 1.05) {
+          const s = THREE.MathUtils.clamp((animSpeed - 0.14) / 0.91, 0, 1);
+          const smooth = s * s * (3 - 2 * s);
+          targetIdle = 1 - smooth;
+          targetDribble = smooth;
+        } else if (animSpeed < 5.8) {
+          targetDribble = 1;
+        } else {
+          const s = THREE.MathUtils.clamp((animSpeed - 5.8) / 2.2, 0, 1);
+          const smooth = s * s * (3 - 2 * s);
+          targetDribble = 1 - smooth;
+          targetSprint = smooth;
+        }
+      } else if (animSpeed < 4.7) {
+        const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 4.56, 0, 1);
+        const smooth = raw * raw * (3 - 2 * raw);
+        if (isGkGuard && gkIdleAct) targetGkIdle = 1 - smooth;
+        else targetIdle = 1 - smooth;
+        targetRun = smooth;
+      } else {
+        const raw = THREE.MathUtils.clamp((animSpeed - 4.7) / 3.0, 0, 1);
+        const smooth = raw * raw * (3 - 2 * raw);
+        targetRun = 1 - smooth;
+        targetSprint = smooth;
+      }
+
+      const desiredDribbleScale = THREE.MathUtils.clamp(animSpeed / 3.15, 0.78, 1.62);
+      const desiredRunScale = THREE.MathUtils.clamp(animSpeed / 3.55, 0.82, 1.52);
+      const desiredSprintScale = THREE.MathUtils.clamp(animSpeed / 5.0, 0.92, 1.52);
+      this.smoothedDribbleScale = THREE.MathUtils.damp(
+        this.smoothedDribbleScale,
+        desiredDribbleScale,
+        16,
+        dt,
+      );
+      this.smoothedRunScale = THREE.MathUtils.damp(this.smoothedRunScale, desiredRunScale, 16, dt);
+      this.smoothedSprintScale = THREE.MathUtils.damp(
+        this.smoothedSprintScale,
+        desiredSprintScale,
+        16,
+        dt,
+      );
+      if (dribbleAct) dribbleAct.timeScale = this.smoothedDribbleScale;
+      runAct.timeScale = this.smoothedRunScale;
+      sprintAct.timeScale = this.smoothedSprintScale;
+
+      const k = 21;
+      const nextIdleW = THREE.MathUtils.damp(idleAct.getEffectiveWeight(), targetIdle * locoBudget, k, dt);
+      const nextDribbleW = dribbleAct
+        ? THREE.MathUtils.damp(dribbleAct.getEffectiveWeight(), targetDribble * locoBudget, k, dt)
+        : 0;
+      const nextRunW = THREE.MathUtils.damp(runAct.getEffectiveWeight(), targetRun * locoBudget, k, dt);
+      const nextSprintW = THREE.MathUtils.damp(
+        sprintAct.getEffectiveWeight(),
+        targetSprint * locoBudget,
+        k,
+        dt,
+      );
+
+      idleAct.setEffectiveWeight(nextIdleW);
+      if (dribbleAct) dribbleAct.setEffectiveWeight(nextDribbleW);
+      runAct.setEffectiveWeight(nextRunW);
+      sprintAct.setEffectiveWeight(nextSprintW);
+      if (gkIdleAct) {
+        gkIdleAct.setEffectiveWeight(
+          THREE.MathUtils.damp(gkIdleAct.getEffectiveWeight(), targetGkIdle * locoBudget, k, dt),
+        );
+      }
+      if (gkHoldAct) {
+        gkHoldAct.setEffectiveWeight(
+          THREE.MathUtils.damp(gkHoldAct.getEffectiveWeight(), targetGkHold * locoBudget, k, dt),
+        );
+      }
+
+      // Phase-synchronize Dribble (2-cycle clip), Run (1-cycle), and Sprint (1-cycle)
+      const dribbleHalfDur = dribbleAct ? dribbleAct.getClip().duration * 0.5 : 0;
+      const runDur = runAct.getClip().duration;
+      const sprintDur = sprintAct.getClip().duration;
+
+      let dominantPhase = -1;
+      if (nextDribbleW >= nextRunW && nextDribbleW >= nextSprintW && nextDribbleW > 0.02 && dribbleAct && dribbleHalfDur > 0.05) {
+        dominantPhase = (dribbleAct.time % dribbleHalfDur) / dribbleHalfDur;
+      } else if (nextRunW >= nextSprintW && nextRunW > 0.02 && runDur > 0.05) {
+        dominantPhase = (runAct.time % runDur) / runDur;
+      } else if (nextSprintW > 0.02 && sprintDur > 0.05) {
+        dominantPhase = (sprintAct.time % sprintDur) / sprintDur;
+      }
+
+      if (dominantPhase >= 0) {
+        if (dribbleAct && nextDribbleW > 0.01 && nextDribbleW < nextRunW && nextDribbleW < nextSprintW && dribbleHalfDur > 0.05) {
+          const halfIdx = Math.floor((dribbleAct.time % (dribbleHalfDur * 2)) / dribbleHalfDur);
+          dribbleAct.time = (halfIdx + dominantPhase) * dribbleHalfDur;
+        }
+        if (nextRunW > 0.01 && nextRunW < nextSprintW && runDur > 0.05) {
+          runAct.time = dominantPhase * runDur;
+        }
+        if (nextSprintW > 0.01 && nextSprintW < nextRunW && sprintDur > 0.05) {
+          sprintAct.time = dominantPhase * sprintDur;
+        }
+      }
+    }
+
+    // Athletic forward lean when sprinting + fluid banking roll into sharp cuts
+    const currentYaw = this.joints.root.rotation.y;
+    let yawDelta = 0;
+    if (this.hasLastYaw && dt > 0.001) {
+      yawDelta = currentYaw - this.lastYaw;
+      while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+      while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+    }
+    this.lastYaw = currentYaw;
+    this.hasLastYaw = true;
+
+    const actionDamp = 1 - Math.max(oneShotWeight, celebWeight) * 0.85;
+    const targetLeanX =
+      -THREE.MathUtils.clamp((animSpeed - 1.6) / 7.5, 0, 1) * 0.088 * actionDamp;
+    const targetBankZ =
+      THREE.MathUtils.clamp((yawDelta / Math.max(dt, 0.016)) * 0.014, -0.095, 0.095) * actionDamp;
+
+    this.joints.modelWrap.rotation.x = THREE.MathUtils.damp(
+      this.joints.modelWrap.rotation.x,
+      targetLeanX,
+      12,
+      dt,
+    );
+    this.joints.modelWrap.rotation.z = THREE.MathUtils.damp(
+      this.joints.modelWrap.rotation.z,
+      targetBankZ,
+      12,
+      dt,
+    );
+
+    // Optional clean 180-deg SIUUU spin synced with Joyful_Jump apex (zero distorted bone overrides)
+    if (this.celebrationKind === 'siuuu') {
+      const ce = this.celebrationElapsed;
+      if (ce >= 0.42 && ce <= 0.94) {
+        const p = (ce - 0.42) / 0.52;
+        const smoothP = p * p * (3 - 2 * p);
+        this.celebrationSpinY = smoothP * Math.PI;
+      } else if (ce > 0.94) {
+        this.celebrationSpinY = Math.PI;
+      }
+      this.joints.modelWrap.rotation.y = Math.PI + this.celebrationSpinY;
+    } else {
+      this.joints.modelWrap.rotation.y = THREE.MathUtils.damp(
+        this.joints.modelWrap.rotation.y,
+        Math.PI,
+        12,
+        dt,
+      );
+    }
+
+    this.mixer.update(dt);
+
+    // Dynamic stance-foot turf grounding: sample lowest planted foot/toe bone and keep cleats touching turf cleanly
+    const isAirborneClip =
+      state === 'celebrate_siuuu' || state === 'gk_dive_left' || state === 'gk_dive_right';
+    let targetGroundY = -0.014;
+    if (!isAirborneClip && (this.boneLeftToe || this.boneRightToe || this.boneLeftFoot || this.boneRightFoot)) {
+      this.joints.root.updateMatrixWorld(true);
+      const rootY = this.joints.root.position.y;
+      let minClearance = 0.25;
+      const sampleBone = (bone: THREE.Object3D | null, soleThickness: number) => {
+        if (!bone) return;
+        bone.getWorldPosition(this._footScratch);
+        const relY = this._footScratch.y - rootY - this.joints.modelWrap.position.y - soleThickness;
+        if (relY < minClearance) minClearance = relY;
+      };
+      sampleBone(this.boneLeftToe, 0.022 * this.scaleFactor);
+      sampleBone(this.boneRightToe, 0.022 * this.scaleFactor);
+      sampleBone(this.boneLeftFoot, 0.072 * this.scaleFactor);
+      sampleBone(this.boneRightFoot, 0.072 * this.scaleFactor);
+
+      // Pull modelWrap slightly down whenever both cleats lift mid-stride so the stance cleat plants solidly on turf
+      targetGroundY = THREE.MathUtils.clamp(-minClearance - 0.008, -0.14, 0.025);
+    }
+
+    this.smoothedGroundY = THREE.MathUtils.damp(this.smoothedGroundY, targetGroundY, 26, dt);
+    this.joints.modelWrap.position.y = this.smoothedGroundY;
+
+    const shadowScale = isAirborneClip
+      ? 1.12
+      : THREE.MathUtils.clamp(0.98 + Math.min(0.14, animSpeed * 0.015), 0.96, 1.14);
+    this.joints.shadowDisc.scale.set(shadowScale, shadowScale, 1);
+  }
+}
