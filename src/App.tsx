@@ -7,6 +7,7 @@ import { MainMenu, MenuSection } from './components/MainMenu';
 import { MatchHUD } from './components/MatchHUD';
 import { TouchActionKind } from './components/MobileControls';
 import { PlayerCreatorModal } from './components/PlayerCreatorModal';
+import { UpdateShortcutAction, UpdateSplashScreen } from './components/UpdateSplashScreen';
 import { VsAttackLobbyView } from './components/VsAttackLobbyView';
 import {
   buildCareerMatchPayload,
@@ -29,10 +30,15 @@ import {
   updateCareerSettings,
 } from './game/careerStore';
 import {
+  assignClubSlot11,
   autoBuildBestSquad,
+  autoBuildBestSquad11,
   BALLONDOR_WIN_REWARD_GEMS,
   buyPlayerWithShards,
   claimCalendarLoginReward,
+  DragSourceTarget11,
+  ensureLineup11,
+  ensureSubs11,
   getPlayerRank,
   getRankedPlayerProfile,
   loadClubState,
@@ -41,6 +47,10 @@ import {
   rankUpClubPlayer,
   saveClubState,
   sellPlayerForShards,
+  setClubFormation11,
+  setClubPreferredTeamSize,
+  setClubTeamKit,
+  swapOrMoveClubPlayer11,
   WIN_REWARD_GEMS,
 } from './game/clubStore';
 import {
@@ -53,6 +63,7 @@ import {
   triggerSeasonalSoftReset,
   VsAttackOutcomeSummary,
 } from './game/divisionRivalsStore';
+import { getOutfieldSlotsInOrder } from './game/formations';
 import {
   claimLaLigaMilestone,
   completeLaLigaChallenge,
@@ -70,6 +81,7 @@ import { useGamepadNavigation } from './game/useGamepadNavigation';
 import {
   CardTier,
   ClubState,
+  Formation11Id,
   HUDState,
   LegendId,
   MatchConfig,
@@ -79,6 +91,7 @@ import {
   PracticeDrill,
   SquadSource,
   StadiumAtmosphere,
+  TeamKitId,
 } from './game/types';
 
 const INITIAL_HUD: HUDState = {
@@ -118,6 +131,7 @@ const INITIAL_HUD: HUDState = {
   gamepadName: null,
   gamepadFamily: null,
   radar: [],
+  substitution: null,
   stats: {
     homeShots: 0,
     awayShots: 0,
@@ -168,9 +182,11 @@ export default function App() {
   const [vsAttackSquadSource, setVsAttackSquadSource] = useState<SquadSource>('legends');
   const [careerCreatorMode, setCareerCreatorMode] = useState<'create' | 'edit' | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [showUpdateSplash, setShowUpdateSplash] = useState(false);
   const handleLoadingComplete = useCallback((profile: import('./game/devicePerformance').DevicePerformanceProfile) => {
     engineRef.current?.applyPerformanceProfile(profile);
     setIsLoading(false);
+    setShowUpdateSplash(true);
   }, []);
   const [lastMatchReward, setLastMatchReward] = useState<number | null>(null);
   const [lastMatchRankPoints, setLastMatchRankPoints] = useState<number | null>(null);
@@ -367,6 +383,7 @@ export default function App() {
     engine.setMuted(initSettings.muted);
     engine.setCommentaryEnabled(initSettings.commentaryEnabled);
     engine.setSwipeCurveSensitivity(initSettings.swipeCurveSensitivity);
+    engine.setClubPreviewKit(loadClubState().teamKitId || 'club_cobalt');
 
     return () => {
       engine.dispose();
@@ -410,6 +427,34 @@ export default function App() {
 
   const handleAutoBuildClub = () => {
     setClub((prev) => autoBuildBestSquad(prev));
+  };
+
+  const handleAutoBuildClub11 = () => {
+    setClub((prev) => autoBuildBestSquad11(prev));
+  };
+
+  const handleAssignClubSlot11 = (slotKey: string, playerId: PlayerId) => {
+    setClub((prev) => assignClubSlot11(prev, slotKey, playerId));
+  };
+
+  const handleDragMoveClub11 = (
+    from: DragSourceTarget11,
+    to: { kind: 'slot'; slotKey: string } | { kind: 'sub'; subIdx: number },
+  ) => {
+    setClub((prev) => swapOrMoveClubPlayer11(prev, from, to));
+  };
+
+  const handleChangeFormation11 = (formationId: Formation11Id) => {
+    setClub((prev) => setClubFormation11(prev, formationId));
+  };
+
+  const handleChangeClubTeamSize = (teamSize: 3 | 11) => {
+    setClub((prev) => setClubPreferredTeamSize(prev, teamSize));
+  };
+
+  const handleChangeTeamKit = (kitId: TeamKitId) => {
+    setClub((prev) => setClubTeamKit(prev, kitId));
+    engineRef.current?.setClubPreviewKit(kitId);
   };
 
   const handleRankUpPlayer = (
@@ -564,16 +609,18 @@ export default function App() {
     setLastSkillReward(null);
     setLastVsAttackOutcome(null);
     const rankedProfiles = buildRankedClubProfiles();
-    const mergedConfig: MatchConfig =
-      Object.keys(rankedProfiles).length > 0
-        ? {
-            ...config,
-            customProfiles: {
+    const mergedConfig: MatchConfig = {
+      ...config,
+      homeKitId: config.homeKitId ?? club.teamKitId,
+      clubBenchIds: config.clubBenchIds ?? ensureSubs11(club),
+      customProfiles:
+        Object.keys(rankedProfiles).length > 0
+          ? {
               ...rankedProfiles,
               ...(config.customProfiles || {}),
-            },
-          }
-        : config;
+            }
+          : config.customProfiles,
+    };
     lastMatchConfigRef.current = mergedConfig;
     engineRef.current?.startMatch(mergedConfig);
   };
@@ -742,6 +789,18 @@ export default function App() {
     engineRef.current?.skipWalkoutCutscene();
   };
 
+  const handleMakeSubstitution = (
+    outId: PlayerId,
+    inId: PlayerId,
+    resumeMatch = true,
+  ) => {
+    engineRef.current?.performHomeSubstitution(outId, inId, resumeMatch);
+  };
+
+  const handleDismissSubPrompt = () => {
+    engineRef.current?.dismissPostGoalSubPrompt();
+  };
+
   const handleOpenCareer = () => {
     const synced = syncCareerCalendar(career);
     setCareer(synced);
@@ -849,9 +908,14 @@ export default function App() {
   });
 
   const homeTeamLabel =
-    lastMatchConfigRef.current?.squadSource === 'club' &&
-    lastMatchConfigRef.current?.clubOutfieldIds
+    lastMatchConfigRef.current?.teamSize === 11
+      ? lastMatchConfigRef.current?.squadSource === 'club'
+        ? 'My Club XI (11v11)'
+        : 'Legends XI (11v11)'
+      : lastMatchConfigRef.current?.squadSource === 'club' &&
+        lastMatchConfigRef.current?.clubOutfieldIds
       ? lastMatchConfigRef.current.clubOutfieldIds
+          .slice(0, 3)
           .map(
             (id) =>
               lastMatchConfigRef.current?.customProfiles?.[id]?.shirtName ||
@@ -1018,7 +1082,13 @@ export default function App() {
             onPlayPackPyroBlast={handlePlayPackPyroBlast}
             onPlayPackWalkoutExplosion={handlePlayPackWalkoutExplosion}
             onAutoBuildClub={handleAutoBuildClub}
+            onAutoBuildClub11={handleAutoBuildClub11}
             onAssignClubSlot={handleAssignClubSlot}
+            onAssignClubSlot11={handleAssignClubSlot11}
+            onDragMoveClub11={handleDragMoveClub11}
+            onChangeFormation11={handleChangeFormation11}
+            onChangeClubTeamSize={handleChangeClubTeamSize}
+            onChangeTeamKit={handleChangeTeamKit}
             onRankUpPlayer={handleRankUpPlayer}
             onClaimLaLigaFree={handleClaimLaLigaFree}
             onClaimLaLigaMilestone={handleClaimLaLigaMilestone}
@@ -1029,6 +1099,7 @@ export default function App() {
             onOpenCareer={handleOpenCareer}
             divisionState={divisionState}
             onOpenVsAttackLobby={() => setInVsAttackLobby(true)}
+            onOpenUpdates={() => setShowUpdateSplash(true)}
             defaultSection={menuDefaultSection}
           />
         )
@@ -1036,6 +1107,7 @@ export default function App() {
         <MatchHUD
           hud={hud}
           touchEnabled={touchEnabled}
+          playerRanks={club.playerRanks}
           defaultShowHints={settings.showControlsHint}
           lastMatchReward={lastMatchReward}
           lastMatchRankPoints={lastMatchRankPoints}
@@ -1057,6 +1129,8 @@ export default function App() {
           onScrubReplay={handleScrubReplay}
           onSelectReplayAngle={handleSelectReplayAngle}
           onSkipWalkout={handleSkipWalkout}
+          onMakeSubstitution={handleMakeSubstitution}
+          onDismissSubPrompt={handleDismissSubPrompt}
         />
       )}
 
@@ -1088,6 +1162,40 @@ export default function App() {
       {/* Interactive SL 27 Messi World Cup Loading Screen with 0-100% Progress */}
       <AnimatePresence>
         {isLoading && <LoadingScreen onComplete={handleLoadingComplete} />}
+        {!isLoading && showUpdateSplash && hud.mode === 'menu' && (
+          <UpdateSplashScreen
+            onContinue={(target: UpdateShortcutAction) => {
+              setShowUpdateSplash(false);
+              if (target === 'laliga') {
+                setMenuDefaultSection('laliga');
+              } else if (target === 'club') {
+                setMenuDefaultSection('club');
+              } else if (target === '11v11') {
+                const formId = club.formation11 ?? '4-3-3-attack';
+                const lineup11 = ensureLineup11(club);
+                handleStartMatch({
+                  mode: 'kickoff',
+                  cameraMode: settings.cameraMode,
+                  atmosphere,
+                  difficulty: settings.difficulty,
+                  matchDurationSec: settings.matchDurationSec,
+                  selectedStar,
+                  practiceDrill: 'freeplay',
+                  squadSource: settings.squadSource,
+                  teamSize: 11,
+                  homeFormation: formId,
+                  clubOutfieldIds: getOutfieldSlotsInOrder(formId).map(
+                    (s) => lineup11[s.key] || 'hojlund',
+                  ),
+                  clubGkId: lineup11.gk || club.activeLineup.goalkeeper,
+                  eventType: 'standard',
+                });
+              } else {
+                setMenuDefaultSection('play');
+              }
+            }}
+          />
+        )}
       </AnimatePresence>
     </main>
   );

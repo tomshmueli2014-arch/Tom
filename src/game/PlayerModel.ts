@@ -290,56 +290,70 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
   ctx.fillStyle = jerseyPrimary;
   ctx.fillRect(0, 0, S, S);
 
-  // Kit design tailored by star/club silhouette
+  // Kit design: honor unified club kitPattern if present, otherwise tailored by star/club silhouette
+  const { kitPattern } = profile.appearance;
   const id = (profile.basePlayerId || profile.id).toLowerCase().replace(/_(laliga|bdor)$/, '');
   const baseId = id.startsWith('career_') ? id.split('_').pop() || id : id;
   const isBarcaClub = /barcelona|barça/i.test(profile.clubName || '');
-  if (
-    isBarcaClub ||
-    baseId === 'messi' ||
-    baseId === 'maradona' ||
-    baseId === 'lautaro' ||
-    baseId === 'bastoni' ||
-    baseId === 'barella' ||
-    baseId === 'dimarco' ||
-    baseId === 'thuram' ||
-    baseId === 'leao' ||
-    baseId === 'pulisic' ||
-    baseId === 'reijnders' ||
-    baseId === 'yildiz' ||
-    baseId === 'mckennie' ||
-    baseId === 'weah' ||
-    baseId === 'gimenez' ||
-    baseId === 'lewandowski' ||
-    baseId === 'pedri' ||
-    baseId === 'gavi' ||
-    baseId === 'olmo' ||
-    baseId === 'araujo' ||
-    baseId === 'kounde' ||
-    baseId === 'yamal' ||
-    baseId === 'raphinha' ||
-    baseId === 'nicowilliams' ||
-    baseId === 'isak' ||
-    baseId === 'gordon' ||
-    baseId === 'alvarez' ||
-    baseId === 'griezmann' ||
-    baseId === 'depaul'
-  ) {
+  const useStripes = kitPattern
+    ? kitPattern === 'stripes'
+    : profile.position !== 'GK' &&
+      (isBarcaClub ||
+        baseId === 'messi' ||
+        baseId === 'maradona' ||
+        baseId === 'lautaro' ||
+        baseId === 'bastoni' ||
+        baseId === 'barella' ||
+        baseId === 'dimarco' ||
+        baseId === 'thuram' ||
+        baseId === 'leao' ||
+        baseId === 'pulisic' ||
+        baseId === 'reijnders' ||
+        baseId === 'yildiz' ||
+        baseId === 'mckennie' ||
+        baseId === 'weah' ||
+        baseId === 'gimenez' ||
+        baseId === 'lewandowski' ||
+        baseId === 'pedri' ||
+        baseId === 'gavi' ||
+        baseId === 'olmo' ||
+        baseId === 'araujo' ||
+        baseId === 'kounde' ||
+        baseId === 'yamal' ||
+        baseId === 'raphinha' ||
+        baseId === 'nicowilliams' ||
+        baseId === 'isak' ||
+        baseId === 'gordon' ||
+        baseId === 'alvarez' ||
+        baseId === 'griezmann' ||
+        baseId === 'depaul');
+  const useSash = kitPattern
+    ? kitPattern === 'sash'
+    : profile.position !== 'GK' &&
+      (baseId === 'ronaldo' ||
+        baseId === 'neymar' ||
+        baseId === 'cruyff' ||
+        baseId === 'mbappe' ||
+        baseId === 'dembele' ||
+        baseId === 'hakimi' ||
+        baseId === 'vitinha' ||
+        baseId === 'barcola');
+  const useHoops = kitPattern === 'hoops';
+
+  if (useStripes) {
     // Classic vertical stripes aligned to Player_Jersey atlas scale
     ctx.fillStyle = jerseySecondary;
     for (let x = 0; x < S; x += 48) {
       ctx.fillRect(x, 0, 22, S);
     }
-  } else if (
-    baseId === 'ronaldo' ||
-    baseId === 'neymar' ||
-    baseId === 'cruyff' ||
-    baseId === 'mbappe' ||
-    baseId === 'dembele' ||
-    baseId === 'hakimi' ||
-    baseId === 'vitinha' ||
-    baseId === 'barcola'
-  ) {
+  } else if (useHoops) {
+    ctx.fillStyle = jerseySecondary;
+    for (let y = 0; y < S; y += 96) {
+      ctx.fillRect(0, y, S, 42);
+    }
+    ctx.fillStyle = jerseyAccent;
+    ctx.fillRect(0, 0, S, 18);
+  } else if (useSash) {
     // Bold diagonal sash / athletic chevron
     ctx.fillStyle = jerseySecondary;
     ctx.beginPath();
@@ -357,7 +371,7 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
     ctx.lineTo(0, 664);
     ctx.closePath();
     ctx.fill();
-  } else if (profile.position === 'GK') {
+  } else if (profile.position === 'GK' && !kitPattern) {
     ctx.fillStyle = jerseySecondary;
     ctx.fillRect(0, 0, S, 112);
     ctx.fillRect(0, 896, S, 128);
@@ -390,16 +404,13 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
     ctx.fillRect(0, y, S, 2);
   }
 
-  // === BOLD BLACK PLAYER SURNAME & NUMBER DIRECTLY ON PLAYER_JERSEY BACK UV ISLAND ===
-  // Exact Mixamo Player_Jersey back center panel (verified zero overlap with front):
-  // U: 0.492..0.608 (px 504..622, center 563), V: 0.670..0.893 (py 686..914)
+  // === CRISP PLAYER SURNAME & NUMBER DIRECTLY ON PLAYER_JERSEY BACK UV ISLAND ===
   const centerX = 563;
   const lum = hexLuminance(jerseyPrimary);
   const secLum = hexLuminance(jerseySecondary);
-  const isLightKit = lum > 0.62 && secLum > 0.52;
+  const isLightKit = lum > 0.56 || (lum > 0.45 && secLum > 0.52);
 
-  // Clean subtle back number panel on striped/multi-color kits so bold black prints crisply like real match kits
-  if (!isLightKit) {
+  if (useStripes || useHoops || useSash) {
     ctx.save();
     ctx.fillStyle = jerseyPrimary;
     ctx.globalAlpha = 0.92;
@@ -409,7 +420,8 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
     ctx.restore();
   }
 
-  const haloColor = isLightKit ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.95)';
+  const textFill = isLightKit ? '#070B12' : '#FFFFFF';
+  const haloColor = isLightKit ? 'rgba(255,255,255,0.85)' : 'rgba(5,9,15,0.92)';
   const label = (profile.shirtName || profile.name).toUpperCase().slice(0, 14);
   const nameFontPx = label.length >= 11 ? 17 : label.length >= 8 ? 20 : 23;
   ctx.font = `900 ${nameFontPx}px "Barlow Condensed", "Impact", "Arial Black", sans-serif`;
@@ -417,17 +429,17 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = haloColor;
-  ctx.lineWidth = isLightKit ? 2.5 : 4.2;
+  ctx.lineWidth = 4.2;
   ctx.strokeText(label, centerX, 718, 104);
-  ctx.fillStyle = '#050505';
+  ctx.fillStyle = textFill;
   ctx.fillText(label, centerX, 718, 104);
 
   const numStr = String(profile.number);
   ctx.font = '900 84px "Barlow Condensed", "Impact", "Arial Black", sans-serif';
   ctx.strokeStyle = haloColor;
-  ctx.lineWidth = isLightKit ? 4 : 6.5;
+  ctx.lineWidth = 6.5;
   ctx.strokeText(numStr, centerX, 796, 102);
-  ctx.fillStyle = '#050505';
+  ctx.fillStyle = textFill;
   ctx.fillText(numStr, centerX, 796, 102);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -485,6 +497,15 @@ export class PlayerRig {
   private lastRingColor = 0xc8ff29;
 
   private boneHead: THREE.Object3D | null = null;
+  private boneSpine: THREE.Object3D | null = null;
+  private boneSpine1: THREE.Object3D | null = null;
+  private boneSpine2: THREE.Object3D | null = null;
+  private boneLeftShoulder: THREE.Object3D | null = null;
+  private boneRightShoulder: THREE.Object3D | null = null;
+  private boneLeftArm: THREE.Object3D | null = null;
+  private boneRightArm: THREE.Object3D | null = null;
+  private boneLeftForeArm: THREE.Object3D | null = null;
+  private boneRightForeArm: THREE.Object3D | null = null;
   private boneLeftToe: THREE.Object3D | null = null;
   private boneRightToe: THREE.Object3D | null = null;
   private boneLeftFoot: THREE.Object3D | null = null;
@@ -615,6 +636,15 @@ export class PlayerRig {
     this.oneShotDuration = 0;
     this.oneShotClamp = false;
     this.boneHead = null;
+    this.boneSpine = null;
+    this.boneSpine1 = null;
+    this.boneSpine2 = null;
+    this.boneLeftShoulder = null;
+    this.boneRightShoulder = null;
+    this.boneLeftArm = null;
+    this.boneRightArm = null;
+    this.boneLeftForeArm = null;
+    this.boneRightForeArm = null;
     this.boneLeftToe = null;
     this.boneRightToe = null;
     this.boneLeftFoot = null;
@@ -843,6 +873,15 @@ export class PlayerRig {
       null;
 
     this.boneHead = getMixamoBone('Head');
+    this.boneSpine = getMixamoBone('Spine');
+    this.boneSpine1 = getMixamoBone('Spine1');
+    this.boneSpine2 = getMixamoBone('Spine2');
+    this.boneLeftShoulder = getMixamoBone('LeftShoulder');
+    this.boneRightShoulder = getMixamoBone('RightShoulder');
+    this.boneLeftArm = getMixamoBone('LeftArm');
+    this.boneRightArm = getMixamoBone('RightArm');
+    this.boneLeftForeArm = getMixamoBone('LeftForeArm');
+    this.boneRightForeArm = getMixamoBone('RightForeArm');
     this.boneLeftToe = getMixamoBone('LeftToe_End') || getMixamoBone('LeftToeBase');
     this.boneRightToe = getMixamoBone('RightToe_End') || getMixamoBone('RightToeBase');
     this.boneLeftFoot = getMixamoBone('LeftFoot');
@@ -1241,6 +1280,11 @@ export class PlayerRig {
     const gkIdleAct = this.actions['GK_Idle'];
     const gkHoldAct = this.actions['GK_Hold'];
 
+    let blendedDribbleW = 0;
+    let blendedRunW = 0;
+    let blendedSprintW = 0;
+    let syncedPhase = 0;
+
     if (idleAct && runAct && sprintAct) {
       let targetIdle = 0;
       let targetDribble = 0;
@@ -1257,53 +1301,54 @@ export class PlayerRig {
         if (isGkGuard && gkIdleAct) targetGkIdle = 1;
         else targetIdle = 1;
       } else if (state === 'dribble' && dribbleAct) {
-        if (animSpeed < 1.05) {
-          const s = THREE.MathUtils.clamp((animSpeed - 0.14) / 0.91, 0, 1);
+        if (animSpeed < 0.95) {
+          const s = THREE.MathUtils.clamp((animSpeed - 0.14) / 0.81, 0, 1);
           const smooth = s * s * (3 - 2 * s);
           targetIdle = 1 - smooth;
           targetDribble = smooth;
-        } else if (animSpeed < 5.8) {
+        } else if (animSpeed < 5.1) {
           targetDribble = 1;
         } else {
-          const s = THREE.MathUtils.clamp((animSpeed - 5.8) / 2.2, 0, 1);
+          const s = THREE.MathUtils.clamp((animSpeed - 5.1) / 2.2, 0, 1);
           const smooth = s * s * (3 - 2 * s);
           targetDribble = 1 - smooth;
           targetSprint = smooth;
         }
-      } else if (animSpeed < 4.7) {
-        const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 4.56, 0, 1);
+      } else if (animSpeed < 4.1) {
+        const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 3.96, 0, 1);
         const smooth = raw * raw * (3 - 2 * raw);
         if (isGkGuard && gkIdleAct) targetGkIdle = 1 - smooth;
         else targetIdle = 1 - smooth;
         targetRun = smooth;
       } else {
-        const raw = THREE.MathUtils.clamp((animSpeed - 4.7) / 3.0, 0, 1);
+        const raw = THREE.MathUtils.clamp((animSpeed - 4.1) / 2.75, 0, 1);
         const smooth = raw * raw * (3 - 2 * raw);
         targetRun = 1 - smooth;
         targetSprint = smooth;
       }
 
-      const desiredDribbleScale = THREE.MathUtils.clamp(animSpeed / 3.15, 0.78, 1.62);
-      const desiredRunScale = THREE.MathUtils.clamp(animSpeed / 3.55, 0.82, 1.52);
-      const desiredSprintScale = THREE.MathUtils.clamp(animSpeed / 5.0, 0.92, 1.52);
+      // Snappier FC Mobile athletic cadence & turnover
+      const desiredDribbleScale = THREE.MathUtils.clamp(animSpeed / 2.82, 0.84, 1.72);
+      const desiredRunScale = THREE.MathUtils.clamp(animSpeed / 3.12, 0.88, 1.62);
+      const desiredSprintScale = THREE.MathUtils.clamp(animSpeed / 4.28, 0.96, 1.66);
       this.smoothedDribbleScale = THREE.MathUtils.damp(
         this.smoothedDribbleScale,
         desiredDribbleScale,
-        16,
+        18,
         dt,
       );
-      this.smoothedRunScale = THREE.MathUtils.damp(this.smoothedRunScale, desiredRunScale, 16, dt);
+      this.smoothedRunScale = THREE.MathUtils.damp(this.smoothedRunScale, desiredRunScale, 18, dt);
       this.smoothedSprintScale = THREE.MathUtils.damp(
         this.smoothedSprintScale,
         desiredSprintScale,
-        16,
+        18,
         dt,
       );
       if (dribbleAct) dribbleAct.timeScale = this.smoothedDribbleScale;
       runAct.timeScale = this.smoothedRunScale;
       sprintAct.timeScale = this.smoothedSprintScale;
 
-      const k = 21;
+      const k = 22;
       const nextIdleW = THREE.MathUtils.damp(idleAct.getEffectiveWeight(), targetIdle * locoBudget, k, dt);
       const nextDribbleW = dribbleAct
         ? THREE.MathUtils.damp(dribbleAct.getEffectiveWeight(), targetDribble * locoBudget, k, dt)
@@ -1315,6 +1360,9 @@ export class PlayerRig {
         k,
         dt,
       );
+      blendedDribbleW = nextDribbleW;
+      blendedRunW = nextRunW;
+      blendedSprintW = nextSprintW;
 
       idleAct.setEffectiveWeight(nextIdleW);
       if (dribbleAct) dribbleAct.setEffectiveWeight(nextDribbleW);
@@ -1346,6 +1394,7 @@ export class PlayerRig {
       }
 
       if (dominantPhase >= 0) {
+        syncedPhase = dominantPhase;
         if (dribbleAct && nextDribbleW > 0.01 && nextDribbleW < nextRunW && nextDribbleW < nextSprintW && dribbleHalfDur > 0.05) {
           const halfIdx = Math.floor((dribbleAct.time % (dribbleHalfDur * 2)) / dribbleHalfDur);
           dribbleAct.time = (halfIdx + dominantPhase) * dribbleHalfDur;
@@ -1359,7 +1408,7 @@ export class PlayerRig {
       }
     }
 
-    // Athletic forward lean when sprinting + fluid banking roll into sharp cuts
+    // Athletic FC Mobile sprint drive lean + sharp cut banking
     const currentYaw = this.joints.root.rotation.y;
     let yawDelta = 0;
     if (this.hasLastYaw && dt > 0.001) {
@@ -1370,22 +1419,24 @@ export class PlayerRig {
     this.lastYaw = currentYaw;
     this.hasLastYaw = true;
 
-    const actionDamp = 1 - Math.max(oneShotWeight, celebWeight) * 0.85;
+    const actionDamp = 1 - Math.max(oneShotWeight, celebWeight) * 0.88;
+    const isDribblingBall = state === 'dribble' && animSpeed > 0.6;
+    const speedRatio = THREE.MathUtils.clamp((animSpeed - 1.1) / 7.2, 0, 1);
     const targetLeanX =
-      -THREE.MathUtils.clamp((animSpeed - 1.6) / 7.5, 0, 1) * 0.088 * actionDamp;
+      -(speedRatio * 0.125 + (isDribblingBall ? 0.04 : 0)) * actionDamp;
     const targetBankZ =
-      THREE.MathUtils.clamp((yawDelta / Math.max(dt, 0.016)) * 0.014, -0.095, 0.095) * actionDamp;
+      THREE.MathUtils.clamp((yawDelta / Math.max(dt, 0.016)) * 0.012, -0.09, 0.09) * actionDamp;
 
     this.joints.modelWrap.rotation.x = THREE.MathUtils.damp(
       this.joints.modelWrap.rotation.x,
       targetLeanX,
-      12,
+      14,
       dt,
     );
     this.joints.modelWrap.rotation.z = THREE.MathUtils.damp(
       this.joints.modelWrap.rotation.z,
       targetBankZ,
-      12,
+      14,
       dt,
     );
 
@@ -1410,6 +1461,63 @@ export class PlayerRig {
     }
 
     this.mixer.update(dt);
+
+    // Post-mixer FC Mobile biomechanical posture stabilization:
+    // Suppress side-to-side Mixamo shoulder/torso roll & yaw wobble while preserving crisp athletic drive,
+    // compact sagittal arm pump, forward chest angle, and steady eyes-up head framing.
+    const sprintMix = THREE.MathUtils.clamp(blendedSprintW, 0, 1) * actionDamp;
+    const runMix = THREE.MathUtils.clamp(blendedRunW, 0, 1) * actionDamp;
+    const dribMix = THREE.MathUtils.clamp(blendedDribbleW, 0, 1) * actionDamp;
+    const strideActivity = THREE.MathUtils.clamp(sprintMix + runMix * 0.8 + dribMix * 0.82, 0, 1);
+
+    if (strideActivity > 0.03 && !isGkGuard && !isHoldingBall && !isCelebrating) {
+      const phaseRad = syncedPhase * Math.PI * 2;
+      const forwardPitch = sprintMix * 0.135 + runMix * 0.072 + dribMix * 0.11;
+      const swayDampZ = 1 - THREE.MathUtils.clamp(strideActivity * 0.82, 0, 0.82);
+      const twistDampY = 1 - THREE.MathUtils.clamp(strideActivity * 0.78, 0, 0.78);
+      const subtleArmCounter = Math.sin(phaseRad) * (sprintMix * 0.22 + runMix * 0.11 + dribMix * 0.07);
+
+      if (this.boneSpine) {
+        this.boneSpine.rotation.z *= swayDampZ;
+        this.boneSpine.rotation.y *= twistDampY;
+        this.boneSpine.rotation.x += forwardPitch * 0.48;
+      }
+      if (this.boneSpine1) {
+        this.boneSpine1.rotation.z *= swayDampZ;
+        this.boneSpine1.rotation.y *= twistDampY;
+        this.boneSpine1.rotation.x += forwardPitch * 0.36;
+      }
+      if (this.boneSpine2) {
+        this.boneSpine2.rotation.z *= swayDampZ;
+        this.boneSpine2.rotation.y *= twistDampY;
+        this.boneSpine2.rotation.x += forwardPitch * 0.18;
+      }
+      if (this.boneLeftShoulder) {
+        this.boneLeftShoulder.rotation.z *= 1 - strideActivity * 0.72;
+        this.boneLeftShoulder.rotation.y *= 1 - strideActivity * 0.72;
+      }
+      if (this.boneRightShoulder) {
+        this.boneRightShoulder.rotation.z *= 1 - strideActivity * 0.72;
+        this.boneRightShoulder.rotation.y *= 1 - strideActivity * 0.72;
+      }
+      if (this.boneHead) {
+        this.boneHead.rotation.x -= forwardPitch * 0.68;
+        this.boneHead.rotation.z *= 1 - strideActivity * 0.7;
+        this.boneHead.rotation.y *= 1 - strideActivity * 0.65;
+      }
+      if (this.boneLeftArm && this.boneRightArm) {
+        // Drive compact sagittal arm pump instead of flaring elbows laterally
+        this.boneLeftArm.rotation.x += subtleArmCounter;
+        this.boneRightArm.rotation.x -= subtleArmCounter;
+        this.boneLeftArm.rotation.y *= 1 - strideActivity * 0.45;
+        this.boneRightArm.rotation.y *= 1 - strideActivity * 0.45;
+      }
+      if (this.boneLeftForeArm && this.boneRightForeArm) {
+        const elbowTuck = sprintMix * 0.2 + runMix * 0.11 + dribMix * 0.14;
+        this.boneLeftForeArm.rotation.x -= elbowTuck;
+        this.boneRightForeArm.rotation.x -= elbowTuck;
+      }
+    }
 
     // Dynamic stance-foot turf grounding: sample lowest planted foot/toe bone and keep cleats touching turf cleanly
     const isAirborneClip =

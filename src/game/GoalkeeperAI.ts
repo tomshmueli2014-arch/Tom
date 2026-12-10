@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AIDifficulty, PITCH, PlayerProfile, TeamSide } from './types';
+import { AIDifficulty, PITCH, PitchDimensions, PlayerProfile, TeamSide } from './types';
 import { PlayerAnimState, PlayerRig } from './PlayerModel';
 import { computeBallAirAccel } from './BallAerodynamics';
 
@@ -43,7 +43,8 @@ export class GoalkeeperController {
   private hasManualTarget = false;
   private readonly manualTargetPos = new THREE.Vector3();
 
-  private readonly goalZ: number;
+  private goalZ: number;
+  private pitch: PitchDimensions = PITCH;
   private readonly forwardSign: number; // +1 for away GK (faces +Z), -1 for home GK (faces -Z)
 
   // Reusable scratch vectors (zero GC)
@@ -56,12 +57,18 @@ export class GoalkeeperController {
   private readonly _pushDir = new THREE.Vector3();
   private readonly _throwDir = new THREE.Vector3();
 
-  constructor(side: TeamSide, profile: PlayerProfile) {
+  constructor(side: TeamSide, profile: PlayerProfile, pitch: PitchDimensions = PITCH) {
     this.side = side;
+    this.pitch = pitch;
     this.rig = new PlayerRig(profile);
-    this.goalZ = side === 'away' ? -PITCH.HALF_LENGTH : PITCH.HALF_LENGTH;
+    this.goalZ = side === 'away' ? -pitch.HALF_LENGTH : pitch.HALF_LENGTH;
     this.forwardSign = side === 'away' ? 1 : -1;
     this.reset();
+  }
+
+  public setPitch(pitch: PitchDimensions): void {
+    this.pitch = pitch;
+    this.goalZ = this.side === 'away' ? -pitch.HALF_LENGTH : pitch.HALF_LENGTH;
   }
 
   public setDifficulty(diff: AIDifficulty): void {
@@ -149,14 +156,33 @@ export class GoalkeeperController {
   }
 
   private getDifficultyTuning() {
-    // Balanced FC Mobile shot-stopping: athletic saves on central/mid-range strikes while clinical corners & 1v1s convert cleanly (~20% easier scoring)
+    // Balanced FC Mobile shot-stopping: athletic saves on central/mid-range strikes while clinical corners & 1v1s convert cleanly
+    const ovrBoost = THREE.MathUtils.clamp(((this.rig.profile.ovr || 90) - 90) * 0.008, 0, 0.28);
     if (this.difficulty === 'amateur') {
-      return { moveSpeed: 4.35, diveHoriz: 5.1, diveVert: 3.8, reactionDelay: 0.175, reachPad: 0.31 };
+      return {
+        moveSpeed: 4.8 + ovrBoost * 1.4,
+        diveHoriz: 5.9 + ovrBoost * 1.6,
+        diveVert: 4.1 + ovrBoost * 0.9,
+        reactionDelay: 0.14,
+        reachPad: 0.36 + ovrBoost * 0.12,
+      };
     }
     if (this.difficulty === 'worldclass') {
-      return { moveSpeed: 6.4, diveHoriz: 8.1, diveVert: 5.3, reactionDelay: 0.048, reachPad: 0.47 };
+      return {
+        moveSpeed: 6.8 + ovrBoost * 1.6,
+        diveHoriz: 9.2 + ovrBoost * 2.2,
+        diveVert: 5.75 + ovrBoost * 1.1,
+        reactionDelay: 0.036,
+        reachPad: 0.54 + ovrBoost * 0.14,
+      };
     }
-    return { moveSpeed: 5.55, diveHoriz: 6.9, diveVert: 4.65, reactionDelay: 0.09, reachPad: 0.4 };
+    return {
+      moveSpeed: 6.05 + ovrBoost * 1.5,
+      diveHoriz: 8.15 + ovrBoost * 1.9,
+      diveVert: 5.15 + ovrBoost * 1.0,
+      reactionDelay: 0.065,
+      reachPad: 0.47 + ovrBoost * 0.13,
+    };
   }
 
   /**
@@ -176,7 +202,7 @@ export class GoalkeeperController {
 
     const vzToward = this.side === 'away' ? -ball.vel.z : ball.vel.z;
     const totalSpeed = ball.vel.length();
-    if (vzToward < 6.8 || (!ball.shotActive && totalSpeed < 10.5)) {
+    if (vzToward < (ball.shotActive ? 4.6 : 6.2) || (!ball.shotActive && totalSpeed < 9.5)) {
       return { incoming: false, hitX: 0, hitY: 0, timeToHit: 99, ballSpeed: totalSpeed };
     }
 
@@ -359,11 +385,11 @@ export class GoalkeeperController {
       }
     } else if (this.state === 'DIVING') {
       this.diveTimer += dt;
-      this.vel.y -= PITCH.GRAVITY * 1.05 * dt;
+      this.vel.y -= PITCH.GRAVITY * 0.96 * dt;
       // Preserve athletic horizontal dive carry in mid-air; apply turf slide friction once grounded
-      const horizDrag = this.pos.y > 0.02 ? 0.58 : 2.4;
+      const horizDrag = this.pos.y > 0.02 ? 0.36 : 2.1;
       this.vel.x *= Math.max(0, 1 - horizDrag * dt);
-      this.vel.z *= Math.max(0, 1 - 2.4 * dt);
+      this.vel.z *= Math.max(0, 1 - 2.2 * dt);
 
       this.pos.addScaledVector(this.vel, dt);
       if (this.pos.y <= 0) {
@@ -393,31 +419,34 @@ export class GoalkeeperController {
         this.reactionBuffer = 0;
       }
     } else {
-      // GUARD state: Disciplined angle bisector + smart sweeper-keeper 1v1 rush + crisp dive reactions
+      // GUARD state: Disciplined goal-line angle bisector + crisp athletic dive reactions
       const pred = this.predictShotIntersection(ball);
       const distFromGoal = Math.abs(ball.pos.z - this.goalZ);
-      const baseDiveWindow = pred.ballSpeed > 22 ? 0.62 : 0.52;
-      const diveWindow = distFromGoal > 22 ? Math.max(baseDiveWindow, 0.68) : baseDiveWindow;
+      const baseDiveWindow = pred.ballSpeed > 20 ? 0.68 : 0.58;
+      const diveWindow = distFromGoal > 20 ? Math.max(baseDiveWindow, 0.74) : baseDiveWindow;
       const effectiveDelay =
         distFromGoal < 15
-          ? tuning.reactionDelay * 0.55
+          ? tuning.reactionDelay * 0.45
           : distFromGoal > 24
-          ? tuning.reactionDelay * 0.4
+          ? tuning.reactionDelay * 0.35
           : tuning.reactionDelay;
+
+      const p = this.pitch;
+      const is11v11 = p.HALF_LENGTH > 50;
 
       if (
         !this.manualSaveOnly &&
         pred.incoming &&
         pred.timeToHit < 1.65 &&
-        Math.abs(pred.hitX) <= PITCH.GOAL_HALF_WIDTH + 0.46 &&
-        pred.hitY <= PITCH.GOAL_HEIGHT + 0.40
+        Math.abs(pred.hitX) <= p.GOAL_HALF_WIDTH + 0.55 &&
+        pred.hitY <= p.GOAL_HEIGHT + 0.45
       ) {
         this.reactionBuffer += dt;
         const dx = pred.hitX - this.pos.x;
         const insideFrame =
-          Math.abs(pred.hitX) <= PITCH.GOAL_HALF_WIDTH + 0.28 &&
-          pred.hitY <= PITCH.GOAL_HEIGHT + 0.34;
-        const needDive = insideFrame && (Math.abs(dx) > 0.62 || pred.hitY > 1.48);
+          Math.abs(pred.hitX) <= p.GOAL_HALF_WIDTH + 0.38 &&
+          pred.hitY <= p.GOAL_HEIGHT + 0.38;
+        const needDive = insideFrame && (Math.abs(dx) > 0.44 || pred.hitY > 1.38);
 
         if (
           needDive &&
@@ -429,11 +458,11 @@ export class GoalkeeperController {
           this.reactionBuffer = 0;
 
           const timeAvail = Math.max(0.18, pred.timeToHit);
-          const reqVx = THREE.MathUtils.clamp(dx / timeAvail, -tuning.diveHoriz, tuning.diveHoriz);
+          const reqVx = THREE.MathUtils.clamp((dx * 1.08) / timeAvail, -tuning.diveHoriz, tuning.diveHoriz);
           const reqVy =
-            pred.hitY > 0.95
-              ? THREE.MathUtils.clamp((pred.hitY - 0.85) / timeAvail + 1.85, 1.45, tuning.diveVert)
-              : THREE.MathUtils.clamp(1.42 + Math.abs(dx) * 0.24, 1.38, 2.45);
+            pred.hitY > 0.92
+              ? THREE.MathUtils.clamp((pred.hitY - 0.78) / timeAvail + 2.0, 1.55, tuning.diveVert)
+              : THREE.MathUtils.clamp(1.48 + Math.abs(dx) * 0.25, 1.42, 2.55);
 
           this.vel.set(reqVx, reqVy, 0);
           const dotLocalPlusX = reqVx * Math.cos(this.facingYaw);
@@ -445,8 +474,8 @@ export class GoalkeeperController {
           // Stay agile on feet and shuffle fast across the 6-yard line to get set before diving
           const clampTargetX = THREE.MathUtils.clamp(
             pred.hitX,
-            -(PITCH.GOAL_HALF_WIDTH + 0.15),
-            PITCH.GOAL_HALF_WIDTH + 0.15,
+            -(p.GOAL_HALF_WIDTH + 0.15),
+            p.GOAL_HALF_WIDTH + 0.15,
           );
           const stepVx = THREE.MathUtils.clamp(
             (clampTargetX - this.pos.x) * 10.5,
@@ -462,7 +491,12 @@ export class GoalkeeperController {
         this.reactionBuffer = Math.max(0, this.reactionBuffer - dt * 2.5);
 
         const isManualRush = this.side === 'home' && this.manualControl && this.manualRush;
-        const auto1v1Close = !this.manualSaveOnly && distFromGoal < 16.5 && Math.abs(ball.pos.x) < 11.5 && !ball.shotActive;
+        const auto1v1Close =
+          !this.manualSaveOnly &&
+          !ball.shotActive &&
+          (is11v11
+            ? distFromGoal < 6.8 && Math.abs(ball.pos.x) < 5.0
+            : distFromGoal < 9.2 && Math.abs(ball.pos.x) < 7.2);
 
         let targetX: number;
         let targetZ: number;
@@ -470,31 +504,65 @@ export class GoalkeeperController {
 
         if (isManualRush) {
           // Aggressive manual GK Rush toward attacker/ball to smother 1v1 breakaway
-          targetX = THREE.MathUtils.clamp(ball.pos.x * 0.82, -(PITCH.PENALTY_AREA_WIDTH * 0.42), PITCH.PENALTY_AREA_WIDTH * 0.42);
-          const maxOutZ = this.goalZ + this.forwardSign * 11.5;
+          targetX = THREE.MathUtils.clamp(
+            ball.pos.x * 0.82,
+            -(p.PENALTY_AREA_WIDTH * 0.42),
+            p.PENALTY_AREA_WIDTH * 0.42,
+          );
+          const maxOutZ = this.goalZ + this.forwardSign * (is11v11 ? 10.5 : 11.5);
           const ballTargetZ = ball.pos.z - this.forwardSign * 0.9;
           targetZ =
             this.forwardSign > 0
               ? Math.min(maxOutZ, Math.max(this.goalZ + 1.4, ballTargetZ))
               : Math.max(maxOutZ, Math.min(this.goalZ - 1.4, ballTargetZ));
           maxGuardSpd = tuning.moveSpeed * 1.38;
-        } else {
-          const rushStepOut = auto1v1Close ? THREE.MathUtils.clamp((16.5 - distFromGoal) * 0.28, 0, 3.6) : 0;
-          const depthOut = THREE.MathUtils.clamp(2.15 - distFromGoal * 0.028 + rushStepOut, 1.05, 5.6);
+        } else if (is11v11) {
+          // 11v11 Full-Pitch GK Discipline: anchor near the goal line so saves and dives cover both corners
+          const rushStepOut = auto1v1Close
+            ? THREE.MathUtils.clamp((6.8 - distFromGoal) * 0.16, 0, 0.85)
+            : 0;
+          const depthOut = THREE.MathUtils.clamp(
+            1.02 - distFromGoal * 0.008 + rushStepOut,
+            0.55,
+            1.95,
+          );
           targetZ = this.goalZ + this.forwardSign * depthOut;
 
-          // True angle bisector narrowing near post while leaving clinical far-corner finishes earnable
           const bisectorX = THREE.MathUtils.clamp(
-            (ball.pos.x / Math.max(5.5, distFromGoal)) * (auto1v1Close ? 2.1 : 1.5),
-            -1.75,
-            1.75,
+            (ball.pos.x / Math.max(6.2, distFromGoal)) * (auto1v1Close ? 1.45 : 1.15),
+            -1.35,
+            1.35,
           );
           const desiredGuardX = THREE.MathUtils.clamp(
-            bisectorX + ball.pos.x * 0.13,
-            -(PITCH.GOAL_HALF_WIDTH - 1.35),
-            PITCH.GOAL_HALF_WIDTH - 1.35,
+            bisectorX + ball.pos.x * 0.10,
+            -(p.GOAL_HALF_WIDTH - 1.25),
+            p.GOAL_HALF_WIDTH - 1.25,
           );
-          this.guardTargetX = THREE.MathUtils.damp(this.guardTargetX, desiredGuardX, 6.2, dt);
+          this.guardTargetX = THREE.MathUtils.damp(this.guardTargetX, desiredGuardX, 7.2, dt);
+          targetX = this.guardTargetX;
+        } else {
+          const rushStepOut = auto1v1Close
+            ? THREE.MathUtils.clamp((9.2 - distFromGoal) * 0.16, 0, 1.15)
+            : 0;
+          const depthOut = THREE.MathUtils.clamp(
+            1.28 - distFromGoal * 0.015 + rushStepOut,
+            0.65,
+            2.35,
+          );
+          targetZ = this.goalZ + this.forwardSign * depthOut;
+
+          // True angle bisector narrowing near post while keeping goal line protected
+          const bisectorX = THREE.MathUtils.clamp(
+            (ball.pos.x / Math.max(5.5, distFromGoal)) * (auto1v1Close ? 1.75 : 1.35),
+            -1.55,
+            1.55,
+          );
+          const desiredGuardX = THREE.MathUtils.clamp(
+            bisectorX + ball.pos.x * 0.11,
+            -(p.GOAL_HALF_WIDTH - 1.30),
+            p.GOAL_HALF_WIDTH - 1.30,
+          );
+          this.guardTargetX = THREE.MathUtils.damp(this.guardTargetX, desiredGuardX, 6.8, dt);
           targetX = this.guardTargetX;
         }
 
@@ -517,25 +585,28 @@ export class GoalkeeperController {
       }
     }
 
-    // Containment: allow user-controlled GK inside the full penalty box when holding ball or rushing; otherwise guard box
+    // Containment: allow user-controlled GK inside the full penalty box when holding ball or rushing; otherwise tight goal-line guard box
+    const p = this.pitch;
+    const is11v11Clamp = p.HALF_LENGTH > 50;
     if (this.side === 'home' && this.manualControl && (this.state === 'HOLDING' || this.state === 'THROWING' || this.manualRush)) {
-      const boxHalfW = PITCH.PENALTY_AREA_WIDTH * 0.46;
+      const boxHalfW = p.PENALTY_AREA_WIDTH * 0.46;
       this.pos.x = THREE.MathUtils.clamp(this.pos.x, -boxHalfW, boxHalfW);
       this.pos.z = THREE.MathUtils.clamp(
         this.pos.z,
-        PITCH.HALF_LENGTH - PITCH.PENALTY_AREA_DEPTH + 0.6,
-        PITCH.HALF_LENGTH - 0.45,
+        p.HALF_LENGTH - p.PENALTY_AREA_DEPTH + 0.6,
+        p.HALF_LENGTH - 0.45,
       );
     } else {
+      const maxGuardDepth = is11v11Clamp ? 2.15 : 2.75;
       this.pos.x = THREE.MathUtils.clamp(
         this.pos.x,
-        -(PITCH.GOAL_HALF_WIDTH + 0.55),
-        PITCH.GOAL_HALF_WIDTH + 0.55,
+        -(p.GOAL_HALF_WIDTH + 0.45),
+        p.GOAL_HALF_WIDTH + 0.45,
       );
       if (this.side === 'away') {
-        this.pos.z = THREE.MathUtils.clamp(this.pos.z, -PITCH.HALF_LENGTH + 0.4, -PITCH.HALF_LENGTH + 6.4);
+        this.pos.z = THREE.MathUtils.clamp(this.pos.z, -p.HALF_LENGTH + 0.4, -p.HALF_LENGTH + maxGuardDepth);
       } else {
-        this.pos.z = THREE.MathUtils.clamp(this.pos.z, PITCH.HALF_LENGTH - 6.4, PITCH.HALF_LENGTH - 0.4);
+        this.pos.z = THREE.MathUtils.clamp(this.pos.z, p.HALF_LENGTH - maxGuardDepth, p.HALF_LENGTH - 0.4);
       }
     }
 
@@ -565,13 +636,13 @@ export class GoalkeeperController {
 
     const diveSign = Math.sign(this.vel.x || 1);
     const segA = this._simPos.set(
-      this.pos.x - (isDiving ? diveSign * 0.15 : 0),
-      this.pos.y + (isDiving ? 0.42 : 0.40),
+      this.pos.x - (isDiving ? diveSign * 0.22 : 0),
+      this.pos.y + (isDiving ? 0.36 : 0.24),
       this.pos.z,
     );
     const segB = this._simVel.set(
-      this.pos.x + (isDiving ? diveSign * 1.18 : 0),
-      this.pos.y + (isDiving ? 1.32 : 1.98),
+      this.pos.x + (isDiving ? diveSign * 1.42 : 0),
+      this.pos.y + (isDiving ? 1.44 : 2.08),
       this.pos.z,
     );
 
@@ -589,7 +660,8 @@ export class GoalkeeperController {
     this._closest.set(segA.x + abX * t, segA.y + abY * t, segA.z + abZ * t);
 
     const dist = this._closest.distanceTo(ball.pos);
-    const hitRadius = PITCH.BALL_RADIUS + (isDiving ? tuning.reachPad : tuning.reachPad * 0.72);
+    const hitRadius =
+      PITCH.BALL_RADIUS + (isDiving ? tuning.reachPad * 1.15 : tuning.reachPad * 0.85);
 
     if (dist > hitRadius) return 'none';
 

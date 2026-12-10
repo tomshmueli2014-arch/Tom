@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PITCH, PlayerId, TeamSide } from './types';
+import { PITCH, PitchDimensions, PlayerId, TeamSide } from './types';
 
 export type FoulSeverityLevel = 'minor' | 'moderate' | 'severe';
 export type CardOutcome = 'none' | 'yellow' | 'second_yellow_red' | 'red';
@@ -48,10 +48,15 @@ export interface PlayerDisciplineRecord {
  */
 export class RefereeSystem {
   private readonly records = new Map<PlayerId, PlayerDisciplineRecord>();
+  private pitch: PitchDimensions = PITCH;
   private homeSentOffCount = 0;
   private awaySentOffCount = 0;
   private homeYellowCount = 0;
   private awayYellowCount = 0;
+
+  public setPitch(pitch: PitchDimensions): void {
+    this.pitch = pitch;
+  }
 
   public reset(): void {
     this.records.clear();
@@ -137,12 +142,13 @@ export class RefereeSystem {
     }
 
     // 4. Pitch location: check if foul occurs inside the defending team's penalty area
-    const victimGoalZ = input.victimTeam === 'home' ? -PITCH.HALF_LENGTH : PITCH.HALF_LENGTH;
+    const p = this.pitch;
+    const victimGoalZ = input.victimTeam === 'home' ? -p.HALF_LENGTH : p.HALF_LENGTH;
     const inPenaltyBox =
-      Math.abs(input.victimPos.x) <= PITCH.PENALTY_AREA_WIDTH * 0.5 + 0.15 &&
+      Math.abs(input.victimPos.x) <= p.PENALTY_AREA_WIDTH * 0.5 + 0.15 &&
       (input.victimTeam === 'home'
-        ? input.victimPos.z <= victimGoalZ + PITCH.PENALTY_AREA_DEPTH
-        : input.victimPos.z >= victimGoalZ - PITCH.PENALTY_AREA_DEPTH);
+        ? input.victimPos.z <= victimGoalZ + p.PENALTY_AREA_DEPTH
+        : input.victimPos.z >= victimGoalZ - p.PENALTY_AREA_DEPTH);
 
     // 5. DOGSO: Denying an Obvious Goal-Scoring Opportunity (clear through on goal with 0 defenders ahead)
     const distToTargetGoal = Math.abs(victimGoalZ - input.victimPos.z);
@@ -204,12 +210,12 @@ export class RefereeSystem {
 
     const spotX = inPenaltyBox
       ? 0
-      : THREE.MathUtils.clamp(input.victimPos.x, -PITCH.HALF_WIDTH + 1.5, PITCH.HALF_WIDTH - 1.5);
+      : THREE.MathUtils.clamp(input.victimPos.x, -p.HALF_WIDTH + 1.5, p.HALF_WIDTH - 1.5);
     const spotZ = inPenaltyBox
       ? input.victimTeam === 'home'
-        ? -PITCH.HALF_LENGTH + PITCH.PENALTY_SPOT_DIST
-        : PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_DIST
-      : THREE.MathUtils.clamp(input.victimPos.z, -PITCH.HALF_LENGTH + 2.2, PITCH.HALF_LENGTH - 2.2);
+        ? -p.HALF_LENGTH + p.PENALTY_SPOT_DIST
+        : p.HALF_LENGTH - p.PENALTY_SPOT_DIST
+      : THREE.MathUtils.clamp(input.victimPos.z, -p.HALF_LENGTH + 2.2, p.HALF_LENGTH - 2.2);
 
     return {
       isFoul: true,

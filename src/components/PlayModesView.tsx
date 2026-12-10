@@ -14,6 +14,7 @@ import {
 import { CAREER_CLUBS, CareerState } from '../game/careerStore';
 import { calculateSquadOvr } from '../game/clubStore';
 import { DivisionRivalsState, getDivisionDef } from '../game/divisionRivalsStore';
+import { FORMATIONS_11V11 } from '../game/formations';
 import { ClubState, PracticeDrill, SquadSource } from '../game/types';
 
 export type PlayHubTab =
@@ -29,7 +30,12 @@ interface PlayModesViewProps {
   career?: CareerState;
   divisionState?: DivisionRivalsState;
   onBack: () => void;
-  onLaunchKickoff: (mode: 'kickoff' | 'procam', squadOverride?: SquadSource, eventType?: 'standard' | 'ballondor' | 'laliga') => void;
+  onLaunchKickoff: (
+    mode: 'kickoff' | 'procam',
+    squadOverride?: SquadSource,
+    eventType?: 'standard' | 'ballondor' | 'laliga',
+    teamSize?: 3 | 11,
+  ) => void;
   onLaunchSkillGame: (drill: PracticeDrill) => void;
   onOpenVsAttackLobby: () => void;
   onOpenFriendMatch: () => void;
@@ -93,13 +99,38 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
   const railRef = useRef<HTMLDivElement | null>(null);
 
   const divDef = divisionState ? getDivisionDef(divisionState.divisionIndex) : null;
-  const clubOvr = calculateSquadOvr(club);
+  const clubOvr11 = calculateSquadOvr(club, 11);
+  const clubOvr3 = calculateSquadOvr(club, 3);
+  const formationShort =
+    club.formation11 && FORMATIONS_11V11[club.formation11]
+      ? FORMATIONS_11V11[club.formation11].shortLabel
+      : '4-3-3 ATK';
   const seasonDaysLeft = divisionState
     ? Math.max(1, Math.ceil((divisionState.seasonEndsAtMs - Date.now()) / 86400000))
     : 28;
   const weeklyWins = divisionState?.weeklyWins ?? 0;
 
   const cards: ModePosterCard[] = [
+    {
+      id: 'kickoff_11v11',
+      tabs: ['recommended', 'division_rivals'],
+      layout: 'wide',
+      variant: 'gold',
+      title: '11V11 KICK OFF',
+      subline:
+        squadSource === 'club'
+          ? `FULL STADIUM · ${formationShort} · ${clubOvr11} OVR`
+          : 'FULL STADIUM XI · LEGENDS VS WORLD XI',
+      metaText: 'Full 11v11',
+      backdropClass:
+        'bg-[linear-gradient(115deg,#064E3B_0%,#059669_36%,#10B981_48%,#C8FF29_51%,#0F172A_55%,#020617_100%)]',
+      borderTint: 'border-[#C8FF29]/75 hover:border-white',
+      shieldBorderClass: 'from-[#C8FF29] via-white to-emerald-500',
+      primaryImage: '/players/mbappe.jpg',
+      secondaryImage: '/players/yamal.jpg',
+      accentLabel: '11V11',
+      onSelect: () => onLaunchKickoff('kickoff', squadSource, 'standard', 11),
+    },
     {
       id: 'vs_attack',
       tabs: ['recommended', 'division_rivals'],
@@ -122,15 +153,15 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
       layout: 'tall',
       variant: 'graffiti',
       title: '3V3 KICK OFF',
-      subline: squadSource === 'club' ? `MY CLUB · ${clubOvr} OVR` : 'LEGENDS XI · LIVE MATCH',
-      metaText: '7 Days',
+      subline: squadSource === 'club' ? `MY CLUB · ${clubOvr3} OVR` : 'LEGENDS XI · FAST 3V3',
+      metaText: 'Street 3v3',
       backdropClass:
         'bg-[radial-gradient(circle_at_50%_28%,rgba(163,230,53,0.22),transparent_58%),linear-gradient(170deg,#1F2937_0%,#111827_58%,#06090F_100%)]',
       borderTint: 'border-white/25 hover:border-[#C8FF29]/80',
       shieldBorderClass: 'from-[#C8FF29] via-slate-200 to-emerald-400',
       primaryImage: '/players/vinicius.jpg',
       accentLabel: 'KICK OFF',
-      onSelect: () => onLaunchKickoff('kickoff', squadSource, 'standard'),
+      onSelect: () => onLaunchKickoff('kickoff', squadSource, 'standard', 3),
     },
     {
       id: 'skill_freekick',
@@ -273,15 +304,15 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
       layout: 'tall',
       variant: 'standard',
       title: 'MY CLUB XI',
-      subline: `SQUAD OVR ${clubOvr}`,
+      subline: `SQUAD OVR ${club.preferredTeamSize === 3 ? clubOvr3 : clubOvr11}`,
       metaText: `${club.matchesWon} Wins`,
       backdropClass:
         'bg-[radial-gradient(circle_at_50%_28%,rgba(129,140,248,0.3),transparent_58%),linear-gradient(170deg,#1E1B4B_0%,#111333_58%,#070818_100%)]',
       borderTint: 'border-indigo-400/50 hover:border-indigo-300',
       shieldBorderClass: 'from-indigo-300 via-white to-violet-500',
       primaryImage: '/players/neymar.jpg',
-      accentLabel: 'CLUB XI',
-      onSelect: () => onLaunchKickoff('kickoff', 'club', 'standard'),
+      accentLabel: club.preferredTeamSize === 3 ? 'CLUB 3v3' : 'CLUB XI',
+      onSelect: () => onLaunchKickoff('kickoff', 'club', 'standard', club.preferredTeamSize ?? 11),
     },
     {
       id: 'daily_calendar',

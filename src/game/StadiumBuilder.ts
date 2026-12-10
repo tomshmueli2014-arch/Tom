@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetLoader, UPLOADED_ASSETS } from './AssetLoader';
-import { PITCH, StadiumAtmosphere, TeamSide } from './types';
+import { PITCH, PitchDimensions, StadiumAtmosphere, TeamSide } from './types';
 
 interface NetRipple {
   impactLocal: THREE.Vector3;
@@ -17,7 +17,10 @@ interface DynamicGoalNet {
 
 export class StadiumBuilder {
   public readonly group = new THREE.Group();
-  private nets: Record<TeamSide, DynamicGoalNet>;
+  private readonly maxAnisotropy: number;
+  private readonly assetLoader?: AssetLoader;
+  private pitch: PitchDimensions = PITCH;
+  private nets!: Record<TeamSide, DynamicGoalNet>;
   private turfMaterial!: THREE.MeshStandardMaterial;
   private grassTuftMesh!: THREE.InstancedMesh;
   private grassTuftMat!: THREE.MeshStandardMaterial;
@@ -51,6 +54,15 @@ export class StadiumBuilder {
   private crowdExcitement = 0;
   private crowdUpdateAccum = 0;
   private crowdIdleUploaded = false;
+  private grassBladesEnabled = true;
+  private currentAtmosphere: StadiumAtmosphere = 'night';
+  private cachedCrowdAsset: {
+    standingGeo: THREE.BufferGeometry;
+    cheeringGeo: THREE.BufferGeometry;
+    map: THREE.Texture | null;
+  } | null = null;
+  private cachedBowlModelTemplate: THREE.Group | null = null;
+
   private cornerFlags: THREE.Mesh[] = [];
   private floodlightBeams: THREE.Mesh[] = [];
   private ledMaterials: THREE.MeshStandardMaterial[] = [];
@@ -63,22 +75,109 @@ export class StadiumBuilder {
   private highCameraClearance = false;
   private highCameraSide: 'east' | 'west' = 'east';
 
-  constructor(maxAnisotropy: number, assetLoader?: AssetLoader) {
-    this.buildPitch(maxAnisotropy, assetLoader);
+  constructor(maxAnisotropy: number, assetLoader?: AssetLoader, initialPitch: PitchDimensions = PITCH) {
+    this.maxAnisotropy = maxAnisotropy;
+    this.assetLoader = assetLoader;
+    this.pitch = initialPitch;
+    this.buildArenaGeometry();
+  }
+
+  private buildArenaGeometry(): void {
+    this.buildPitch(this.maxAnisotropy, this.assetLoader);
     this.buildPitchGrassBlades();
     this.buildPerimeterLED();
-    this.buildStandsAndRoof(assetLoader);
+    this.buildStandsAndRoof(this.assetLoader);
     this.buildAnimatedCrowd();
     this.buildFloodlights();
     this.buildCornerFlags();
     this.group.add(this.uploadedStadiumGroup);
 
-    const awayNet = this.buildGoal('away', -PITCH.HALF_LENGTH);
-    const homeNet = this.buildGoal('home', PITCH.HALF_LENGTH);
+    const awayNet = this.buildGoal('away', -this.pitch.HALF_LENGTH);
+    const homeNet = this.buildGoal('home', this.pitch.HALF_LENGTH);
     this.nets = { away: awayNet, home: homeNet };
+    this.setAtmosphere(this.currentAtmosphere);
+    this.setPerformanceQuality({
+      crowdDensity: this.crowdDensity,
+      grassBladesEnabled: this.grassBladesEnabled,
+      crowdUpdateHz: this.crowdUpdateHz,
+    });
+    this.setHighCameraClearance(this.highCameraClearance, this.highCameraSide);
+  }
+
+  public setPitchDimensions(nextPitch: PitchDimensions): void {
+    if (nextPitch.LENGTH === this.pitch.LENGTH && nextPitch.WIDTH === this.pitch.WIDTH) {
+      this.pitch = nextPitch;
+      return;
+    }
+
+    // Dispose current dynamic meshes cleanly while retaining cached crowd/bowl asset templates
+    const cachedMap = this.cachedCrowdAsset?.map ?? null;
+    const disposedMats = new Set<THREE.Material>();
+    this.group.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh && m.geometry) {
+        m.geometry.dispose();
+      }
+      const mats = Array.isArray(m.material)
+        ? (m.material as THREE.Material[])
+        : [m.material as THREE.Material | undefined];
+      mats.forEach((mat) => {
+        if (!mat || disposedMats.has(mat)) return;
+        disposedMats.add(mat);
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std.map && std.map !== cachedMap && !this.cachedBowlModelTemplate) {
+          std.map.dispose();
+        }
+        mat.dispose();
+      });
+    });
+    while (this.group.children.length > 0) {
+      this.group.remove(this.group.children[0]);
+    }
+
+    this.cornerFlags = [];
+    this.floodlightBeams = [];
+    this.ledMaterials = [];
+    this.eastFallbackRoofParts = [];
+    this.westFallbackRoofParts = [];
+    this.eastCanopyMeshes = [];
+    this.westCanopyMeshes = [];
+    this.crowdWebStandMesh = null;
+    this.crowdWebCheerMesh = null;
+    this.usingWebCrowd = false;
+    this.crowdIdleUploaded = false;
+    this.fallbackStandsGroup = new THREE.Group();
+    this.uploadedStadiumGroup = new THREE.Group();
+
+    this.pitch = nextPitch;
+    this.buildArenaGeometry();
+
+    if (this.cachedCrowdAsset) {
+      this.attachCrowdSpectatorAssetInternal({
+        standingGeo: this.cachedCrowdAsset.standingGeo.clone(),
+        cheeringGeo: this.cachedCrowdAsset.cheeringGeo.clone(),
+        map: this.cachedCrowdAsset.map,
+      });
+    }
+    if (this.cachedBowlModelTemplate) {
+      this.attachStadiumBowlModelInternal(this.cachedBowlModelTemplate.clone());
+    }
   }
 
   public attachCrowdSpectatorAsset(asset: {
+    standingGeo: THREE.BufferGeometry;
+    cheeringGeo: THREE.BufferGeometry;
+    map: THREE.Texture | null;
+  }): void {
+    this.cachedCrowdAsset = {
+      standingGeo: asset.standingGeo.clone(),
+      cheeringGeo: asset.cheeringGeo.clone(),
+      map: asset.map,
+    };
+    this.attachCrowdSpectatorAssetInternal(asset);
+  }
+
+  private attachCrowdSpectatorAssetInternal(asset: {
     standingGeo: THREE.BufferGeometry;
     cheeringGeo: THREE.BufferGeometry;
     map: THREE.Texture | null;
@@ -193,11 +292,16 @@ export class StadiumBuilder {
   }
 
   public attachStadiumBowlModel(model: THREE.Group): void {
+    this.cachedBowlModelTemplate = model.clone();
+    this.attachStadiumBowlModelInternal(model);
+  }
+
+  private attachStadiumBowlModelInternal(model: THREE.Group): void {
     while (this.uploadedStadiumGroup.children.length > 0) {
       this.uploadedStadiumGroup.remove(this.uploadedStadiumGroup.children[0]);
     }
 
-    // Center & align stadium.glb around our 54x34m arena pitch
+    // Center & align stadium.glb around our active pitch (3v3 88x57 or 11v11 112x72.5)
     const box = new THREE.Box3().setFromObject(model);
     const center = new THREE.Vector3();
     box.getCenter(center);
@@ -205,17 +309,17 @@ export class StadiumBuilder {
     const wrap = new THREE.Group();
     model.position.set(-center.x, -box.min.y, -center.z);
     wrap.add(model);
-    // Rotate 90deg so long stadium axis runs along Z (-44..+44), scaled so outer bowl frames pitch cleanly
+    // Rotate 90deg so long stadium axis runs along Z (-HALF_LENGTH..+HALF_LENGTH), scaled cleanly
     wrap.rotation.y = Math.PI / 2;
-    const scale = 0.79;
+    const scale = 0.79 * (this.pitch.HALF_LENGTH / PITCH.HALF_LENGTH);
     wrap.scale.setScalar(scale);
     wrap.position.y = -0.35;
 
     wrap.updateMatrixWorld(true);
 
-    // Inner arena zone containing our authoritative turf, LED boards, and goals (Z = +-44)
-    const innerHalfX = PITCH.HALF_WIDTH + 5.0;
-    const innerHalfZ = PITCH.HALF_LENGTH + 7.5;
+    // Inner arena zone containing our authoritative turf, LED boards, and goals
+    const innerHalfX = this.pitch.HALF_WIDTH + 5.0;
+    const innerHalfZ = this.pitch.HALF_LENGTH + 7.5;
     const innerMaxY = 6.5;
 
     const vA = new THREE.Vector3();
@@ -227,7 +331,10 @@ export class StadiumBuilder {
     const meshesToProcess: THREE.Mesh[] = [];
     wrap.traverse((obj) => {
       const m = obj as THREE.Mesh;
-      if (m.isMesh) meshesToProcess.push(m);
+      if (m.isMesh) {
+        m.geometry = m.geometry.clone();
+        meshesToProcess.push(m);
+      }
     });
 
     for (let mi = 0; mi < meshesToProcess.length; mi++) {
@@ -244,8 +351,8 @@ export class StadiumBuilder {
         continue;
       }
 
-      // Strip individual triangles whose centroid lies inside the inner 3v3 pitch & goal volume,
-      // and split +X upper canopy triangles into a toggleable mesh for unobstructed 40deg broadcast cam.
+      // Strip individual triangles whose centroid lies inside the inner pitch & goal volume,
+      // and split +X/-X upper canopy triangles into a toggleable mesh for unobstructed broadcast cam.
       const geo = m.geometry;
       const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
       if (!posAttr) continue;
@@ -275,10 +382,10 @@ export class StadiumBuilder {
 
           if (Math.abs(cx) < innerHalfX && Math.abs(cz) < innerHalfZ && cy < innerMaxY) {
             modified = true;
-          } else if (cx > PITCH.HALF_WIDTH + 2.8 && cy > 7.2) {
+          } else if (cx > this.pitch.HALF_WIDTH + 2.8 && cy > 7.2) {
             eastCanopy.push(i0, i1, i2);
             modified = true;
-          } else if (cx < -(PITCH.HALF_WIDTH + 2.8) && cy > 7.2) {
+          } else if (cx < -(this.pitch.HALF_WIDTH + 2.8) && cy > 7.2) {
             westCanopy.push(i0, i1, i2);
             modified = true;
           } else {
@@ -346,12 +453,12 @@ export class StadiumBuilder {
 
           if (Math.abs(cx) < innerHalfX && Math.abs(cz) < innerHalfZ && cy < innerMaxY) {
             modified = true;
-          } else if (cx > PITCH.HALF_WIDTH + 2.8 && cy > 7.2) {
+          } else if (cx > this.pitch.HALF_WIDTH + 2.8 && cy > 7.2) {
             for (let k = 0; k < 3; k++) {
               eastCanopyCoords.push(posAttr.getX(b + k), posAttr.getY(b + k), posAttr.getZ(b + k));
             }
             modified = true;
-          } else if (cx < -(PITCH.HALF_WIDTH + 2.8) && cy > 7.2) {
+          } else if (cx < -(this.pitch.HALF_WIDTH + 2.8) && cy > 7.2) {
             for (let k = 0; k < 3; k++) {
               westCanopyCoords.push(posAttr.getX(b + k), posAttr.getY(b + k), posAttr.getZ(b + k));
             }
@@ -505,8 +612,8 @@ export class StadiumBuilder {
     };
     drawWearPatch(W / 2, padY + 34, 160, 62, 0.28);
     drawWearPatch(W / 2, padY + ph - 34, 160, 62, 0.28);
-    drawWearPatch(W / 2, padY + (PITCH.PENALTY_SPOT_DIST / PITCH.LENGTH) * ph, 46, 36, 0.16);
-    drawWearPatch(W / 2, padY + ph - (PITCH.PENALTY_SPOT_DIST / PITCH.LENGTH) * ph, 46, 36, 0.16);
+    drawWearPatch(W / 2, padY + (this.pitch.PENALTY_SPOT_DIST / this.pitch.LENGTH) * ph, 46, 36, 0.16);
+    drawWearPatch(W / 2, padY + ph - (this.pitch.PENALTY_SPOT_DIST / this.pitch.LENGTH) * ph, 46, 36, 0.16);
     drawWearPatch(W / 2, H / 2, 74, 74, 0.14);
 
     // Crisp 2048px FIFA chalk pitch lines
@@ -522,7 +629,7 @@ export class StadiumBuilder {
     ctx.lineTo(padX + pw, H / 2);
     ctx.stroke();
 
-    const centerRadiusPx = (PITCH.CENTER_CIRCLE_RADIUS / PITCH.LENGTH) * ph;
+    const centerRadiusPx = (this.pitch.CENTER_CIRCLE_RADIUS / this.pitch.LENGTH) * ph;
     ctx.beginPath();
     ctx.arc(W / 2, H / 2, centerRadiusPx, 0, Math.PI * 2);
     ctx.stroke();
@@ -533,11 +640,11 @@ export class StadiumBuilder {
     ctx.fill();
 
     // Penalty Boxes & Goal Boxes
-    const penW = (PITCH.PENALTY_AREA_WIDTH / PITCH.WIDTH) * pw;
-    const penD = (PITCH.PENALTY_AREA_DEPTH / PITCH.LENGTH) * ph;
-    const goalBoxW = (PITCH.GOAL_AREA_WIDTH / PITCH.WIDTH) * pw;
-    const goalBoxD = (PITCH.GOAL_AREA_DEPTH / PITCH.LENGTH) * ph;
-    const penSpotD = (PITCH.PENALTY_SPOT_DIST / PITCH.LENGTH) * ph;
+    const penW = (this.pitch.PENALTY_AREA_WIDTH / this.pitch.WIDTH) * pw;
+    const penD = (this.pitch.PENALTY_AREA_DEPTH / this.pitch.LENGTH) * ph;
+    const goalBoxW = (this.pitch.GOAL_AREA_WIDTH / this.pitch.WIDTH) * pw;
+    const goalBoxD = (this.pitch.GOAL_AREA_DEPTH / this.pitch.LENGTH) * ph;
+    const penSpotD = (this.pitch.PENALTY_SPOT_DIST / this.pitch.LENGTH) * ph;
 
     // Top (-Z) Penalty Area
     ctx.strokeRect((W - penW) / 2, padY, penW, penD);
@@ -613,7 +720,7 @@ export class StadiumBuilder {
 
     // Concrete stadium floor apron
     const apron = new THREE.Mesh(
-      new THREE.PlaneGeometry(190, 220),
+      new THREE.PlaneGeometry(Math.max(220, this.pitch.WIDTH * 3.0), Math.max(250, this.pitch.LENGTH * 2.45)),
       new THREE.MeshStandardMaterial({
         color: '#202833',
         map: concreteTex || null,
@@ -627,8 +734,8 @@ export class StadiumBuilder {
     this.group.add(apron);
 
     // Emerald turf deck with Poly Haven PBR leafy_grass diff/normal/roughness detail + mowed chalk lines
-    const turfWidth = PITCH.WIDTH + 8.5;
-    const turfLength = PITCH.LENGTH + 12.0;
+    const turfWidth = this.pitch.WIDTH + 8.5;
+    const turfLength = this.pitch.LENGTH + 12.0;
     const turfTex = this.createTurfTexture(maxAnisotropy);
     const grassNor = assetLoader?.loadRepeatedTexture(UPLOADED_ASSETS.grassNor, 38, 60, false);
     const grassRough = assetLoader?.loadRepeatedTexture(UPLOADED_ASSETS.grassRough, 38, 60, false);
@@ -761,17 +868,17 @@ export class StadiumBuilder {
         );
     };
 
-    const count = 4200;
+    const count = this.pitch.LENGTH > 100 ? 5200 : 4200;
     this.grassTuftMesh = new THREE.InstancedMesh(tuftGeo, this.grassTuftMat, count);
     this.grassTuftMesh.receiveShadow = false;
     this.grassTuftMesh.castShadow = false;
     this.grassTuftMesh.frustumCulled = false;
 
-    const turfWidth = PITCH.WIDTH + 7.8;
-    const turfLength = PITCH.LENGTH + 11.2;
+    const turfWidth = this.pitch.WIDTH + 7.8;
+    const turfLength = this.pitch.LENGTH + 11.2;
     const halfW = turfWidth * 0.5;
     const halfL = turfLength * 0.5;
-    const padLength = PITCH.LENGTH + 12.0;
+    const padLength = this.pitch.LENGTH + 12.0;
 
     let seed = 4242;
     const rand = () => {
@@ -792,15 +899,15 @@ export class StadiumBuilder {
       const inPerimeter = i < 1400;
       if (inPerimeter) {
         if (i % 2 === 0) {
-          x = (i % 4 === 0 ? -1 : 1) * (PITCH.HALF_WIDTH + 0.2 + rand() * 3.5);
+          x = (i % 4 === 0 ? -1 : 1) * (this.pitch.HALF_WIDTH + 0.2 + rand() * 3.5);
           z = (rand() * 2 - 1) * halfL;
         } else {
           x = (rand() * 2 - 1) * halfW;
-          z = (i % 4 === 1 ? -1 : 1) * (PITCH.HALF_LENGTH + 0.2 + rand() * 5.0);
+          z = (i % 4 === 1 ? -1 : 1) * (this.pitch.HALF_LENGTH + 0.2 + rand() * 5.0);
         }
       } else {
-        x = (rand() * 2 - 1) * PITCH.HALF_WIDTH;
-        z = (rand() * 2 - 1) * PITCH.HALF_LENGTH;
+        x = (rand() * 2 - 1) * this.pitch.HALF_WIDTH;
+        z = (rand() * 2 - 1) * this.pitch.HALF_LENGTH;
       }
 
       const stripeIndex = Math.floor(((z + padLength * 0.5) / padLength) * 18);
@@ -858,16 +965,16 @@ export class StadiumBuilder {
     this.ledMaterials.push(mat);
 
     const boardH = 1.05;
-    const sideOffsetX = PITCH.HALF_WIDTH + 4.4;
-    const endOffsetZ = PITCH.HALF_LENGTH + 6.0;
+    const sideOffsetX = this.pitch.HALF_WIDTH + 4.4;
+    const endOffsetZ = this.pitch.HALF_LENGTH + 6.0;
 
-    const sideGeo = new THREE.BoxGeometry(0.28, boardH, PITCH.LENGTH + 10);
+    const sideGeo = new THREE.BoxGeometry(0.28, boardH, this.pitch.LENGTH + 10);
     const leftBoard = new THREE.Mesh(sideGeo, mat);
     leftBoard.position.set(-sideOffsetX, boardH / 2, 0);
     const rightBoard = new THREE.Mesh(sideGeo, mat);
     rightBoard.position.set(sideOffsetX, boardH / 2, 0);
 
-    const endGeo = new THREE.BoxGeometry(PITCH.WIDTH + 8, boardH, 0.28);
+    const endGeo = new THREE.BoxGeometry(this.pitch.WIDTH + 8, boardH, 0.28);
     const topBoard = new THREE.Mesh(endGeo, mat);
     topBoard.position.set(0, boardH / 2, -endOffsetZ);
     const botBoard = new THREE.Mesh(endGeo, mat);
@@ -938,16 +1045,16 @@ export class StadiumBuilder {
       this.fallbackStandsGroup.add(bank);
     };
 
-    createStandBank(PITCH.LENGTH + 20, -(PITCH.HALF_WIDTH + 8.0), 0, -Math.PI / 2, 9);
-    createStandBank(PITCH.LENGTH + 20, PITCH.HALF_WIDTH + 8.0, 0, Math.PI / 2, 9);
-    createStandBank(PITCH.WIDTH + 18, 0, -(PITCH.HALF_LENGTH + 9.2), Math.PI, 9);
-    createStandBank(PITCH.WIDTH + 18, 0, PITCH.HALF_LENGTH + 9.2, 0, 9);
+    createStandBank(this.pitch.LENGTH + 20, -(this.pitch.HALF_WIDTH + 8.0), 0, -Math.PI / 2, 9);
+    createStandBank(this.pitch.LENGTH + 20, this.pitch.HALF_WIDTH + 8.0, 0, Math.PI / 2, 9);
+    createStandBank(this.pitch.WIDTH + 18, 0, -(this.pitch.HALF_LENGTH + 9.2), Math.PI, 9);
+    createStandBank(this.pitch.WIDTH + 18, 0, this.pitch.HALF_LENGTH + 9.2, 0, 9);
     this.group.add(this.fallbackStandsGroup);
   }
 
   private buildAnimatedCrowd(): void {
-    const seatsPerRowSide = 44;
-    const seatsPerRowEnd = 30;
+    const seatsPerRowSide = this.pitch.LENGTH > 100 ? 52 : 44;
+    const seatsPerRowEnd = this.pitch.LENGTH > 100 ? 36 : 30;
     const rows = 7;
     const totalSeats = (seatsPerRowSide * 2 + seatsPerRowEnd * 2) * rows;
 
@@ -1131,15 +1238,15 @@ export class StadiumBuilder {
       }
     };
 
-    const sideStepZ = (PITCH.LENGTH - 3) / Math.max(1, seatsPerRowSide - 1);
-    const endStepX = (PITCH.WIDTH - 3) / Math.max(1, seatsPerRowEnd - 1);
+    const sideStepZ = (this.pitch.LENGTH - 3) / Math.max(1, seatsPerRowSide - 1);
+    const endStepX = (this.pitch.WIDTH - 3) / Math.max(1, seatsPerRowEnd - 1);
     for (let r = 0; r < rows; r++) {
       const y = 1.85 + r * 1.44;
       const offset = r * 2.05;
-      addRow(seatsPerRowSide, -(PITCH.HALF_WIDTH + 7.8 + offset), -(PITCH.HALF_LENGTH - 1.5), 0, sideStepZ, y, Math.PI / 2);
-      addRow(seatsPerRowSide, PITCH.HALF_WIDTH + 7.8 + offset, -(PITCH.HALF_LENGTH - 1.5), 0, sideStepZ, y, -Math.PI / 2);
-      addRow(seatsPerRowEnd, -(PITCH.HALF_WIDTH - 1.5), -(PITCH.HALF_LENGTH + 9.0 + offset), endStepX, 0, y, 0);
-      addRow(seatsPerRowEnd, -(PITCH.HALF_WIDTH - 1.5), PITCH.HALF_LENGTH + 9.0 + offset, endStepX, 0, y, Math.PI);
+      addRow(seatsPerRowSide, -(this.pitch.HALF_WIDTH + 7.8 + offset), -(this.pitch.HALF_LENGTH - 1.5), 0, sideStepZ, y, Math.PI / 2);
+      addRow(seatsPerRowSide, this.pitch.HALF_WIDTH + 7.8 + offset, -(this.pitch.HALF_LENGTH - 1.5), 0, sideStepZ, y, -Math.PI / 2);
+      addRow(seatsPerRowEnd, -(this.pitch.HALF_WIDTH - 1.5), -(this.pitch.HALF_LENGTH + 9.0 + offset), endStepX, 0, y, 0);
+      addRow(seatsPerRowEnd, -(this.pitch.HALF_WIDTH - 1.5), this.pitch.HALF_LENGTH + 9.0 + offset, endStepX, 0, y, Math.PI);
     }
 
     this.crowdCount = idx;
@@ -1179,6 +1286,7 @@ export class StadiumBuilder {
   }): void {
     this.crowdDensity = THREE.MathUtils.clamp(opts.crowdDensity, 0.15, 1.0);
     this.crowdUpdateHz = Math.max(4, opts.crowdUpdateHz);
+    this.grassBladesEnabled = opts.grassBladesEnabled;
     if (this.grassTuftMesh) {
       this.grassTuftMesh.visible = opts.grassBladesEnabled;
     }
@@ -1325,11 +1433,12 @@ export class StadiumBuilder {
       side: THREE.DoubleSide,
     });
 
+    const pad = this.pitch.LENGTH > 100 ? 19 : 16;
     const corners: [number, number][] = [
-      [-PITCH.HALF_WIDTH - 16, -PITCH.HALF_LENGTH - 16],
-      [PITCH.HALF_WIDTH + 16, -PITCH.HALF_LENGTH - 16],
-      [-PITCH.HALF_WIDTH - 16, PITCH.HALF_LENGTH + 16],
-      [PITCH.HALF_WIDTH + 16, PITCH.HALF_LENGTH + 16],
+      [-this.pitch.HALF_WIDTH - pad, -this.pitch.HALF_LENGTH - pad],
+      [this.pitch.HALF_WIDTH + pad, -this.pitch.HALF_LENGTH - pad],
+      [-this.pitch.HALF_WIDTH - pad, this.pitch.HALF_LENGTH + pad],
+      [this.pitch.HALF_WIDTH + pad, this.pitch.HALF_LENGTH + pad],
     ];
 
     // Soft radial floodlight halo sprite shared by all 4 stadium towers
@@ -1394,10 +1503,10 @@ export class StadiumBuilder {
     const flagMat = new THREE.MeshStandardMaterial({ color: '#c8ff29', roughness: 0.55, side: THREE.DoubleSide });
 
     const pts: [number, number][] = [
-      [-PITCH.HALF_WIDTH, -PITCH.HALF_LENGTH],
-      [PITCH.HALF_WIDTH, -PITCH.HALF_LENGTH],
-      [-PITCH.HALF_WIDTH, PITCH.HALF_LENGTH],
-      [PITCH.HALF_WIDTH, PITCH.HALF_LENGTH],
+      [-this.pitch.HALF_WIDTH, -this.pitch.HALF_LENGTH],
+      [this.pitch.HALF_WIDTH, -this.pitch.HALF_LENGTH],
+      [-this.pitch.HALF_WIDTH, this.pitch.HALF_LENGTH],
+      [this.pitch.HALF_WIDTH, this.pitch.HALF_LENGTH],
     ];
 
     pts.forEach(([x, z]) => {
@@ -1418,10 +1527,10 @@ export class StadiumBuilder {
 
   private buildGoal(side: TeamSide, goalLineZ: number): DynamicGoalNet {
     const dir = side === 'away' ? -1 : 1; // Away goal extends toward -Z, Home goal extends toward +Z
-    const hw = PITCH.GOAL_HALF_WIDTH;
-    const h = PITCH.GOAL_HEIGHT;
-    const d = PITCH.GOAL_DEPTH;
-    const r = PITCH.POST_RADIUS;
+    const hw = this.pitch.GOAL_HALF_WIDTH;
+    const h = this.pitch.GOAL_HEIGHT;
+    const d = this.pitch.GOAL_DEPTH;
+    const r = this.pitch.POST_RADIUS;
 
     const postMat = new THREE.MeshStandardMaterial({
       color: '#f8fafc',
@@ -1600,6 +1709,7 @@ export class StadiumBuilder {
   }
 
   public setAtmosphere(atmosphere: StadiumAtmosphere): void {
+    this.currentAtmosphere = atmosphere;
     const isNight = atmosphere === 'night';
     this.floodlightBeams.forEach((cone) => {
       cone.visible = isNight || atmosphere === 'sunset';
@@ -1610,24 +1720,48 @@ export class StadiumBuilder {
     });
   }
 
+  private goalLightFlash = 0;
+
+  public triggerGoalLightPulse(intensity = 1): void {
+    this.goalLightFlash = Math.min(1.5, Math.max(this.goalLightFlash, intensity));
+  }
+
   public triggerCrowdExcitement(amount = 1): void {
-    this.crowdExcitement = Math.min(1.5, this.crowdExcitement + amount);
+    this.crowdExcitement = Math.min(1.65, this.crowdExcitement + amount);
   }
 
   public triggerNetRipple(side: TeamSide, worldHit: THREE.Vector3, strength: number): void {
-    const goalZ = side === 'away' ? -PITCH.HALF_LENGTH : PITCH.HALF_LENGTH;
+    const goalZ = side === 'away' ? -this.pitch.HALF_LENGTH : this.pitch.HALF_LENGTH;
     const localHit = new THREE.Vector3(worldHit.x, worldHit.y, worldHit.z - goalZ);
     const net = this.nets[side];
     net.ripples.push({
       impactLocal: localHit,
       age: 0,
-      strength: THREE.MathUtils.clamp(strength, 0.2, 1.3),
+      strength: THREE.MathUtils.clamp(strength, 0.35, 1.58),
     });
   }
 
   public update(dt: number, elapsed: number): void {
     this.crowdTime += dt;
-    this.crowdExcitement = Math.max(0, this.crowdExcitement - dt * 0.42);
+    this.crowdExcitement = Math.max(0, this.crowdExcitement - dt * 0.38);
+
+    if (this.goalLightFlash > 0) {
+      this.goalLightFlash = Math.max(0, this.goalLightFlash - dt * 0.72);
+      const baseLed = this.currentAtmosphere === 'night' ? 0.95 : 0.45;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 22);
+      const boost = this.goalLightFlash * (0.55 + pulse * 0.85);
+      for (let i = 0; i < this.ledMaterials.length; i++) {
+        this.ledMaterials[i].emissiveIntensity = baseLed + boost;
+      }
+      const baseBeam = this.currentAtmosphere === 'night' ? 0.08 : 0.035;
+      for (let i = 0; i < this.floodlightBeams.length; i++) {
+        const cone = this.floodlightBeams[i];
+        if (cone.visible) {
+          (cone.material as THREE.MeshBasicMaterial).opacity =
+            baseBeam + this.goalLightFlash * 0.055 * (0.6 + pulse * 0.4);
+        }
+      }
+    }
 
     // Update 3D grass wind sway shader uniform
     if (this.grassTuftMat.userData.shader) {

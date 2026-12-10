@@ -1,5 +1,200 @@
+import {
+  autoAssign11LineupFromPool,
+  FORMATIONS_11V11,
+  getEffectiveSlotOvr,
+} from './formations';
 import { PACK_POOL_IDS, PLAYERS } from './legends';
-import { CardTier, ClubState, PackedCardResult, PlayerId, PlayerProfile } from './types';
+import {
+  CardTier,
+  ClubState,
+  Formation11Id,
+  PackedCardResult,
+  PlayerId,
+  PlayerProfile,
+  TeamKitId,
+  TeamKitPreset,
+} from './types';
+
+export const MAX_CLUB_SUBS_11 = 7;
+
+export const TEAM_KIT_PRESETS: readonly TeamKitPreset[] = [
+  {
+    id: 'royal_white',
+    name: 'Royal White',
+    shortLabel: 'WHITE',
+    style: 'sash',
+    jerseyPrimary: '#F8FAFC',
+    jerseySecondary: '#E2E8F0',
+    jerseyAccent: '#F59E0B',
+    shortsHex: '#FFFFFF',
+    socksHex: '#FFFFFF',
+    gkPrimary: '#06B6D4',
+    gkSecondary: '#0E7490',
+    gkAccent: '#FDE047',
+  },
+  {
+    id: 'club_cobalt',
+    name: 'Cobalt City',
+    shortLabel: 'COBALT',
+    style: 'solid',
+    jerseyPrimary: '#2563EB',
+    jerseySecondary: '#1D4ED8',
+    jerseyAccent: '#38BDF8',
+    shortsHex: '#FFFFFF',
+    socksHex: '#2563EB',
+    gkPrimary: '#F59E0B',
+    gkSecondary: '#B45309',
+    gkAccent: '#0F172A',
+  },
+  {
+    id: 'crimson_red',
+    name: 'Crimson Devils',
+    shortLabel: 'CRIMSON',
+    style: 'solid',
+    jerseyPrimary: '#DC2626',
+    jerseySecondary: '#991B1B',
+    jerseyAccent: '#FFFFFF',
+    shortsHex: '#0F172A',
+    socksHex: '#DC2626',
+    gkPrimary: '#10B981',
+    gkSecondary: '#047857',
+    gkAccent: '#FFFFFF',
+  },
+  {
+    id: 'neon_volt',
+    name: 'Volt Hyper',
+    shortLabel: 'VOLT',
+    style: 'sash',
+    jerseyPrimary: '#A3E635',
+    jerseySecondary: '#166534',
+    jerseyAccent: '#090D16',
+    shortsHex: '#090D16',
+    socksHex: '#A3E635',
+    gkPrimary: '#EC4899',
+    gkSecondary: '#9D174D',
+    gkAccent: '#FFFFFF',
+  },
+  {
+    id: 'midnight_black',
+    name: 'Obsidian Gold',
+    shortLabel: 'BLACK',
+    style: 'sash',
+    jerseyPrimary: '#0F172A',
+    jerseySecondary: '#1E293B',
+    jerseyAccent: '#F5D27A',
+    shortsHex: '#090D16',
+    socksHex: '#0F172A',
+    gkPrimary: '#F97316',
+    gkSecondary: '#9A3412',
+    gkAccent: '#FFFFFF',
+  },
+  {
+    id: 'emerald_green',
+    name: 'Emerald FC',
+    shortLabel: 'EMERALD',
+    style: 'stripes',
+    jerseyPrimary: '#059669',
+    jerseySecondary: '#ECFDF5',
+    jerseyAccent: '#FDE047',
+    shortsHex: '#064E3B',
+    socksHex: '#059669',
+    gkPrimary: '#A855F7',
+    gkSecondary: '#6B21A8',
+    gkAccent: '#FFFFFF',
+  },
+  {
+    id: 'blaugrana_navy',
+    name: 'Blaugrana',
+    shortLabel: 'NAVY/RED',
+    style: 'stripes',
+    jerseyPrimary: '#1E3A8A',
+    jerseySecondary: '#991B1B',
+    jerseyAccent: '#FBBF24',
+    shortsHex: '#1E3A8A',
+    socksHex: '#1E3A8A',
+    gkPrimary: '#22D3EE',
+    gkSecondary: '#0E7490',
+    gkAccent: '#0F172A',
+  },
+  {
+    id: 'solar_orange',
+    name: 'Solar Strike',
+    shortLabel: 'ORANGE',
+    style: 'hoops',
+    jerseyPrimary: '#EA580C',
+    jerseySecondary: '#1E293B',
+    jerseyAccent: '#FDE047',
+    shortsHex: '#111827',
+    socksHex: '#EA580C',
+    gkPrimary: '#38BDF8',
+    gkSecondary: '#0369A1',
+    gkAccent: '#FFFFFF',
+  },
+] as const;
+
+export const TEAM_KIT_MAP: Record<TeamKitId, TeamKitPreset> = TEAM_KIT_PRESETS.reduce(
+  (acc, k) => {
+    acc[k.id] = k;
+    return acc;
+  },
+  {} as Record<TeamKitId, TeamKitPreset>,
+);
+
+export function getTeamKitPreset(kitId?: TeamKitId): TeamKitPreset {
+  return (kitId && TEAM_KIT_MAP[kitId]) || TEAM_KIT_MAP.club_cobalt;
+}
+
+export function pickContrastingAwayKit(homeKitId?: TeamKitId): TeamKitPreset {
+  switch (homeKitId) {
+    case 'crimson_red':
+    case 'solar_orange':
+      return TEAM_KIT_MAP.club_cobalt;
+    case 'royal_white':
+      return TEAM_KIT_MAP.midnight_black;
+    case 'midnight_black':
+    case 'blaugrana_navy':
+      return TEAM_KIT_MAP.royal_white;
+    case 'neon_volt':
+    case 'emerald_green':
+      return TEAM_KIT_MAP.crimson_red;
+    case 'club_cobalt':
+    default:
+      return TEAM_KIT_MAP.crimson_red;
+  }
+}
+
+export function applyKitToProfile(
+  profile: PlayerProfile,
+  kit: TeamKitPreset,
+  isGk = false,
+): PlayerProfile {
+  return {
+    ...profile,
+    appearance: {
+      ...profile.appearance,
+      jerseyPrimary: isGk ? kit.gkPrimary : kit.jerseyPrimary,
+      jerseySecondary: isGk ? kit.gkSecondary : kit.jerseySecondary,
+      jerseyAccent: isGk ? kit.gkAccent : kit.jerseyAccent,
+      kitPattern: isGk ? 'solid' : kit.style,
+      shortsHex: isGk ? '#0F172A' : kit.shortsHex,
+      socksHex: isGk ? kit.gkPrimary : kit.socksHex,
+    },
+  };
+}
+
+export const STARTER_CLUB_11_IDS: readonly PlayerId[] = [
+  'hojlund',
+  'garnacho',
+  'madueke',
+  'morganrogers',
+  'mainoo',
+  'adams',
+  'ricolewis',
+  'hujisen',
+  'simakan',
+  'dalot',
+  'pickford',
+];
 
 const STORAGE_KEY = 'fc_legends_27_club_v1';
 
@@ -253,6 +448,8 @@ export function addRankUpPoints(state: ClubState, amount: number): ClubState {
 
 export function createInitialClubState(): ClubState {
   const cal = getCaliforniaDateInfo();
+  const starterOwned = [...STARTER_CLUB_11_IDS];
+  const formation11: Formation11Id = '4-3-3-attack';
   return {
     gems: 6000, // Start with 6,000 gems (2 packs ready to open right away!)
     shards: 0,
@@ -260,7 +457,7 @@ export function createInitialClubState(): ClubState {
     playerRanks: {},
     poolBPity: POOL_B_GUARANTEE_MAX,
     poolAPity: POOL_A_GUARANTEE_MAX,
-    ownedIds: ['garnacho', 'hojlund', 'mainoo', 'pickford'],
+    ownedIds: starterOwned,
     duplicatesConverted: 0,
     packsOpened: 0,
     matchesWon: 0,
@@ -279,6 +476,11 @@ export function createInitialClubState(): ClubState {
       midfielder: 'mainoo',
       goalkeeper: 'pickford',
     },
+    preferredTeamSize: 11,
+    formation11,
+    activeLineup11: autoAssign11LineupFromPool(starterOwned, formation11, PLAYERS),
+    subs11: [],
+    teamKitId: 'club_cobalt',
   };
 }
 
@@ -291,8 +493,8 @@ export function loadClubState(): ClubState {
     const owned = Array.isArray(parsed.ownedIds)
       ? parsed.ownedIds.filter((id): id is PlayerId => Boolean(PLAYERS[id]))
       : [...fallback.ownedIds];
-    if (owned.length < 4) {
-      fallback.ownedIds.forEach((id) => {
+    if (owned.length < STARTER_CLUB_11_IDS.length) {
+      STARTER_CLUB_11_IDS.forEach((id) => {
         if (!owned.includes(id)) owned.push(id);
       });
     }
@@ -351,6 +553,44 @@ export function loadClubState(): ClubState {
                 : 0,
           };
 
+    const formation11: Formation11Id =
+      parsed.formation11 && FORMATIONS_11V11[parsed.formation11]
+        ? parsed.formation11
+        : '4-3-3-attack';
+
+    const autoLineup11 = autoAssign11LineupFromPool(
+      owned,
+      formation11,
+      PLAYERS,
+      (pid) => (PLAYERS[pid]?.ovr ?? 114) + (sanitizedRanks[pid] ?? 0),
+    );
+    const hydratedLineup11: Record<string, PlayerId> = { ...autoLineup11 };
+    if (parsed.activeLineup11 && typeof parsed.activeLineup11 === 'object') {
+      const formDef = FORMATIONS_11V11[formation11];
+      const usedIds = new Set<PlayerId>();
+      for (const slot of formDef.slots) {
+        const candidate = parsed.activeLineup11[slot.key];
+        if (
+          candidate &&
+          owned.includes(candidate) &&
+          PLAYERS[candidate] &&
+          !usedIds.has(candidate) &&
+          (slot.key === 'gk' ? PLAYERS[candidate].position === 'GK' : PLAYERS[candidate].position !== 'GK')
+        ) {
+          hydratedLineup11[slot.key] = candidate;
+          usedIds.add(candidate);
+        }
+      }
+      // Guarantee uniqueness if an invalid duplicate sneaked in
+      for (const slot of formDef.slots) {
+        const val = hydratedLineup11[slot.key];
+        if (!val || !owned.includes(val) || (usedIds.size < formDef.slots.length && Object.values(hydratedLineup11).filter((v) => v === val).length > 1)) {
+          const fallbackPick = autoLineup11[slot.key];
+          if (fallbackPick) hydratedLineup11[slot.key] = fallbackPick;
+        }
+      }
+    }
+
     const state: ClubState = {
       gems: typeof parsed.gems === 'number' && parsed.gems >= 0 ? Math.floor(parsed.gems) : fallback.gems,
       shards:
@@ -385,6 +625,18 @@ export function loadClubState(): ClubState {
           owned.find((id) => PLAYERS[id]?.position === 'GK') || fallback.activeLineup.goalkeeper,
         ),
       },
+      preferredTeamSize: parsed.preferredTeamSize === 3 ? 3 : 11,
+      formation11,
+      activeLineup11: hydratedLineup11,
+      subs11: Array.isArray(parsed.subs11)
+        ? parsed.subs11.filter(
+            (id): id is PlayerId =>
+              Boolean(PLAYERS[id]) &&
+              owned.includes(id) &&
+              !Object.values(hydratedLineup11).includes(id),
+          ).slice(0, MAX_CLUB_SUBS_11)
+        : [],
+      teamKitId: parsed.teamKitId && TEAM_KIT_MAP[parsed.teamKitId] ? parsed.teamKitId : 'club_cobalt',
     };
     return state;
   } catch {
@@ -429,11 +681,72 @@ export function claimCalendarLoginReward(
   return { nextState, gemsEarned };
 }
 
-export function calculateSquadOvr(state: ClubState): number {
+export function ensureLineup11(state: ClubState): Record<string, PlayerId> {
+  const formId: Formation11Id =
+    state.formation11 && FORMATIONS_11V11[state.formation11]
+      ? state.formation11
+      : '4-3-3-attack';
+  const formDef = FORMATIONS_11V11[formId];
+  const existing = state.activeLineup11;
+  if (
+    existing &&
+    formDef.slots.every((s) => existing[s.key] && PLAYERS[existing[s.key]])
+  ) {
+    return existing;
+  }
+  return autoAssign11LineupFromPool(
+    state.ownedIds,
+    formId,
+    PLAYERS,
+    (id) => getEffectivePlayerOvr(state, id),
+  );
+}
+
+export function ensureSubs11(state: ClubState): PlayerId[] {
+  const lineupSet = new Set(Object.values(ensureLineup11(state)));
+  const cleanExisting = Array.from(new Set(state.subs11 || [])).filter(
+    (id) => Boolean(PLAYERS[id]) && state.ownedIds.includes(id) && !lineupSet.has(id),
+  );
+  const used = new Set<PlayerId>([...lineupSet, ...cleanExisting]);
+  const remaining = state.ownedIds
+    .filter((id) => !used.has(id) && Boolean(PLAYERS[id]))
+    .sort((a, b) => getEffectivePlayerOvr(state, b) - getEffectivePlayerOvr(state, a));
+  return [...cleanExisting, ...remaining].slice(0, MAX_CLUB_SUBS_11);
+}
+
+export function calculateSquadOvr(
+  state: ClubState,
+  teamSize: 3 | 11 = state.preferredTeamSize ?? 11,
+): number {
+  if (teamSize === 11) {
+    const formId: Formation11Id =
+      state.formation11 && FORMATIONS_11V11[state.formation11]
+        ? state.formation11
+        : '4-3-3-attack';
+    const formDef = FORMATIONS_11V11[formId];
+    const lineup11 = ensureLineup11(state);
+    if (formDef.slots.length === 0) return 114;
+    const sum = formDef.slots.reduce((acc, slot) => {
+      const pid = lineup11[slot.key] || 'hojlund';
+      const prof = PLAYERS[pid];
+      const basePlusRank = getEffectivePlayerOvr(state, pid);
+      return acc + (prof ? getEffectiveSlotOvr(basePlusRank, prof.position, slot.position) : basePlusRank);
+    }, 0);
+    return Math.round(sum / formDef.slots.length);
+  }
   const { forward, winger, midfielder, goalkeeper } = state.activeLineup;
-  const slots = [forward, winger, midfielder, goalkeeper];
-  const sum = slots.reduce((acc, id) => acc + getEffectivePlayerOvr(state, id), 0);
-  return Math.round(sum / slots.length);
+  const pairs: [PlayerId, 'ST' | 'LW' | 'CAM' | 'GK'][] = [
+    [forward, 'ST'],
+    [winger, 'LW'],
+    [midfielder, 'CAM'],
+    [goalkeeper, 'GK'],
+  ];
+  const sum = pairs.reduce((acc, [id, slotPos]) => {
+    const prof = PLAYERS[id];
+    const basePlusRank = getEffectivePlayerOvr(state, id);
+    return acc + (prof ? getEffectiveSlotOvr(basePlusRank, prof.position, slotPos) : basePlusRank);
+  }, 0);
+  return Math.round(sum / pairs.length);
 }
 
 export function autoBuildBestSquad(state: ClubState): ClubState {
@@ -473,6 +786,215 @@ export function autoBuildBestSquad(state: ClubState): ClubState {
   return nextState;
 }
 
+export function autoBuildBestSquad11(
+  state: ClubState,
+  formationOverride?: Formation11Id,
+): ClubState {
+  const formId: Formation11Id =
+    formationOverride && FORMATIONS_11V11[formationOverride]
+      ? formationOverride
+      : state.formation11 && FORMATIONS_11V11[state.formation11]
+      ? state.formation11
+      : '4-3-3-attack';
+  const nextLineup11 = autoAssign11LineupFromPool(
+    state.ownedIds,
+    formId,
+    PLAYERS,
+    (id) => getEffectivePlayerOvr(state, id),
+  );
+  const nextState: ClubState = {
+    ...state,
+    formation11: formId,
+    activeLineup11: nextLineup11,
+  };
+  saveClubState(nextState);
+  return nextState;
+}
+
+export function setClubFormation11(
+  state: ClubState,
+  formationId: Formation11Id,
+): ClubState {
+  return autoBuildBestSquad11(state, formationId);
+}
+
+export function setClubPreferredTeamSize(
+  state: ClubState,
+  teamSize: 3 | 11,
+): ClubState {
+  const nextState: ClubState = {
+    ...state,
+    preferredTeamSize: teamSize,
+  };
+  saveClubState(nextState);
+  return nextState;
+}
+
+export function setClubTeamKit(
+  state: ClubState,
+  teamKitId: TeamKitId,
+): ClubState {
+  if (!TEAM_KIT_MAP[teamKitId]) return state;
+  const nextState: ClubState = {
+    ...state,
+    teamKitId,
+  };
+  saveClubState(nextState);
+  return nextState;
+}
+
+export function assignClubSlot11(
+  state: ClubState,
+  slotKey: string,
+  playerId: PlayerId,
+): ClubState {
+  if (!state.ownedIds.includes(playerId) || !PLAYERS[playerId]) return state;
+  const current = { ...ensureLineup11(state) };
+  const currentSubs = [...ensureSubs11(state)];
+  const prevInSlot = current[slotKey];
+
+  let prevSlotKey: string | null = null;
+  for (const [k, v] of Object.entries(current)) {
+    if (v === playerId) {
+      prevSlotKey = k;
+      break;
+    }
+  }
+
+  if (prevSlotKey && prevSlotKey !== slotKey && prevInSlot) {
+    current[prevSlotKey] = prevInSlot;
+    current[slotKey] = playerId;
+  } else if (!prevSlotKey) {
+    const subIdx = currentSubs.indexOf(playerId);
+    if (subIdx >= 0 && prevInSlot) {
+      currentSubs[subIdx] = prevInSlot;
+    } else if (prevInSlot) {
+      currentSubs.unshift(prevInSlot);
+    }
+    current[slotKey] = playerId;
+  }
+
+  const nextState: ClubState = {
+    ...state,
+    activeLineup11: current,
+    subs11: currentSubs.slice(0, MAX_CLUB_SUBS_11),
+  };
+  saveClubState(nextState);
+  return nextState;
+}
+
+export type DragSourceTarget11 =
+  | { kind: 'slot'; slotKey: string }
+  | { kind: 'sub'; subIdx: number }
+  | { kind: 'player'; playerId: PlayerId };
+
+export function swapOrMoveClubPlayer11(
+  state: ClubState,
+  from: DragSourceTarget11,
+  to: { kind: 'slot'; slotKey: string } | { kind: 'sub'; subIdx: number },
+): ClubState {
+  const lineup = { ...ensureLineup11(state) };
+  const subs = [...ensureSubs11(state)];
+
+  if (from.kind === 'player') {
+    if (!state.ownedIds.includes(from.playerId) || !PLAYERS[from.playerId]) return state;
+    if (to.kind === 'slot') {
+      return assignClubSlot11(state, to.slotKey, from.playerId);
+    }
+    // Dragging a reserve player into a sub slot
+    const existingSlotKey = Object.entries(lineup).find(([, pid]) => pid === from.playerId)?.[0];
+    if (existingSlotKey) {
+      // Redirect to slot->sub flow
+      return swapOrMoveClubPlayer11(state, { kind: 'slot', slotKey: existingSlotKey }, to);
+    }
+    const clampedIdx = Math.max(0, Math.min(subs.length, to.subIdx));
+    const existingSubIdx = subs.indexOf(from.playerId);
+    if (existingSubIdx >= 0) {
+      const targetId = subs[clampedIdx];
+      if (targetId) {
+        subs[existingSubIdx] = targetId;
+        subs[clampedIdx] = from.playerId;
+      }
+    } else {
+      if (clampedIdx < subs.length) {
+        subs[clampedIdx] = from.playerId;
+      } else if (subs.length < MAX_CLUB_SUBS_11) {
+        subs.push(from.playerId);
+      } else {
+        subs[subs.length - 1] = from.playerId;
+      }
+    }
+    const nextState: ClubState = { ...state, subs11: subs.slice(0, MAX_CLUB_SUBS_11) };
+    saveClubState(nextState);
+    return nextState;
+  }
+
+  if (from.kind === 'slot' && to.kind === 'slot') {
+    if (from.slotKey === to.slotKey) return state;
+    const fromPid = lineup[from.slotKey];
+    const toPid = lineup[to.slotKey];
+    if (!fromPid || !toPid) return state;
+    lineup[from.slotKey] = toPid;
+    lineup[to.slotKey] = fromPid;
+    const nextState: ClubState = { ...state, activeLineup11: lineup };
+    saveClubState(nextState);
+    return nextState;
+  }
+
+  if (from.kind === 'sub' && to.kind === 'slot') {
+    const incomingSub = subs[from.subIdx];
+    const outgoingStarter = lineup[to.slotKey];
+    if (!incomingSub || !outgoingStarter) return state;
+    lineup[to.slotKey] = incomingSub;
+    subs[from.subIdx] = outgoingStarter;
+    const nextState: ClubState = {
+      ...state,
+      activeLineup11: lineup,
+      subs11: subs.slice(0, MAX_CLUB_SUBS_11),
+    };
+    saveClubState(nextState);
+    return nextState;
+  }
+
+  if (from.kind === 'slot' && to.kind === 'sub') {
+    const outgoingStarter = lineup[from.slotKey];
+    if (!outgoingStarter) return state;
+    const targetSub = subs[to.subIdx];
+    if (targetSub) {
+      lineup[from.slotKey] = targetSub;
+      subs[to.subIdx] = outgoingStarter;
+    } else {
+      // Dropped starter onto an empty sub slot: pull best non-lineup/non-sub owned reserve if one exists
+      const usedSet = new Set<PlayerId>([...Object.values(lineup), ...subs]);
+      const extraReserve = state.ownedIds
+        .filter((id) => !usedSet.has(id) && Boolean(PLAYERS[id]))
+        .sort((a, b) => getEffectivePlayerOvr(state, b) - getEffectivePlayerOvr(state, a))[0];
+      if (!extraReserve) return state;
+      lineup[from.slotKey] = extraReserve;
+      if (subs.length < MAX_CLUB_SUBS_11) subs.push(outgoingStarter);
+    }
+    const nextState: ClubState = {
+      ...state,
+      activeLineup11: lineup,
+      subs11: subs.slice(0, MAX_CLUB_SUBS_11),
+    };
+    saveClubState(nextState);
+    return nextState;
+  }
+
+  if (from.kind === 'sub' && to.kind === 'sub') {
+    if (from.subIdx === to.subIdx || !subs[from.subIdx] || !subs[to.subIdx]) return state;
+    const tmp = subs[from.subIdx];
+    subs[from.subIdx] = subs[to.subIdx];
+    subs[to.subIdx] = tmp;
+    const nextState: ClubState = { ...state, subs11: subs.slice(0, MAX_CLUB_SUBS_11) };
+    saveClubState(nextState);
+    return nextState;
+  }
+
+  return state;
+}
+
 export function canSellClubPlayer(state: ClubState, playerId: PlayerId): {
   allowed: boolean;
   reason?: string;
@@ -489,8 +1011,8 @@ export function canSellClubPlayer(state: ClubState, playerId: PlayerId): {
     }
   } else {
     const outfieldCount = state.ownedIds.filter((id) => PLAYERS[id]?.position !== 'GK').length;
-    if (outfieldCount <= 3) {
-      return { allowed: false, reason: 'Must keep at least 3 outfielders for 3v3' };
+    if (outfieldCount <= 10) {
+      return { allowed: false, reason: 'Must keep at least 10 outfielders for 11v11' };
     }
   }
   return { allowed: true };
@@ -542,11 +1064,24 @@ export function sellPlayerForShards(
     }
   }
 
+  // Also replace inside 11v11 lineup if present
+  let nextLineup11 = { ...ensureLineup11(state) };
+  if (Object.values(nextLineup11).includes(playerId)) {
+    const formId: Formation11Id = state.formation11 ?? '4-3-3-attack';
+    nextLineup11 = autoAssign11LineupFromPool(
+      nextOwned,
+      formId,
+      PLAYERS,
+      (id) => getEffectivePlayerOvr(state, id),
+    );
+  }
+
   const nextState: ClubState = {
     ...state,
     shards: state.shards + shardsEarned,
     ownedIds: nextOwned,
     activeLineup: nextLineup,
+    activeLineup11: nextLineup11,
   };
   saveClubState(nextState);
   return { nextState, shardsEarned };

@@ -17,6 +17,55 @@ export type SquadSource = 'legends' | 'club';
 
 export type TeamSide = 'home' | 'away';
 
+export type PlayerPosition =
+  | 'GK'
+  | 'CB'
+  | 'LB'
+  | 'RB'
+  | 'LWB'
+  | 'RWB'
+  | 'CDM'
+  | 'CM'
+  | 'CAM'
+  | 'LM'
+  | 'RM'
+  | 'LW'
+  | 'RW'
+  | 'CF'
+  | 'ST';
+
+export type Formation11Id =
+  | '4-3-3-attack'
+  | '4-3-3-holding'
+  | '4-4-2'
+  | '4-2-3-1'
+  | '3-5-2';
+
+export type TeamKitId =
+  | 'royal_white'
+  | 'club_cobalt'
+  | 'crimson_red'
+  | 'neon_volt'
+  | 'midnight_black'
+  | 'emerald_green'
+  | 'blaugrana_navy'
+  | 'solar_orange';
+
+export interface TeamKitPreset {
+  id: TeamKitId;
+  name: string;
+  shortLabel: string;
+  style: 'solid' | 'stripes' | 'sash' | 'hoops';
+  jerseyPrimary: string;
+  jerseySecondary: string;
+  jerseyAccent: string;
+  shortsHex: string;
+  socksHex: string;
+  gkPrimary: string;
+  gkSecondary: string;
+  gkAccent: string;
+}
+
 export interface PlayerProfile {
   id: PlayerId;
   basePlayerId?: PlayerId;
@@ -28,7 +77,7 @@ export interface PlayerProfile {
   nationality: string;
   clubTag: string;
   clubName: string;
-  position: 'RW' | 'LW' | 'ST' | 'CAM' | 'CM' | 'CB' | 'GK';
+  position: PlayerPosition;
   ovr: number;
   tier: CardTier;
   photoUrl: string;
@@ -119,6 +168,7 @@ export interface PlayerProfile {
     jerseyPrimary: string;
     jerseySecondary: string;
     jerseyAccent: string;
+    kitPattern?: 'solid' | 'stripes' | 'sash' | 'hoops';
     shortsHex: string;
     socksHex: string;
     bootsHex: string;
@@ -150,6 +200,11 @@ export interface ClubState {
   claimedLoginDays: number[];
   claimedLoginDateKeys?: string[];
   laLigaEvent?: LaLigaEventState;
+  preferredTeamSize?: 3 | 11;
+  formation11?: Formation11Id;
+  activeLineup11?: Record<string, PlayerId>;
+  subs11?: PlayerId[];
+  teamKitId?: TeamKitId;
   activeLineup: {
     forward: PlayerId;
     winger: PlayerId;
@@ -189,10 +244,15 @@ export interface MatchConfig {
   matchDurationSec: number;
   selectedStar: LegendId;
   practiceDrill: PracticeDrill;
+  teamSize?: 3 | 11;
+  homeFormation?: Formation11Id;
+  awayFormation?: Formation11Id;
+  homeKitId?: TeamKitId;
   squadSource?: SquadSource;
-  clubOutfieldIds?: [PlayerId, PlayerId, PlayerId];
+  clubOutfieldIds?: PlayerId[];
   clubGkId?: PlayerId;
-  awayOutfieldIds?: [PlayerId, PlayerId, PlayerId];
+  clubBenchIds?: PlayerId[];
+  awayOutfieldIds?: PlayerId[];
   awayGkId?: PlayerId;
   customProfiles?: Record<PlayerId, PlayerProfile>;
   careerContext?: CareerMatchContext;
@@ -237,6 +297,8 @@ export interface MatchStats {
 export interface GoalBannerState {
   active: boolean;
   team: TeamSide;
+  scorerId?: PlayerId;
+  scorerProfile?: PlayerProfile;
   scorerName: string;
   scorerNumber: number;
   shotKmh: number;
@@ -340,11 +402,37 @@ export interface HUDState {
     opponentOvr?: number;
   } | null;
   skillGame?: SkillGameHudState | null;
+  substitution?: MatchSubstitutionState | null;
 }
 
 export interface SkillSwipePoint {
   x: number; // normalized 0..1 of canvas
   y: number; // normalized 0..1 of canvas
+}
+
+export interface LiveSubPlayerInfo {
+  id: PlayerId;
+  name: string;
+  shirtName: string;
+  number: number;
+  position: PlayerPosition;
+  slotPosition?: PlayerPosition;
+  ovr: number;
+  effectiveOvr: number;
+  ovrPenalty: number;
+  stamina: number;
+  tier: CardTier;
+  isActiveUser?: boolean;
+}
+
+export interface MatchSubstitutionState {
+  postGoalPromptActive: boolean;
+  scoringTeam?: TeamSide;
+  subsUsed: number;
+  maxSubs: number;
+  activeOutfield: LiveSubPlayerInfo[];
+  activeGk: LiveSubPlayerInfo | null;
+  bench: LiveSubPlayerInfo[];
 }
 
 export interface SkillGameHudState {
@@ -389,12 +477,33 @@ export interface SkillGameHudState {
   } | null;
 }
 
+export interface PitchDimensions {
+  LENGTH: number;
+  HALF_LENGTH: number;
+  WIDTH: number;
+  HALF_WIDTH: number;
+  GOAL_WIDTH: number;
+  GOAL_HALF_WIDTH: number;
+  GOAL_HEIGHT: number;
+  GOAL_DEPTH: number;
+  POST_RADIUS: number;
+  PENALTY_AREA_DEPTH: number;
+  PENALTY_AREA_WIDTH: number;
+  GOAL_AREA_DEPTH: number;
+  GOAL_AREA_WIDTH: number;
+  PENALTY_SPOT_DIST: number;
+  CENTER_CIRCLE_RADIUS: number;
+  BALL_RADIUS: number;
+  BALL_MASS: number;
+  GRAVITY: number;
+}
+
 /**
  * Physical dimensions (meters) calibrated to FC Mobile stadium proportions (105:68 ratio -> 88m x 57m)
  * with 1.3x enlarged goals for crisp arcade scoring.
- * Goals sit at Z = -44 (Away defends, User attacks -Z) and Z = +44 (Home defends, Away attacks +Z).
+ * Goals sit at Z = -HALF_LENGTH (Away defends, User attacks -Z) and Z = +HALF_LENGTH (Home defends, Away attacks +Z).
  */
-export const PITCH = {
+export const PITCH: PitchDimensions = {
   LENGTH: 88,
   HALF_LENGTH: 44,
   WIDTH: 57,
@@ -413,5 +522,30 @@ export const PITCH = {
   BALL_RADIUS: 0.145,
   BALL_MASS: 0.43,
   GRAVITY: 9.81,
-} as const;
+};
+
+/**
+ * Full 11v11 proportional FC Mobile stadium dimensions (112m x 72.5m preserving 105:68 FIFA ratio)
+ * so 22 players have realistic wing & midfield spacing without crowding.
+ */
+export const PITCH_11V11: PitchDimensions = {
+  LENGTH: 112,
+  HALF_LENGTH: 56,
+  WIDTH: 72.5,
+  HALF_WIDTH: 36.25,
+  GOAL_WIDTH: 8.8,
+  GOAL_HALF_WIDTH: 4.4,
+  GOAL_HEIGHT: 3.15,
+  GOAL_DEPTH: 2.95,
+  POST_RADIUS: 0.08,
+  PENALTY_AREA_DEPTH: 16.5,
+  PENALTY_AREA_WIDTH: 40.3,
+  GOAL_AREA_DEPTH: 5.5,
+  GOAL_AREA_WIDTH: 18.3,
+  PENALTY_SPOT_DIST: 11.0,
+  CENTER_CIRCLE_RADIUS: 9.15,
+  BALL_RADIUS: 0.145,
+  BALL_MASS: 0.43,
+  GRAVITY: 9.81,
+};
 

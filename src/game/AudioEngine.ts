@@ -396,18 +396,31 @@ export class AudioEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(2800, now);
-    filter.frequency.exponentialRampToValueAtTime(1050, now + 0.35);
+    filter.frequency.setValueAtTime(3200, now);
+    filter.frequency.exponentialRampToValueAtTime(920, now + 0.36);
     filter.Q.value = 0.85;
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.32, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    gain.gain.setValueAtTime(0.42, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
 
     src.connect(filter);
     filter.connect(gain);
     gain.connect(out);
     src.start(now);
+
+    // Crisp net mesh snap thump
+    const snapOsc = this.ctx.createOscillator();
+    const snapGain = this.ctx.createGain();
+    snapOsc.type = 'triangle';
+    snapOsc.frequency.setValueAtTime(160, now);
+    snapOsc.frequency.exponentialRampToValueAtTime(52, now + 0.11);
+    snapGain.gain.setValueAtTime(0.24, now);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    snapOsc.connect(snapGain);
+    snapGain.connect(out);
+    snapOsc.start(now);
+    snapOsc.stop(now + 0.13);
   }
 
   public playGoalFanfare(): void {
@@ -419,14 +432,14 @@ export class AudioEngine {
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(145, now);
-    sub.frequency.exponentialRampToValueAtTime(42, now + 0.34);
-    subGain.gain.setValueAtTime(0.38, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    sub.frequency.setValueAtTime(158, now);
+    sub.frequency.exponentialRampToValueAtTime(40, now + 0.38);
+    subGain.gain.setValueAtTime(0.45, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
     sub.connect(subGain);
     subGain.connect(out);
     sub.start(now);
-    sub.stop(now + 0.44);
+    sub.stop(now + 0.48);
 
     // 2. Warm stadium brass bass root
     const bass = this.ctx.createOscillator();
@@ -435,21 +448,21 @@ export class AudioEngine {
     bass.type = 'sawtooth';
     bass.frequency.setValueAtTime(130.81, now);
     bassFilt.type = 'lowpass';
-    bassFilt.frequency.setValueAtTime(720, now);
+    bassFilt.frequency.setValueAtTime(840, now);
     bassGain.gain.setValueAtTime(0.001, now);
-    bassGain.gain.linearRampToValueAtTime(0.13, now + 0.05);
-    bassGain.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+    bassGain.gain.linearRampToValueAtTime(0.155, now + 0.05);
+    bassGain.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
     bass.connect(bassFilt);
     bassFilt.connect(bassGain);
     bassGain.connect(out);
     bass.start(now);
-    bass.stop(now + 1.4);
+    bass.stop(now + 1.5);
 
     // 3. Ascending triumphant brass triad + octave apex (C4 -> E4 -> G4 -> C5 -> E5)
     const notes = [261.63, 329.63, 392.0, 523.25, 659.25];
     notes.forEach((f, idx) => {
       if (!this.ctx) return;
-      const t0 = now + idx * 0.055;
+      const t0 = now + idx * 0.05;
       const osc = this.ctx.createOscillator();
       const filt = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
@@ -457,36 +470,36 @@ export class AudioEngine {
       osc.frequency.setValueAtTime(f, t0);
 
       filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(1400, t0);
-      filt.frequency.exponentialRampToValueAtTime(4200, t0 + 0.28);
+      filt.frequency.setValueAtTime(1600, t0);
+      filt.frequency.exponentialRampToValueAtTime(4600, t0 + 0.3);
 
-      const peak = idx >= 3 ? 0.11 : 0.092;
+      const peak = idx >= 3 ? 0.125 : 0.105;
       gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(peak, t0 + 0.035);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.25);
+      gain.gain.linearRampToValueAtTime(peak, t0 + 0.032);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.35);
 
       osc.connect(filt);
       filt.connect(gain);
       gain.connect(out);
       osc.start(t0);
-      osc.stop(t0 + 1.3);
+      osc.stop(t0 + 1.4);
     });
 
     // 4. Crisp sparkling broadcast bell confirmation (G5 -> C6)
     [783.99, 1046.5].forEach((f, idx) => {
       if (!this.ctx) return;
-      const t0 = now + 0.12 + idx * 0.08;
+      const t0 = now + 0.1 + idx * 0.075;
       const chime = this.ctx.createOscillator();
       const cg = this.ctx.createGain();
       chime.type = 'sine';
       chime.frequency.setValueAtTime(f, t0);
       cg.gain.setValueAtTime(0.001, t0);
-      cg.gain.linearRampToValueAtTime(0.085, t0 + 0.015);
-      cg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.65);
+      cg.gain.linearRampToValueAtTime(0.105, t0 + 0.015);
+      cg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.72);
       chime.connect(cg);
       cg.connect(out);
       chime.start(t0);
-      chime.stop(t0 + 0.68);
+      chime.stop(t0 + 0.75);
     });
   }
 

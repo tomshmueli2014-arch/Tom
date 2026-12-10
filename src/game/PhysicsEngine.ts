@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PITCH, PlayerId, TeamSide } from './types';
+import { PITCH, PitchDimensions, PlayerId, TeamSide } from './types';
 import { GoalkeeperController } from './GoalkeeperAI';
 
 export type SetPieceKind = 'throw_in' | 'corner' | 'goal_kick' | 'free_kick' | 'penalty';
@@ -33,11 +33,16 @@ export class PhysicsEngine {
   public lastKickSpeedKmh = 0;
   public lastShotCurveDeg = 0;
   public shotActive = false;
+  private pitch: PitchDimensions = PITCH;
   private shotStartPos = new THREE.Vector3();
   private flightElapsed = 0;
   private knuckleSeed = 0;
   private goalCooldown = 0;
   private outCooldown = 0;
+
+  public setPitch(pitch: PitchDimensions): void {
+    this.pitch = pitch;
+  }
 
   private accumulator = 0;
   private readonly fixedDt = 1 / 240;
@@ -243,7 +248,8 @@ export class PhysicsEngine {
     }
 
     // 4. Goalkeeper swept-capsule save resolution (only if not already scored)
-    if (this.goalCooldown <= 0 && Math.abs(this.ballPos.z) < PITCH.HALF_LENGTH + 0.2) {
+    const p = this.pitch;
+    if (this.goalCooldown <= 0 && Math.abs(this.ballPos.z) < p.HALF_LENGTH + 0.2) {
       for (let i = 0; i < goalkeepers.length; i++) {
         const gk = goalkeepers[i];
         const res = gk.resolveBallCollision({
@@ -263,36 +269,36 @@ export class PhysicsEngine {
     }
 
     // 5. Continuous swept sphere-vs-capsule collisions for Goalposts & Crossbars
-    this.collideGoalFrame(-PITCH.HALF_LENGTH, callbacks);
-    this.collideGoalFrame(PITCH.HALF_LENGTH, callbacks);
+    this.collideGoalFrame(-p.HALF_LENGTH, callbacks);
+    this.collideGoalFrame(p.HALF_LENGTH, callbacks);
 
     // 6. Goal Scoring & Dynamic Net Containment
-    const inGoalX = Math.abs(this.ballPos.x) < PITCH.GOAL_HALF_WIDTH - R * 0.2;
-    const inGoalY = this.ballPos.y < PITCH.GOAL_HEIGHT - R * 0.15;
+    const inGoalX = Math.abs(this.ballPos.x) < p.GOAL_HALF_WIDTH - R * 0.2;
+    const inGoalY = this.ballPos.y < p.GOAL_HEIGHT - R * 0.15;
 
     if (this.goalCooldown <= 0 && inGoalX && inGoalY) {
-      if (this.ballPos.z < -PITCH.HALF_LENGTH - R * 0.7) {
+      if (this.ballPos.z < -p.HALF_LENGTH - R * 0.7) {
         this.goalCooldown = 3.2;
         this.shotActive = false;
         const isTopBins =
-          this.ballPos.y > PITCH.GOAL_HEIGHT * 0.58 &&
-          Math.abs(this.ballPos.x) > PITCH.GOAL_HALF_WIDTH * 0.54;
+          this.ballPos.y > p.GOAL_HEIGHT * 0.58 &&
+          Math.abs(this.ballPos.x) > p.GOAL_HALF_WIDTH * 0.54;
         callbacks.onGoalScored('home', Math.max(this.lastKickSpeedKmh, Math.round(speed * 3.6)), isTopBins);
-      } else if (this.ballPos.z > PITCH.HALF_LENGTH + R * 0.7) {
+      } else if (this.ballPos.z > p.HALF_LENGTH + R * 0.7) {
         this.goalCooldown = 3.2;
         this.shotActive = false;
         const isTopBins =
-          this.ballPos.y > PITCH.GOAL_HEIGHT * 0.58 &&
-          Math.abs(this.ballPos.x) > PITCH.GOAL_HALF_WIDTH * 0.54;
+          this.ballPos.y > p.GOAL_HEIGHT * 0.58 &&
+          Math.abs(this.ballPos.x) > p.GOAL_HALF_WIDTH * 0.54;
         callbacks.onGoalScored('away', Math.max(this.lastKickSpeedKmh, Math.round(speed * 3.6)), isTopBins);
       }
     }
 
     // Inside goal box: soft net damping & containment
-    if (Math.abs(this.ballPos.z) > PITCH.HALF_LENGTH && inGoalX && this.ballPos.y < PITCH.GOAL_HEIGHT + R) {
+    if (Math.abs(this.ballPos.z) > p.HALF_LENGTH && inGoalX && this.ballPos.y < p.GOAL_HEIGHT + R) {
       const side: TeamSide = this.ballPos.z < 0 ? 'away' : 'home';
-      const maxZ = PITCH.HALF_LENGTH + PITCH.GOAL_DEPTH - R;
-      const sideX = PITCH.GOAL_HALF_WIDTH - R;
+      const maxZ = p.HALF_LENGTH + p.GOAL_DEPTH - R;
+      const sideX = p.GOAL_HALF_WIDTH - R;
 
       let hitNet = false;
       if (Math.abs(this.ballPos.z) > maxZ) {
@@ -307,8 +313,8 @@ export class PhysicsEngine {
         this.ballVel.x *= -0.25;
         hitNet = true;
       }
-      if (this.ballPos.y > PITCH.GOAL_HEIGHT - R) {
-        this.ballPos.y = PITCH.GOAL_HEIGHT - R;
+      if (this.ballPos.y > p.GOAL_HEIGHT - R) {
+        this.ballPos.y = p.GOAL_HEIGHT - R;
         this.ballVel.y *= -0.25;
         hitNet = true;
       }
@@ -317,13 +323,13 @@ export class PhysicsEngine {
       }
     } else {
       // Near-miss commentary detection when an active shot passes close to goal frame without scoring
-      if (this.shotActive && this.goalCooldown <= 0 && Math.abs(this.ballPos.z) > PITCH.HALF_LENGTH + R) {
+      if (this.shotActive && this.goalCooldown <= 0 && Math.abs(this.ballPos.z) > p.HALF_LENGTH + R) {
         const wasNear =
-          Math.abs(this.ballPos.x) < PITCH.GOAL_HALF_WIDTH + 3.6 &&
-          this.ballPos.y < PITCH.GOAL_HEIGHT + 2.4;
+          Math.abs(this.ballPos.x) < p.GOAL_HALF_WIDTH + 3.6 &&
+          this.ballPos.y < p.GOAL_HEIGHT + 2.4;
         const overBar =
-          Math.abs(this.ballPos.x) < PITCH.GOAL_HALF_WIDTH + 0.55 &&
-          this.ballPos.y >= PITCH.GOAL_HEIGHT - R * 0.25;
+          Math.abs(this.ballPos.x) < p.GOAL_HALF_WIDTH + 0.55 &&
+          this.ballPos.y >= p.GOAL_HEIGHT - R * 0.25;
         this.shotActive = false;
         if (wasNear) {
           callbacks.onNearMiss?.(
@@ -334,43 +340,43 @@ export class PhysicsEngine {
         }
       }
 
-      // 7. 3v3 Set Pieces: Throw-ins (Outs), Corners & Goal Kicks
+      // 7. Set Pieces: Throw-ins (Outs), Corners & Goal Kicks
       if (callbacks.enableSetPieces && callbacks.onOutOfBounds && this.goalCooldown <= 0 && this.outCooldown <= 0) {
-        if (this.ballPos.z < -PITCH.HALF_LENGTH - R) {
+        if (this.ballPos.z < -p.HALF_LENGTH - R) {
           this.outCooldown = 0.5;
           this.shotActive = false;
           if (this.lastTouchTeam === 'away') {
-            const cornerX = this.ballPos.x >= 0 ? PITCH.HALF_WIDTH - 0.55 : -PITCH.HALF_WIDTH + 0.55;
-            callbacks.onOutOfBounds('corner', 'home', cornerX, -PITCH.HALF_LENGTH + 0.55);
+            const cornerX = this.ballPos.x >= 0 ? p.HALF_WIDTH - 0.55 : -p.HALF_WIDTH + 0.55;
+            callbacks.onOutOfBounds('corner', 'home', cornerX, -p.HALF_LENGTH + 0.55);
           } else {
             const gkX = this.ballPos.x >= 0 ? 3.4 : -3.4;
-            callbacks.onOutOfBounds('goal_kick', 'away', gkX, -PITCH.HALF_LENGTH + 4.2);
+            callbacks.onOutOfBounds('goal_kick', 'away', gkX, -p.HALF_LENGTH + 4.2);
           }
           return;
         }
 
-        if (this.ballPos.z > PITCH.HALF_LENGTH + R) {
+        if (this.ballPos.z > p.HALF_LENGTH + R) {
           this.outCooldown = 0.5;
           this.shotActive = false;
           if (this.lastTouchTeam === 'home') {
-            const cornerX = this.ballPos.x >= 0 ? PITCH.HALF_WIDTH - 0.55 : -PITCH.HALF_WIDTH + 0.55;
-            callbacks.onOutOfBounds('corner', 'away', cornerX, PITCH.HALF_LENGTH - 0.55);
+            const cornerX = this.ballPos.x >= 0 ? p.HALF_WIDTH - 0.55 : -p.HALF_WIDTH + 0.55;
+            callbacks.onOutOfBounds('corner', 'away', cornerX, p.HALF_LENGTH - 0.55);
           } else {
             const gkX = this.ballPos.x >= 0 ? 3.4 : -3.4;
-            callbacks.onOutOfBounds('goal_kick', 'home', gkX, PITCH.HALF_LENGTH - 4.2);
+            callbacks.onOutOfBounds('goal_kick', 'home', gkX, p.HALF_LENGTH - 4.2);
           }
           return;
         }
 
-        if (Math.abs(this.ballPos.x) > PITCH.HALF_WIDTH + R) {
+        if (Math.abs(this.ballPos.x) > p.HALF_WIDTH + R) {
           this.outCooldown = 0.5;
           this.shotActive = false;
           const awarding: TeamSide = this.lastTouchTeam === 'home' ? 'away' : 'home';
-          const spotX = Math.sign(this.ballPos.x) * (PITCH.HALF_WIDTH - 0.3);
+          const spotX = Math.sign(this.ballPos.x) * (p.HALF_WIDTH - 0.3);
           const spotZ = THREE.MathUtils.clamp(
             this.ballPos.z,
-            -PITCH.HALF_LENGTH + 1.4,
-            PITCH.HALF_LENGTH - 1.4,
+            -p.HALF_LENGTH + 1.4,
+            p.HALF_LENGTH - 1.4,
           );
           callbacks.onOutOfBounds('throw_in', awarding, spotX, spotZ);
           return;
@@ -378,8 +384,8 @@ export class PhysicsEngine {
       }
 
       // 8. Arena perimeter LED board cushioned rebound (Practice Arena / fallback boundary)
-      const wallX = PITCH.HALF_WIDTH + 4.0 - R;
-      const wallZ = PITCH.HALF_LENGTH + 5.2 - R;
+      const wallX = p.HALF_WIDTH + 4.0 - R;
+      const wallZ = p.HALF_LENGTH + 5.2 - R;
 
       if (this.ballPos.x > wallX) {
         this.ballPos.x = wallX;
@@ -400,9 +406,9 @@ export class PhysicsEngine {
   }
 
   private collideGoalFrame(goalZ: number, callbacks: PhysicsCallbacks): void {
-    const hw = PITCH.GOAL_HALF_WIDTH;
-    const h = PITCH.GOAL_HEIGHT;
-    const hitR = PITCH.BALL_RADIUS + PITCH.POST_RADIUS;
+    const hw = this.pitch.GOAL_HALF_WIDTH;
+    const h = this.pitch.GOAL_HEIGHT;
+    const hitR = this.pitch.BALL_RADIUS + this.pitch.POST_RADIUS;
 
     if (
       Math.abs(this.ballPos.z - goalZ) > 1.8 &&

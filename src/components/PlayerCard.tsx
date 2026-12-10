@@ -7,6 +7,7 @@ interface PlayerCardProps {
   size?: 'sm' | 'md' | 'lg';
   variant?: 'default' | 'ballondor' | 'laliga';
   rank?: number;
+  slotOvrPenalty?: number;
   selected?: boolean;
   inLineup?: boolean;
   locked?: boolean;
@@ -86,6 +87,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
   size = 'md',
   variant = 'default',
   rank = 0,
+  slotOvrPenalty = 0,
   selected = false,
   inLineup = false,
   locked = false,
@@ -104,7 +106,8 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
   const theme = CARD_THEMES[themeKey];
   const clampedRank = Math.max(0, Math.min(5, Math.floor(rank)));
   const statBoost = clampedRank * 2;
-  const effectiveOvr = player.ovr + clampedRank;
+  const rankedOvr = player.ovr + clampedRank;
+  const effectiveOvr = Math.max(40, rankedOvr + slotOvrPenalty);
   const effectivePace = Math.min(99, player.stats.pace + statBoost);
   const effectiveShoot = Math.min(99, player.stats.shooting + statBoost);
   const effectivePass = Math.min(99, player.stats.passing + statBoost);
@@ -154,8 +157,19 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
       }`}
     >
       {/* Floating top status indicators outside card shell */}
-      {(inLineup || isNew || duplicateGems > 0 || player.promoLabel) && (
+      {(inLineup || isNew || duplicateGems > 0 || player.promoLabel || slotOvrPenalty < 0) && (
         <div className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 whitespace-nowrap">
+          {slotOvrPenalty < 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono-tabular font-black uppercase tracking-wider shadow-md ${
+                slotOvrPenalty <= -5
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-amber-400 text-[#07090E]'
+              }`}
+            >
+              {slotOvrPenalty} OVR
+            </span>
+          )}
           {player.promoLabel && (
             <span
               className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold uppercase tracking-wider shadow-md ${
@@ -217,7 +231,16 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
           }}
         >
           <span
-            style={{ color: clampedRank > 0 ? '#10B981' : theme.inkPrimary }}
+            style={{
+              color:
+                slotOvrPenalty <= -5
+                  ? '#FB7185'
+                  : slotOvrPenalty < 0
+                  ? '#F59E0B'
+                  : clampedRank > 0
+                  ? '#10B981'
+                  : theme.inkPrimary,
+            }}
             className="font-display font-black uppercase leading-[0.82] tabular-nums tracking-tight text-[15.2cqw]"
           >
             {effectiveOvr}
@@ -261,6 +284,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
             <img
               src={player.photoUrl}
               alt={player.name}
+              draggable={false}
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
               style={{

@@ -38,10 +38,14 @@ import {
 } from '../game/divisionRivalsStore';
 import {
   calculateSquadOvr,
+  DragSourceTarget11,
+  ensureLineup11,
+  ensureSubs11,
   getCaliforniaDateInfo,
   isCalendarTodayClaimed,
   WIN_REWARD_GEMS,
 } from '../game/clubStore';
+import { getOutfieldSlotsInOrder } from '../game/formations';
 import {
   LALIGA_DAILY_CHALLENGES,
   syncLaLigaEventState,
@@ -53,6 +57,7 @@ import {
   CameraMode,
   CardTier,
   ClubState,
+  Formation11Id,
   LegendId,
   MatchConfig,
   PackedCardResult,
@@ -60,6 +65,7 @@ import {
   PracticeDrill,
   SquadSource,
   StadiumAtmosphere,
+  TeamKitId,
 } from '../game/types';
 import { useGamepadNavigation } from '../game/useGamepadNavigation';
 import { CalendarView } from './CalendarView';
@@ -90,7 +96,16 @@ interface MainMenuProps {
   onPlayPackPyroBlast?: () => void;
   onPlayPackWalkoutExplosion?: () => void;
   onAutoBuildClub: () => void;
+  onAutoBuildClub11?: () => void;
   onAssignClubSlot: (slot: keyof ClubState['activeLineup'], playerId: PlayerId) => void;
+  onAssignClubSlot11?: (slotKey: string, playerId: PlayerId) => void;
+  onDragMoveClub11?: (
+    from: DragSourceTarget11,
+    to: { kind: 'slot'; slotKey: string } | { kind: 'sub'; subIdx: number },
+  ) => void;
+  onChangeFormation11?: (formationId: Formation11Id) => void;
+  onChangeClubTeamSize?: (teamSize: 3 | 11) => void;
+  onChangeTeamKit?: (kitId: TeamKitId) => void;
   onRankUpPlayer: (
     playerId: PlayerId,
     chancePct: 20 | 50 | 100,
@@ -114,6 +129,7 @@ interface MainMenuProps {
   onOpenCareer?: () => void;
   divisionState?: DivisionRivalsState;
   onOpenVsAttackLobby?: () => void;
+  onOpenUpdates?: () => void;
   defaultSection?: MenuSection;
   settings: UserSettings;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
@@ -150,7 +166,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onPlayPackPyroBlast,
   onPlayPackWalkoutExplosion,
   onAutoBuildClub,
+  onAutoBuildClub11,
   onAssignClubSlot,
+  onAssignClubSlot11,
+  onDragMoveClub11,
+  onChangeFormation11,
+  onChangeClubTeamSize,
+  onChangeTeamKit,
   onRankUpPlayer,
   onClaimLaLigaFree,
   onClaimLaLigaMilestone,
@@ -161,6 +183,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenCareer,
   divisionState,
   onOpenVsAttackLobby,
+  onOpenUpdates,
   defaultSection = 'play',
   settings,
   onUpdateSettings,
@@ -188,13 +211,21 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   }, []);
 
   const star = PLAYERS[heroShowcaseId] || PLAYERS[selectedStar] || PLAYERS.vinicius;
-  const clubCaptain = PLAYERS[club.activeLineup.forward] || PLAYERS.hojlund;
-  const clubOvr = calculateSquadOvr(club);
-  const clubOutfieldIds: [PlayerId, PlayerId, PlayerId] = [
+  const clubTeamSize: 3 | 11 = club.preferredTeamSize ?? 11;
+  const clubFormation11: Formation11Id = club.formation11 ?? '4-3-3-attack';
+  const lineup11 = ensureLineup11(club);
+  const clubCaptainId =
+    clubTeamSize === 11 ? lineup11.s10 || club.activeLineup.forward : club.activeLineup.forward;
+  const clubCaptain = PLAYERS[clubCaptainId] || PLAYERS.hojlund;
+  const clubOvr = calculateSquadOvr(club, clubTeamSize);
+  const clubOutfieldIds3: [PlayerId, PlayerId, PlayerId] = [
     club.activeLineup.forward,
     club.activeLineup.winger,
     club.activeLineup.midfielder,
   ];
+  const clubOutfieldIds11: PlayerId[] = getOutfieldSlotsInOrder(clubFormation11).map(
+    (slot) => lineup11[slot.key] || 'hojlund',
+  );
   const todayLoginUnclaimed = !isCalendarTodayClaimed(club, cal);
   const laLigaState = syncLaLigaEventState(club);
   const laLigaDoneCount = laLigaState.completedChallengeIds.length;
@@ -208,6 +239,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     squadOverride?: SquadSource,
     eventType: 'standard' | 'ballondor' | 'laliga' = 'standard',
     drillOverride?: PracticeDrill,
+    teamSizeOverride?: 3 | 11,
   ) => {
     if (modeOverride === 'vs_attack' && onOpenVsAttackLobby) {
       onOpenVsAttackLobby();
@@ -218,6 +250,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     if (drillOverride) {
       onUpdateSettings({ practiceDrill: drillOverride });
     }
+    const resolvedTeamSize: 3 | 11 =
+      modeOverride === 'practice' || modeOverride === 'vs_attack'
+        ? 3
+        : teamSizeOverride ?? 3;
     onStartMatch({
       mode: modeOverride,
       cameraMode: modeOverride === 'procam' ? 'pro' : cameraMode,
@@ -227,8 +263,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       selectedStar,
       practiceDrill: drill,
       squadSource: modeOverride === 'practice' ? 'legends' : sq,
-      clubOutfieldIds,
-      clubGkId: club.activeLineup.goalkeeper,
+      teamSize: resolvedTeamSize,
+      homeFormation: resolvedTeamSize === 11 ? clubFormation11 : undefined,
+      clubOutfieldIds: resolvedTeamSize === 11 ? clubOutfieldIds11 : clubOutfieldIds3,
+      clubGkId:
+        resolvedTeamSize === 11
+          ? lineup11.gk || club.activeLineup.goalkeeper
+          : club.activeLineup.goalkeeper,
+      clubBenchIds: ensureSubs11(club),
+      homeKitId: club.teamKitId,
       eventType,
     });
   };
@@ -369,7 +412,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           career={career}
           divisionState={divisionState}
           onBack={() => setSection('play')}
-          onLaunchKickoff={(mode, sqOverride, evt) => handleLaunch(mode, sqOverride, evt)}
+          onLaunchKickoff={(mode, sqOverride, evt, teamSz) =>
+            handleLaunch(mode, sqOverride, evt, undefined, teamSz)
+          }
           onLaunchSkillGame={(drill) => handleLaunch('practice', undefined, 'standard', drill)}
           onOpenVsAttackLobby={() => {
             if (onOpenVsAttackLobby) onOpenVsAttackLobby();
@@ -416,10 +461,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         <MyClubView
           club={club}
           onAutoBuild={onAutoBuildClub}
+          onAutoBuild11={onAutoBuildClub11}
           onAssignSlot={onAssignClubSlot}
+          onAssignSlot11={onAssignClubSlot11}
+          onDragMove11={onDragMoveClub11}
+          onChangeFormation11={onChangeFormation11}
+          onChangeTeamSize={onChangeClubTeamSize}
+          onChangeTeamKit={onChangeTeamKit}
           onRankUpPlayer={onRankUpPlayer}
           onOpenLaLigaEvent={() => setSection('laliga')}
-          onPlayWithClub={() => handleLaunch('kickoff', 'club')}
+          onPlayWithClub={(sz) => handleLaunch('kickoff', 'club', 'standard', undefined, sz)}
           onOpenPacks={() => setSection('packs')}
           onBack={() => setSection('play')}
         />
@@ -501,14 +552,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           )}
         </div>
 
-        {/* Top-Right: Compact Dark-Glass Resource Strips + Utility Icons */}
+        {/* Top-Right: Streamlined Economy Strip + Quick Actions */}
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           {connectedController && (
             <button
               type="button"
               onClick={() => setShowControls(true)}
               title={`Controller Active: ${connectedController.name}`}
-              className="hidden md:flex min-h-[34px] px-2.5 py-1 rounded-md bg-[#0B231E] border border-[#1DF59C]/40 hover:border-[#1DF59C] items-center gap-1.5 cursor-pointer"
+              className="hidden md:flex min-h-[36px] px-2.5 py-1 rounded-lg bg-[#0B231E] border border-[#1DF59C]/45 hover:border-[#1DF59C] items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Gamepad2 className="w-3.5 h-3.5 text-[#1DF59C]" />
               <span className="font-mono-tabular text-[11px] font-bold text-[#1DF59C] max-w-[100px] truncate">
@@ -522,7 +573,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             type="button"
             onClick={onOpenFriendMatch}
             title="Play vs Friends with Invite Code"
-            className="min-h-[34px] px-2.5 py-1 rounded-md bg-[#0C1D2D] border border-[#38BDF8]/35 hover:border-[#38BDF8] hover:bg-[#122B42] flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="min-h-[36px] px-3 py-1 rounded-lg bg-[#0C1D2D] border border-[#38BDF8]/40 hover:border-[#38BDF8] hover:bg-[#122B42] flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <UserPlus className="w-3.5 h-3.5 text-[#38BDF8]" />
             <span className="font-mono-tabular text-[11px] font-extrabold text-[#E0F2FE] whitespace-nowrap">
@@ -530,89 +581,74 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </span>
           </button>
 
-          {/* Rank Up Points */}
-          <button
-            type="button"
-            onClick={() => setSection('club')}
-            title="Rank Up Points · Upgrade Player OVR & Stats in My Club"
-            className="min-h-[34px] px-2.5 py-1 rounded-md bg-[#0D1E2C] border border-emerald-400/35 hover:border-[#1DF59C] flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Zap className="w-3.5 h-3.5 text-[#1DF59C]" />
-            <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
-              {(club.rankUpPoints ?? 0).toLocaleString()}
-            </span>
-            <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-[#1DF59C] uppercase">
-              RUP
-            </span>
-          </button>
-
-          {/* Star Signings Shards */}
-          <button
-            type="button"
-            onClick={() => setSection('signings')}
-            title="Star Signings · Sell Players for Shards & Sign 124 OVR Stars"
-            className="min-h-[34px] px-2.5 py-1 rounded-md bg-[#0B1B28] border border-white/15 hover:border-cyan-400/60 flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Coins className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
-              {club.shards.toLocaleString()}
-            </span>
-            <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-cyan-300 uppercase">
-              SHARDS
-            </span>
-          </button>
-
-          {/* Calendar / Daily Login */}
-          <button
-            type="button"
-            onClick={() => setSection('calendar')}
-            title={`California Clock (${cal.zoneAbbr} ${cal.timeLabel}) · Daily Login Rewards & LA LIGA Event`}
-            className="relative min-h-[34px] px-2.5 py-1 rounded-md bg-[#0B1B28] border border-white/15 hover:border-amber-400/60 flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Calendar className="w-3.5 h-3.5 text-[#F5D27A]" />
-            <span className="font-mono-tabular text-[11px] font-extrabold text-slate-100 whitespace-nowrap">
-              {cal.monthShort.toUpperCase()} {cal.day}
-            </span>
-            {todayLoginUnclaimed && (
-              <span className="px-1.5 py-0.5 rounded bg-[#1DF59C] text-[#03130D] font-mono-tabular text-[9px] font-black leading-none">
-                NEW
+          {/* Economy Pill Group: RUP · Shards · Gems */}
+          <div className="flex items-center rounded-lg bg-[#081521] border border-white/12 p-0.5 gap-0.5">
+            <button
+              type="button"
+              onClick={() => setSection('club')}
+              title="Rank Up Points · Upgrade Player OVR & Stats in My Club"
+              className="min-h-[32px] px-2.5 py-1 rounded-md hover:bg-emerald-500/12 flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Zap className="w-3.5 h-3.5 text-[#1DF59C]" />
+              <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                {(club.rankUpPoints ?? 0).toLocaleString()}
               </span>
-            )}
-          </button>
+              <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-[#1DF59C] uppercase">
+                RUP
+              </span>
+            </button>
 
-          {/* Club OVR Currency */}
-          <button
-            type="button"
-            onClick={() => setSection('club')}
-            title="Open My Team / Club"
-            className="min-h-[34px] px-2.5 py-1 rounded-md bg-[#0D1E2C] border border-[#F5D27A]/40 hover:border-[#F5D27A] flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <span className="w-5 h-5 rounded bg-gradient-to-b from-[#FDE68A] to-[#B45309] text-[#1A1002] font-display text-[10px] font-black flex items-center justify-center">
-              XI
-            </span>
-            <span className="font-mono-tabular text-xs font-extrabold text-[#FEF3C7] tabular-nums whitespace-nowrap">
-              {clubOvr} OVR
-            </span>
-          </button>
+            <span aria-hidden="true" className="w-px h-4 bg-white/10" />
 
-          {/* Gems Balance */}
-          <button
-            type="button"
-            onClick={() => {
-              setPackStoreMode('ultimate');
-              setSection('packs');
-            }}
-            title="Open Ultimate Pack Store"
-            className="min-h-[34px] px-2.5 py-1 rounded-md bg-[#0D1E2C] border border-white/15 hover:border-rose-400/70 flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Gem className="w-4 h-4 text-rose-400" />
-            <span className="font-mono-tabular text-xs font-extrabold text-white tabular-nums whitespace-nowrap">
-              {club.gems.toLocaleString()}
-            </span>
-            <span className="w-4 h-4 rounded bg-white/12 text-[#1DF59C] text-xs font-extrabold flex items-center justify-center leading-none">
-              +
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setSection('signings')}
+              title="Star Signings · Sell Players for Shards & Sign 124 OVR Stars"
+              className="min-h-[32px] px-2.5 py-1 rounded-md hover:bg-cyan-500/12 flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Coins className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                {club.shards.toLocaleString()}
+              </span>
+              <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-cyan-300 uppercase">
+                SHARDS
+              </span>
+            </button>
+
+            <span aria-hidden="true" className="w-px h-4 bg-white/10" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setPackStoreMode('ultimate');
+                setSection('packs');
+              }}
+              title="Open Ultimate Pack Store"
+              className="min-h-[32px] px-2.5 py-1 rounded-md hover:bg-rose-500/12 flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Gem className="w-3.5 h-3.5 text-rose-400" />
+              <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
+                {club.gems.toLocaleString()}
+              </span>
+              <span className="w-4 h-4 rounded bg-white/12 text-[#1DF59C] text-[11px] font-extrabold flex items-center justify-center leading-none">
+                +
+              </span>
+            </button>
+          </div>
+
+          {onOpenUpdates && (
+            <button
+              type="button"
+              onClick={onOpenUpdates}
+              title="View Patch Notes & Updates"
+              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#0B1B28] hover:bg-[#132C40] border border-[#1DF59C]/35 hover:border-[#1DF59C] flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#1DF59C]" />
+              <span className="hidden lg:inline font-mono-tabular text-[11px] font-extrabold text-[#1DF59C] whitespace-nowrap">
+                UPDATES
+              </span>
+            </button>
+          )}
 
           {/* Utility Icons */}
           <button
@@ -620,7 +656,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onClick={() => setShowControls(true)}
             title="Controller & Keyboard Controls"
             aria-label="Controls Guide"
-            className="w-9 h-9 rounded-md bg-[#0B1B28] hover:bg-[#132C40] border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+            className="w-9 h-9 rounded-lg bg-[#0B1B28] hover:bg-[#132C40] border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
           >
             <Gamepad2 className="w-4 h-4" />
           </button>
@@ -630,7 +666,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onClick={onToggleCommentary}
             title={commentaryEnabled ? 'English Commentary: ON' : 'English Commentary: OFF'}
             aria-label="Toggle English Commentary"
-            className={`w-9 h-9 rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
+            className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
               commentaryEnabled
                 ? 'bg-[#0C2E24] border-[#1DF59C]/45 text-[#1DF59C]'
                 : 'bg-[#0B1B28] border-white/12 text-slate-400 hover:text-white'
@@ -644,23 +680,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onClick={onToggleMute}
             title={muted ? 'Unmute Audio' : 'Mute Audio'}
             aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-            className="w-9 h-9 rounded-md bg-[#0B1B28] hover:bg-[#132C40] border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+            className="w-9 h-9 rounded-lg bg-[#0B1B28] hover:bg-[#132C40] border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSection((prev) => (prev === 'settings' ? 'play' : 'settings'))}
-            title="Camera, Difficulty, Controls & Match Settings"
-            aria-label="Open Settings Tab"
-            className={`w-9 h-9 rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
-              section === 'settings'
-                ? 'bg-[#1DF59C] border-[#1DF59C] text-[#03130D]'
-                : 'bg-[#0B1B28] hover:bg-[#132C40] border-white/12 text-slate-200'
-            }`}
-          >
-            <Settings className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -1078,14 +1100,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         /* FC MOBILE 26 DARK STADIUM HUB GRID (1:1 Home Reference Parity) */
         <main className="relative flex-1 min-h-0 flex flex-col sm:grid sm:grid-cols-12 gap-2.5 lg:gap-3 px-3 sm:px-4 lg:px-6 py-2 lg:py-2.5 overflow-y-auto sm:overflow-hidden">
           {/* LEFT HERO: Warm Obsidian & Champagne Gold Double-Exposure Star Showcase */}
-          <section className="relative sm:col-span-6 min-h-[13rem] sm:min-h-0 sm:h-full rounded-xl overflow-hidden border border-white/12 bg-[radial-gradient(circle_at_36%_30%,rgba(245,210,122,0.22),transparent_56%),radial-gradient(circle_at_82%_75%,rgba(29,245,156,0.12),transparent_55%),linear-gradient(148deg,#14110A_0%,#1D180E_46%,#07090D_100%)] shadow-[0_22px_50px_rgba(0,0,0,0.68)] flex flex-col justify-between">
-            {/* Angled Champagne Gold Stadium Light Slashes matching Vini Reference */}
+          <section className="relative sm:col-span-6 min-h-[14rem] sm:min-h-0 sm:h-full rounded-xl overflow-hidden border border-white/15 ring-1 ring-inset ring-white/10 bg-[radial-gradient(circle_at_36%_30%,rgba(245,210,122,0.22),transparent_56%),radial-gradient(circle_at_82%_75%,rgba(29,245,156,0.14),transparent_55%),linear-gradient(148deg,#14110A_0%,#1D180E_46%,#07090D_100%)] shadow-[0_22px_50px_rgba(0,0,0,0.68)] flex flex-col justify-between">
+            {/* Angled Champagne Gold Stadium Light Slashes */}
             <div
               aria-hidden="true"
               style={{
                 clipPath: 'polygon(32% 0%, 94% 0%, 60% 100%, 4% 100%)',
               }}
-              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#F5D27A]/16 via-[#D9A73E]/10 to-transparent"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#F5D27A]/18 via-[#D9A73E]/10 to-transparent"
             />
             <div
               aria-hidden="true"
@@ -1124,13 +1146,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               }}
             />
 
-            {/* Clean Top Corner Lineup Switcher + Compact Star Badge (Unobstructed Torso) */}
-            <div className="relative z-20 p-3 flex items-start justify-between gap-2">
-              <div className="inline-flex items-center gap-0.5 bg-black/65 p-0.5 rounded border border-white/15">
+            {/* Clean Top Corner Lineup Switcher + Compact Star Badge */}
+            <div className="relative z-20 p-3 sm:p-3.5 flex items-start justify-between gap-2">
+              <div className="inline-flex items-center gap-0.5 bg-black/70 p-0.5 rounded-md border border-white/15">
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ squadSource: 'legends' })}
-                  className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-[4px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
                     squadSource === 'legends'
                       ? 'bg-[#1DF59C] text-[#03130D]'
                       : 'text-slate-300 hover:text-white'
@@ -1141,7 +1163,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ squadSource: 'club' })}
-                  className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-[4px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
                     squadSource === 'club'
                       ? 'bg-[#38BDF8] text-[#041320]'
                       : 'text-slate-300 hover:text-white'
@@ -1151,39 +1173,53 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </button>
               </div>
 
-              <div className="px-2.5 py-1 rounded bg-black/65 border border-[#F5D27A]/40 text-right pointer-events-none">
-                <div className="text-[9px] font-mono-tabular uppercase tracking-widest text-[#F5D27A] font-bold leading-none">
-                  {star.nationality} · {star.position}
-                </div>
-                <div className="font-display text-lg sm:text-xl font-black uppercase text-white leading-tight mt-0.5">
-                  {star.shirtName} <span className="text-[#1DF59C]">{star.ovr}</span>
+              <div className="px-2.5 py-1.5 rounded-lg bg-black/70 border border-[#F5D27A]/40 flex items-center gap-2 pointer-events-none shadow-md">
+                <ClubCrest clubName={star.clubName} tier={star.tier} size="sm" />
+                <div className="text-right">
+                  <div className="text-[9px] font-mono-tabular uppercase tracking-widest text-[#F5D27A] font-bold leading-none">
+                    {star.nationality} · {star.position}
+                  </div>
+                  <div className="font-display text-lg sm:text-xl font-black uppercase text-white leading-tight mt-0.5">
+                    {star.shirtName} <span className="text-[#1DF59C]">{star.ovr}</span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Subtle Bottom Carousel Dots (Matching FC Mobile Home Reference) */}
-            <div className="relative z-20 px-3 pb-2.5 pt-4 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex items-center justify-center gap-2">
-              {(['vinicius', ...LEGEND_IDS] as ('vinicius' | LegendId)[]).map((id) => {
-                const p = PLAYERS[id];
-                const active = heroShowcaseId === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    title={p.name}
-                    aria-label={`Showcase ${p.shirtName}`}
-                    onClick={() => {
-                      setHeroShowcaseId(id);
-                      if (id !== 'vinicius') onSelectStar(id);
-                    }}
-                    className={`h-2 rounded-sm transition-all cursor-pointer ${
-                      active
-                        ? 'w-5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)]'
-                        : 'w-2 bg-white/40 hover:bg-white/75'
-                    }`}
-                  />
-                );
-              })}
+            {/* Bottom Scrim: Star Carousel Dots + Instant 11v11 Kick Off Button */}
+            <div className="relative z-20 px-3.5 pb-3 pt-6 bg-gradient-to-t from-black/88 via-black/45 to-transparent flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {(['vinicius', ...LEGEND_IDS] as ('vinicius' | LegendId)[]).map((id) => {
+                  const p = PLAYERS[id];
+                  const active = heroShowcaseId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      title={p.name}
+                      aria-label={`Showcase ${p.shirtName}`}
+                      onClick={() => {
+                        setHeroShowcaseId(id);
+                        if (id !== 'vinicius') onSelectStar(id);
+                      }}
+                      className={`h-2 rounded-sm transition-all cursor-pointer ${
+                        active
+                          ? 'w-5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)]'
+                          : 'w-2 bg-white/40 hover:bg-white/75'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleLaunch('kickoff', squadSource, 'standard', undefined, 11)}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#1DF59C] hover:bg-[#34FFAB] text-[#03130D] font-display text-xs sm:text-sm font-black uppercase tracking-wider flex items-center gap-1.5 shadow-[0_8px_20px_rgba(29,245,156,0.3)] cursor-pointer transition-all hover:-translate-y-0.5 whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Kick Off 11v11</span>
+              </button>
             </div>
           </section>
 
@@ -1195,7 +1231,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <button
                 type="button"
                 onClick={() => setSection('play_modes')}
-                className="group relative flex-[1.35] min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#1DF59C]/55 bg-[radial-gradient(circle_at_75%_34%,rgba(200,255,41,0.28),transparent_55%),linear-gradient(122deg,#03261D_0%,#076D4A_48%,#0FB677_100%)] p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-105 transition-all"
+                className="group relative flex-[1.35] min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#1DF59C]/55 ring-1 ring-inset ring-white/10 bg-[radial-gradient(circle_at_75%_34%,rgba(200,255,41,0.28),transparent_55%),linear-gradient(122deg,#03261D_0%,#076D4A_48%,#0FB677_100%)] p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-105 hover:-translate-y-0.5 transition-all"
               >
                 <div
                   aria-hidden="true"
@@ -1226,7 +1262,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </p>
                   </div>
 
-                  <span className="w-10 h-10 rounded-lg bg-black/40 border border-white/30 flex items-center justify-center text-[#C8FF29] group-hover:bg-[#1DF59C] group-hover:text-[#03130D] transition-colors shrink-0">
+                  <span className="w-10 h-10 rounded-lg bg-black/45 border border-white/30 flex items-center justify-center text-[#C8FF29] group-hover:bg-[#1DF59C] group-hover:text-[#03130D] transition-colors shrink-0">
                     <Play className="w-5 h-5 fill-current" />
                   </span>
                 </div>
@@ -1241,7 +1277,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <button
                 type="button"
                 onClick={() => setSection('laliga')}
-                className="group relative flex-1 min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#FF4B44]/65 bg-[radial-gradient(circle_at_78%_28%,rgba(245,158,11,0.28),transparent_54%),linear-gradient(135deg,#240811_0%,#5B111E_52%,#991B1B_100%)] p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-110 transition-all"
+                className="group relative flex-1 min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#FF4B44]/65 ring-1 ring-inset ring-white/10 bg-[radial-gradient(circle_at_78%_28%,rgba(245,158,11,0.28),transparent_54%),linear-gradient(135deg,#240811_0%,#5B111E_52%,#991B1B_100%)] p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-110 hover:-translate-y-0.5 transition-all"
               >
                 <div
                   aria-hidden="true"
@@ -1294,7 +1330,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={onOpenCareer}
-                  className="group relative rounded-xl overflow-hidden border border-[#38BDF8]/35 bg-gradient-to-br from-[#0A1E30] via-[#0B2A42] to-[#071524] p-2.5 lg:p-3.5 flex flex-col justify-between text-left cursor-pointer hover:border-[#38BDF8] transition-all shadow-[0_14px_30px_rgba(0,0,0,0.45)]"
+                  className="group relative rounded-xl overflow-hidden border border-[#38BDF8]/40 ring-1 ring-inset ring-white/10 bg-gradient-to-br from-[#0A1E30] via-[#0B2A42] to-[#071524] p-2.5 lg:p-3.5 flex flex-col justify-between text-left cursor-pointer hover:border-[#38BDF8] hover:-translate-y-0.5 transition-all shadow-[0_14px_30px_rgba(0,0,0,0.45)]"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="font-display text-lg lg:text-2xl font-black uppercase tracking-tight text-white leading-none">
@@ -1329,7 +1365,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 text-[9px] lg:text-[10px] font-mono-tabular font-extrabold uppercase tracking-wider text-[#38BDF8]">
-                    <span className="truncate">{career?.created ? 'Career Hub' : 'Create Player'}</span>
+                    <span className="truncate whitespace-nowrap">{career?.created ? 'Career Hub' : 'Create Player'}</span>
                     <ChevronRight className="w-3 h-3 lg:w-3.5 lg:h-3.5 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </button>
@@ -1339,7 +1375,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <button
                 type="button"
                 onClick={() => setSection('club')}
-                className="group relative rounded-xl overflow-hidden border border-white/18 bg-gradient-to-br from-[#2B313C] via-[#1F242D] to-[#12161D] p-2.5 lg:p-3.5 flex flex-col justify-between text-left cursor-pointer hover:border-[#F5D27A] transition-all shadow-[0_14px_30px_rgba(0,0,0,0.45)]"
+                className="group relative rounded-xl overflow-hidden border border-white/18 ring-1 ring-inset ring-white/10 bg-gradient-to-br from-[#2B313C] via-[#1F242D] to-[#12161D] p-2.5 lg:p-3.5 flex flex-col justify-between text-left cursor-pointer hover:border-[#F5D27A] hover:-translate-y-0.5 transition-all shadow-[0_14px_30px_rgba(0,0,0,0.45)]"
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="font-display text-lg lg:text-2xl font-black uppercase tracking-tight text-white leading-none">
@@ -1389,7 +1425,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </button>
 
               {/* SKILL GAMES ARENA TILE */}
-              <div className="group relative rounded-xl overflow-hidden border border-[#1DF59C]/45 bg-gradient-to-br from-[#062E24] via-[#09533F] to-[#05231B] p-2.5 lg:p-3.5 flex flex-col justify-between text-left shadow-[0_14px_30px_rgba(0,0,0,0.45)]">
+              <div className="group relative rounded-xl overflow-hidden border border-[#1DF59C]/45 ring-1 ring-inset ring-white/10 bg-gradient-to-br from-[#062E24] via-[#09533F] to-[#05231B] p-2.5 lg:p-3.5 flex flex-col justify-between text-left shadow-[0_14px_30px_rgba(0,0,0,0.45)]">
                 <svg
                   viewBox="0 0 180 140"
                   aria-hidden="true"
@@ -1443,10 +1479,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => handleLaunch('practice')}
-                  className="relative z-10 flex items-center justify-between text-[10px] font-mono-tabular font-extrabold uppercase tracking-wider text-[#C8FF29] cursor-pointer hover:underline"
+                  className="relative z-10 flex items-center justify-between text-[10px] font-mono-tabular font-extrabold uppercase tracking-wider text-[#C8FF29] cursor-pointer hover:underline whitespace-nowrap"
                 >
                   <span>Launch {practiceDrill === 'freeplay' ? 'Arena' : practiceDrill}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
               </div>
             </div>
@@ -1456,25 +1492,27 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
       {/* BOTTOM 6-TAB FC MOBILE SINGLE-ROW DOCK */}
       {(section === 'play' || section === 'settings') && (
-        <footer className="relative z-20 grid grid-cols-6 border-t border-white/12 bg-[#16191F] shadow-[0_-8px_28px_rgba(0,0,0,0.65)] shrink-0">
+        <footer className="relative z-20 grid grid-cols-6 border-t border-white/14 bg-[#10151E] shadow-[0_-8px_28px_rgba(0,0,0,0.72)] shrink-0">
           <button
             type="button"
             onClick={() => setSection('calendar')}
-            className="relative min-h-[3.1rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/5 transition-colors cursor-pointer"
+            className="relative min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
           >
             <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-[#F5D27A] shrink-0" />
             <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
               CALENDAR
             </span>
             {todayLoginUnclaimed && (
-              <span className="w-2 h-2 rounded-full bg-[#1DF59C] shrink-0" />
+              <span className="px-1.5 py-0.5 rounded bg-[#1DF59C] text-[#03130D] font-mono-tabular text-[9px] font-black leading-none shrink-0">
+                NEW
+              </span>
             )}
           </button>
 
           <button
             type="button"
             onClick={() => setSection('signings')}
-            className="min-h-[3.1rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/5 transition-colors cursor-pointer"
+            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
           >
             <ArrowLeftRight className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400 shrink-0" />
             <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-cyan-300 whitespace-nowrap">
@@ -1485,7 +1523,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <button
             type="button"
             onClick={() => handleLaunch('practice')}
-            className="min-h-[3.1rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/5 transition-colors cursor-pointer"
+            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
           >
             <Target className="w-4 h-4 sm:w-5 sm:h-5 text-slate-300 shrink-0" />
             <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
@@ -1496,7 +1534,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <button
             type="button"
             onClick={() => setSection('club')}
-            className="min-h-[3.1rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/5 transition-colors cursor-pointer"
+            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
           >
             <Users className="w-4 h-4 sm:w-5 sm:h-5 text-slate-300 shrink-0" />
             <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
@@ -1510,7 +1548,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               setPackStoreMode('ultimate');
               setSection('packs');
             }}
-            className="min-h-[3.1rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/5 transition-colors cursor-pointer"
+            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
           >
             <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-[#1DF59C] shrink-0" />
             <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
@@ -1521,10 +1559,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <button
             type="button"
             onClick={() => setSection(section === 'settings' ? 'play' : 'settings')}
-            className={`relative min-h-[3.1rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            className={`relative min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               section === 'settings'
                 ? 'bg-[linear-gradient(to_top,#0E5573_0%,#062A3B_68%,#04141D_100%)] text-white'
-                : 'hover:bg-white/5 text-slate-200'
+                : 'hover:bg-white/6 text-slate-200'
             }`}
           >
             {section === 'settings' && (

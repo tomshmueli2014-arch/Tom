@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
   Check,
-  ChevronDown,
   ChevronLeft,
   Play,
   RefreshCw,
@@ -17,30 +16,61 @@ import {
 } from 'lucide-react';
 import {
   calculateSquadOvr,
+  DragSourceTarget11,
+  ensureLineup11,
+  ensureSubs11,
   getEffectivePlayerOvr,
   getPlayerRank,
   getRankUpCostPoints,
+  getTeamKitPreset,
   MAX_PLAYER_RANK,
   RANK_TIERS,
+  TEAM_KIT_PRESETS,
 } from '../game/clubStore';
+import {
+  ALL_FC_MOBILE_POSITIONS,
+  FORMATION_11_LIST,
+  FORMATIONS_11V11,
+  getEffectiveSlotOvr,
+  getPositionFitScore,
+  getPositionGroup,
+  getPositionOvrPenalty,
+  PositionGroup,
+} from '../game/formations';
 import { PACK_POOL_IDS, PLAYERS } from '../game/legends';
-import { CardTier, ClubState, PlayerId } from '../game/types';
+import {
+  CardTier,
+  ClubState,
+  Formation11Id,
+  PlayerId,
+  PlayerPosition,
+  TeamKitId,
+} from '../game/types';
 import { ClubCrest } from './ClubFlags';
 import { PlayerCard } from './PlayerCard';
 
 interface MyClubViewProps {
   club: ClubState;
   onAutoBuild: () => void;
+  onAutoBuild11?: () => void;
   onAssignSlot: (
     slot: keyof ClubState['activeLineup'],
     playerId: PlayerId,
   ) => void;
+  onAssignSlot11?: (slotKey: string, playerId: PlayerId) => void;
+  onDragMove11?: (
+    from: DragSourceTarget11,
+    to: { kind: 'slot'; slotKey: string } | { kind: 'sub'; subIdx: number },
+  ) => void;
+  onChangeFormation11?: (formationId: Formation11Id) => void;
+  onChangeTeamSize?: (teamSize: 3 | 11) => void;
+  onChangeTeamKit?: (kitId: TeamKitId) => void;
   onRankUpPlayer?: (
     playerId: PlayerId,
     chancePct: 20 | 50 | 100,
   ) => { succeeded: boolean; newRank: number; pointsSpent: number } | null;
   onOpenLaLigaEvent?: () => void;
-  onPlayWithClub: () => void;
+  onPlayWithClub: (teamSize: 3 | 11) => void;
   onOpenPacks: () => void;
   onBack?: () => void;
 }
@@ -60,34 +90,64 @@ const SLOT_META: Record<
 export const MyClubView: React.FC<MyClubViewProps> = ({
   club,
   onAutoBuild,
+  onAutoBuild11,
   onAssignSlot,
+  onAssignSlot11,
+  onDragMove11,
+  onChangeFormation11,
+  onChangeTeamSize,
+  onChangeTeamKit,
   onRankUpPlayer,
   onOpenLaLigaEvent,
   onPlayWithClub,
   onOpenPacks,
   onBack,
 }) => {
+  const teamSize: 3 | 11 = club.preferredTeamSize ?? 11;
+  const formationId: Formation11Id =
+    club.formation11 && FORMATIONS_11V11[club.formation11]
+      ? club.formation11
+      : '4-3-3-attack';
+  const formationDef = FORMATIONS_11V11[formationId];
+  const lineup11 = useMemo(() => ensureLineup11(club), [club]);
+  const subs11 = useMemo(() => ensureSubs11(club), [club]);
+  const activeKit = useMemo(() => getTeamKitPreset(club.teamKitId), [club.teamKitId]);
+
   const [selectedSlot, setSelectedSlot] = useState<keyof ClubState['activeLineup']>('forward');
+  const [selectedSlot11, setSelectedSlot11] = useState<string>('s10');
+  const [dragSource, setDragSource] = useState<DragSourceTarget11 | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
   const [reservesOpen, setReservesOpen] = useState(false);
   const [filter, setFilter] = useState<FilterMode>('owned');
+  const [posGroupFilter, setPosGroupFilter] = useState<'ALL' | PositionGroup>('ALL');
+  const [exactPosFilter, setExactPosFilter] = useState<'ALL' | PlayerPosition>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [autoBuiltFlash, setAutoBuiltFlash] = useState(false);
 
   // FC Mobile Player Action Popup & Rank Up State
   const [inspectedPlayerId, setInspectedPlayerId] = useState<PlayerId | null>(null);
   const [inspectedSlot, setInspectedSlot] = useState<keyof ClubState['activeLineup'] | null>(null);
+  const [inspectedSlot11, setInspectedSlot11] = useState<string | null>(null);
   const [popupTab, setPopupTab] = useState<'actions' | 'rankup'>('actions');
   const [rankChance, setRankChance] = useState<20 | 50 | 100>(100);
   const [rankFeedback, setRankFeedback] = useState<{ text: string; ok: boolean } | null>(null);
 
-  const squadOvr = calculateSquadOvr(club);
+  const squadOvr = calculateSquadOvr(club, teamSize);
   const ownedSet = useMemo(() => new Set(club.ownedIds), [club.ownedIds]);
-  const lineupSet = useMemo(
-    () => new Set(Object.values(club.activeLineup)),
-    [club.activeLineup],
+  const lineupSet = useMemo(() => {
+    if (teamSize === 11) {
+      return new Set(Object.values(lineup11));
+    }
+    return new Set(Object.values(club.activeLineup));
+  }, [teamSize, lineup11, club.activeLineup]);
+
+  const activeSlot11Meta = useMemo(
+    () => formationDef.slots.find((s) => s.key === selectedSlot11) ?? formationDef.slots[0],
+    [formationDef, selectedSlot11],
   );
 
-  const captain = PLAYERS[club.activeLineup.forward] || PLAYERS.hojlund;
+  const captainId = teamSize === 11 ? lineup11.s10 || club.activeLineup.forward : club.activeLineup.forward;
+  const captain = PLAYERS[captainId] || PLAYERS.hojlund;
 
   const tierCounts = useMemo(() => {
     let icon = 0;
@@ -104,12 +164,15 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
   }, [club.ownedIds]);
 
   const benchReserves = useMemo(() => {
+    if (teamSize === 11) {
+      return subs11.map((id) => PLAYERS[id]).filter(Boolean);
+    }
     return club.ownedIds
       .filter((id) => !lineupSet.has(id) && Boolean(PLAYERS[id]))
       .map((id) => PLAYERS[id])
       .sort((a, b) => b.ovr - a.ovr)
       .slice(0, 5);
-  }, [club.ownedIds, lineupSet]);
+  }, [teamSize, subs11, club.ownedIds, lineupSet]);
 
   const sortedRoster = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -122,6 +185,12 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
         if (p.tier !== 'gold' || p.ovr <= 115) return false;
       } else if (filter === 'c_tier') {
         if (p.tier !== 'gold' || p.ovr > 115) return false;
+      }
+      if (posGroupFilter !== 'ALL' && getPositionGroup(p.position) !== posGroupFilter) {
+        return false;
+      }
+      if (exactPosFilter !== 'ALL' && p.position !== exactPosFilter) {
+        return false;
       }
       if (q) {
         const hay = `${p.name} ${p.shirtName} ${p.clubName} ${p.nationality} ${p.position}`.toLowerCase();
@@ -136,10 +205,14 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
       if (aOwned !== bOwned) return bOwned - aOwned;
       return b.ovr - a.ovr;
     });
-  }, [filter, ownedSet, searchQuery]);
+  }, [filter, posGroupFilter, exactPosFilter, ownedSet, searchQuery]);
 
   const handleAutoBuildClick = () => {
-    onAutoBuild();
+    if (teamSize === 11 && onAutoBuild11) {
+      onAutoBuild11();
+    } else {
+      onAutoBuild();
+    }
     setAutoBuiltFlash(true);
     window.setTimeout(() => setAutoBuiltFlash(false), 1400);
   };
@@ -148,9 +221,11 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
     playerId: PlayerId,
     slot?: keyof ClubState['activeLineup'],
     initialTab: 'actions' | 'rankup' = 'actions',
+    slot11Key?: string,
   ) => {
     setInspectedPlayerId(playerId);
     setInspectedSlot(slot ?? null);
+    setInspectedSlot11(slot11Key ?? null);
     setPopupTab(initialTab);
     setRankFeedback(null);
   };
@@ -159,9 +234,26 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
     setSelectedSlot(slot);
     if (slot === 'goalkeeper') {
       setFilter('gk');
-    } else if (filter === 'gk') {
-      setFilter('owned');
+      setPosGroupFilter('GK');
+    } else {
+      if (filter === 'gk') setFilter('owned');
+      setPosGroupFilter('ALL');
     }
+    setExactPosFilter('ALL');
+    setReservesOpen(true);
+  };
+
+  const openSlotPicker11 = (slotKey: string) => {
+    setSelectedSlot11(slotKey);
+    const meta = formationDef.slots.find((s) => s.key === slotKey);
+    if (slotKey === 'gk') {
+      setFilter('gk');
+      setPosGroupFilter('GK');
+    } else {
+      if (filter === 'gk') setFilter('owned');
+      setPosGroupFilter(meta ? getPositionGroup(meta.position) : 'ALL');
+    }
+    setExactPosFilter('ALL');
     setReservesOpen(true);
   };
 
@@ -169,7 +261,15 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
     if (!ownedSet.has(playerId)) return;
     const p = PLAYERS[playerId];
     if (!p) return;
-    if (p.position === 'GK') {
+    if (teamSize === 11 && onAssignSlot11) {
+      if (p.position === 'GK') {
+        onAssignSlot11('gk', playerId);
+        setSelectedSlot11('gk');
+      } else {
+        const target = selectedSlot11 === 'gk' ? 's10' : selectedSlot11;
+        onAssignSlot11(target, playerId);
+      }
+    } else if (p.position === 'GK') {
       onAssignSlot('goalkeeper', playerId);
       setSelectedSlot('goalkeeper');
     } else {
@@ -202,13 +302,27 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
     }
   };
 
+  const finishDragDrop = (
+    to: { kind: 'slot'; slotKey: string } | { kind: 'sub'; subIdx: number },
+  ) => {
+    setDragOverTarget(null);
+    if (!dragSource || !onDragMove11 || teamSize !== 11) {
+      setDragSource(null);
+      return;
+    }
+    onDragMove11(dragSource, to);
+    setDragSource(null);
+  };
+
   const renderPitchCard = (
     slot: keyof ClubState['activeLineup'],
     posTag: string,
   ) => {
-    const p = PLAYERS[club.activeLineup[slot]] || PLAYERS.messi;
+    const p = PLAYERS[club.activeLineup[slot]] || PLAYERS.hojlund;
     const rank = getPlayerRank(club, p.id);
     const active = (selectedSlot === slot && reservesOpen) || inspectedPlayerId === p.id;
+    const slotPos = SLOT_META[slot].short as PlayerPosition;
+    const oopPenalty = getPositionOvrPenalty(p.position, slotPos);
     return (
       <div className="flex flex-col items-center gap-1">
         <div className="w-[6.4rem] sm:w-[7.5rem] lg:w-[8.3rem]">
@@ -216,12 +330,91 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
             player={p}
             size="sm"
             rank={rank}
+            slotOvrPenalty={oopPenalty}
             selected={active}
             onClick={() => openPlayerPopup(p.id, slot, 'actions')}
           />
         </div>
         <span className="px-2 py-0.5 rounded bg-[#070B12]/90 border border-white/15 font-mono-tabular text-[10px] font-extrabold uppercase tracking-widest text-slate-200 shadow">
           {posTag}
+        </span>
+      </div>
+    );
+  };
+
+  const renderPitchCard11 = (slotKey: string, slotPos: PlayerPosition) => {
+    const pid = lineup11[slotKey] || 'hojlund';
+    const p = PLAYERS[pid] || PLAYERS.hojlund;
+    const rank = getPlayerRank(club, p.id);
+    const active = (selectedSlot11 === slotKey && reservesOpen) || inspectedPlayerId === p.id;
+    const fit = getPositionFitScore(p.position, slotPos);
+    const oopPenalty = getPositionOvrPenalty(p.position, slotPos);
+    const dropKey = `slot:${slotKey}`;
+    const isDragSource = dragSource?.kind === 'slot' && dragSource.slotKey === slotKey;
+    const isDropOver = dragOverTarget === dropKey && !isDragSource;
+    const fitDotClass =
+      oopPenalty === 0
+        ? 'bg-[#00E072]'
+        : oopPenalty >= -3
+        ? 'bg-amber-400'
+        : 'bg-rose-500';
+    return (
+      <div
+        key={slotKey}
+        draggable={Boolean(onDragMove11)}
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', slotKey);
+          setDragSource({ kind: 'slot', slotKey });
+        }}
+        onDragOver={(e) => {
+          if (!dragSource) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (dragOverTarget !== dropKey) setDragOverTarget(dropKey);
+        }}
+        onDragLeave={() => {
+          if (dragOverTarget === dropKey) setDragOverTarget(null);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          finishDragDrop({ kind: 'slot', slotKey });
+        }}
+        onDragEnd={() => {
+          setDragSource(null);
+          setDragOverTarget(null);
+        }}
+        className={`flex flex-col items-center gap-0.5 rounded-lg p-0.5 transition-all ${
+          isDragSource ? 'opacity-45 scale-95' : ''
+        } ${
+          isDropOver
+            ? 'ring-2 ring-[#C8FF29] bg-[#C8FF29]/15 scale-105'
+            : dragSource
+            ? 'hover:ring-1 hover:ring-white/40'
+            : ''
+        } ${onDragMove11 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      >
+        <div className="w-[4.15rem] sm:w-[4.45rem] xl:w-[4.8rem]">
+          <PlayerCard
+            player={p}
+            size="sm"
+            rank={rank}
+            slotOvrPenalty={oopPenalty}
+            selected={active}
+            onClick={() => openPlayerPopup(p.id, undefined, 'actions', slotKey)}
+          />
+        </div>
+        <span
+          title={`Slot: ${slotPos} · Card: ${p.position} (${fit}% fit · ${oopPenalty === 0 ? 'Full OVR' : `${oopPenalty} OVR OOP`})`}
+          className="px-1.5 py-0.2 rounded bg-[#070B12]/92 border border-white/15 font-mono-tabular text-[9px] font-extrabold uppercase tracking-wider text-slate-100 shadow flex items-center gap-1"
+        >
+          <span className={`w-1.5 h-1.5 rounded-full ${fitDotClass}`} />
+          <span>{slotPos}</span>
+          {oopPenalty < 0 && (
+            <span className={oopPenalty <= -5 ? 'text-rose-400' : 'text-amber-400'}>
+              {oopPenalty}
+            </span>
+          )}
         </span>
       </div>
     );
@@ -301,29 +494,41 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
 
           <button
             type="button"
-            onClick={onPlayWithClub}
+            onClick={() => onPlayWithClub(teamSize)}
             className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#00E072] hover:bg-[#23f08b] text-[#05120B] font-display text-sm sm:text-base font-extrabold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-[0_0_18px_rgba(0,224,114,0.3)]"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            Play 3v3
+            Play {teamSize === 11 ? '11v11' : '3v3'}
           </button>
         </div>
       </header>
 
       {/* Main Content: Left Sidebar + Right Live Pitch */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:flex-row gap-4 p-3 sm:p-5 overflow-y-auto">
-        {/* LEFT SIDEBAR matching Image 2 */}
-        <aside className="w-full lg:w-[15rem] shrink-0 flex flex-col gap-2.5">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:flex-row gap-3.5 p-2.5 sm:p-4 overflow-y-auto">
+        {/* LEFT SIDEBAR matching FC Mobile MY TEAM */}
+        <aside className="w-full lg:w-[15.5rem] shrink-0 flex flex-col gap-2">
           {/* Dark Team Card */}
-          <div className="rounded-xl bg-[#0B1018]/90 border border-white/12 p-3.5 backdrop-blur-md shadow-xl">
-            {/* Lineup Mode Pill */}
-            <div className="w-full px-3 py-2 rounded-lg bg-[#131B26] border border-white/10 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-white">
-              <span>3v3 CLUB XI</span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+          <div className="rounded-xl bg-[#0B1018]/90 border border-white/12 p-3 backdrop-blur-md shadow-xl">
+            {/* 11v11 vs 3v3 Mode Toggle */}
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#131B26] border border-white/10">
+              {([11, 3] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => onChangeTeamSize?.(sz)}
+                  className={`py-1.5 rounded-md text-[11px] font-display font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
+                    teamSize === sz
+                      ? 'bg-[#C8FF29] text-[#050B12]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {sz === 11 ? '11v11 FULL XI' : '3v3 STREET'}
+                </button>
+              ))}
             </div>
 
             {/* Club Crest + Crimson/Gold Shield OVR Badge */}
-            <div className="mt-3.5 flex items-center justify-around gap-2 py-1">
+            <div className="mt-2.5 flex items-center justify-around gap-2 py-0.5">
               <div className="flex flex-col items-center gap-1">
                 <ClubCrest clubName={captain.clubName} tier={captain.tier} size="lg" />
                 <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400 max-w-[90px] truncate">
@@ -337,7 +542,7 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                   clipPath:
                     'polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%)',
                 }}
-                className="w-20 h-24 bg-gradient-to-b from-[#E11D48] via-[#9F1239] to-[#4C0519] p-[2.5px] shadow-[0_10px_22px_rgba(225,29,72,0.35)] flex items-center justify-center shrink-0"
+                className="w-[4.5rem] h-[5.3rem] bg-gradient-to-b from-[#E11D48] via-[#9F1239] to-[#4C0519] p-[2.5px] shadow-[0_10px_22px_rgba(225,29,72,0.35)] flex items-center justify-center shrink-0"
               >
                 <div
                   style={{
@@ -346,27 +551,87 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                   }}
                   className="w-full h-full bg-gradient-to-b from-[#B91C1C] via-[#7F1D1D] to-[#2B0909] border border-[#F5D27A]/70 flex flex-col items-center justify-center"
                 >
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FFE28A]">
+                  <span className="text-[9px] font-extrabold uppercase tracking-widest text-[#FFE28A]">
                     OVR
                   </span>
-                  <span className="font-display text-4xl font-extrabold text-white leading-none tabular-nums drop-shadow">
+                  <span className="font-display text-3xl font-extrabold text-white leading-none tabular-nums drop-shadow">
                     {squadOvr}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Formation + Card Value Summary */}
-            <div className="mt-3 pt-2.5 border-t border-white/10 text-center">
-              <div className="text-xs font-bold uppercase tracking-normal text-white">
-                3-1 Attack · Formation
-              </div>
-              <div className="text-[11px] font-mono-tabular text-[#F5D27A] mt-0.5">
+            {/* Formation Picker (11v11) or 3v3 Label */}
+            <div className="mt-2 pt-2 border-t border-white/10">
+              {teamSize === 11 ? (
+                <div>
+                  <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400 mb-1.5">
+                    <span>Formation</span>
+                    <span className="text-[#C8FF29] font-bold">{formationDef.shortLabel}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {FORMATION_11_LIST.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => onChangeFormation11?.(f.id)}
+                        className={`py-1 px-1 rounded text-[10px] font-mono-tabular font-extrabold uppercase cursor-pointer transition-colors ${
+                          formationId === f.id
+                            ? 'bg-[#38BDF8] text-[#050B12]'
+                            : 'bg-[#141E2E] text-slate-300 hover:text-white border border-white/10'
+                        }`}
+                      >
+                        {f.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center text-xs font-bold uppercase tracking-normal text-white">
+                  3-1 Attack · Street Formation
+                </div>
+              )}
+
+              <div className="text-center text-[11px] font-mono-tabular text-[#F5D27A] mt-1.5">
                 {club.matchesWon} Wins · {club.gems.toLocaleString()} Gems
               </div>
 
+              {/* Team Jersey Color Selector */}
+              <div className="mt-2.5 pt-2 border-t border-white/10">
+                <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400 mb-1.5">
+                  <span>Team Jersey</span>
+                  <span className="text-white font-bold truncate max-w-[115px]">{activeKit.name}</span>
+                </div>
+                <div className="grid grid-cols-8 gap-1">
+                  {TEAM_KIT_PRESETS.map((kit) => {
+                    const isSelected = activeKit.id === kit.id;
+                    return (
+                      <button
+                        key={kit.id}
+                        type="button"
+                        onClick={() => onChangeTeamKit?.(kit.id)}
+                        title={`${kit.name} Kit (GK: Neon Lime/Cyan contrast)`}
+                        aria-label={`Select ${kit.name} kit`}
+                        style={{
+                          background: `linear-gradient(135deg, ${kit.jerseyPrimary} 58%, ${kit.jerseySecondary} 58%)`,
+                        }}
+                        className={`h-6 rounded-md border flex items-center justify-center cursor-pointer transition-transform ${
+                          isSelected
+                            ? 'ring-2 ring-[#C8FF29] border-white scale-110 shadow-[0_0_10px_rgba(200,255,41,0.5)]'
+                            : 'border-white/25 hover:scale-105 opacity-85 hover:opacity-100'
+                        }`}
+                      >
+                        {isSelected && (
+                          <span className="w-2 h-2 rounded-full bg-[#C8FF29] ring-1 ring-[#050B12]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* 3 Mini Tier Badges */}
-              <div className="grid grid-cols-3 gap-1.5 mt-2.5">
+              <div className="grid grid-cols-3 gap-1.5 mt-2">
                 <div className="py-1 px-1.5 rounded bg-[#221C10] border border-[#F5D27A]/45 text-center">
                   <div className="text-[9px] font-bold text-[#FFE28A]">ICON</div>
                   <div className="font-mono-tabular text-xs font-extrabold text-white">
@@ -393,7 +658,7 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
           <button
             type="button"
             onClick={handleAutoBuildClick}
-            className={`min-h-[44px] px-4 py-2 rounded-xl border text-left font-display text-base font-extrabold uppercase tracking-wider flex items-center gap-2.5 transition-colors cursor-pointer ${
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-left font-display text-base font-extrabold uppercase tracking-wider flex items-center gap-2.5 transition-colors cursor-pointer ${
               autoBuiltFlash
                 ? 'bg-[#00E072] border-[#00E072] text-[#05120B]'
                 : 'bg-[#0C121B]/92 border-white/15 hover:border-[#38BDF8] text-white'
@@ -404,13 +669,13 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
             ) : (
               <RefreshCw className="w-4 h-4 text-[#38BDF8] shrink-0" />
             )}
-            <span>{autoBuiltFlash ? 'Best XI Built!' : 'Auto Build'}</span>
+            <span>{autoBuiltFlash ? 'Best XI Built!' : `Auto Build ${teamSize === 11 ? 'XI' : '3v3'}`}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setReservesOpen(true)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0C121B]/92 border border-white/15 hover:border-[#C8FF29] text-white font-display text-base font-extrabold uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer"
+            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0C121B]/92 border border-white/15 hover:border-[#C8FF29] text-white font-display text-base font-extrabold uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer"
           >
             <span className="flex items-center gap-2.5">
               <Users className="w-4 h-4 text-[#C8FF29] shrink-0" />
@@ -423,8 +688,8 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
 
           <button
             type="button"
-            onClick={() => openSlotPicker('forward')}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0C121B]/92 border border-white/15 hover:border-white/35 text-white font-display text-base font-extrabold uppercase tracking-wider flex items-center gap-2.5 cursor-pointer"
+            onClick={() => (teamSize === 11 ? openSlotPicker11('s10') : openSlotPicker('forward'))}
+            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0C121B]/92 border border-white/15 hover:border-white/35 text-white font-display text-base font-extrabold uppercase tracking-wider flex items-center gap-2.5 cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4 text-[#F5D27A] shrink-0" />
             <span>Team Editing</span>
@@ -432,65 +697,149 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
         </aside>
 
         {/* RIGHT LIVE PITCH FORMATION + BENCH RESERVES */}
-        <section className="flex-1 min-h-0 flex flex-col justify-between gap-3">
+        <section className="flex-1 min-h-0 flex flex-col justify-between gap-2">
           {/* Pitch Cards Formation */}
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 sm:gap-4 py-1">
-            {/* Attack Line: LW + ST */}
-            <div className="flex items-start justify-center gap-6 sm:gap-14 lg:gap-20">
-              {renderPitchCard('winger', 'LW')}
-              {renderPitchCard('forward', 'ST')}
+          {teamSize === 11 ? (
+            <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-1 sm:gap-1.5 overflow-y-auto py-0.5">
+              {([0, 1, 2, 3, 4] as const).map((rowIdx) => {
+                const rowSlots = formationDef.slots
+                  .filter((s) => s.uiRow === rowIdx)
+                  .sort((a, b) => a.kickoffXFrac - b.kickoffXFrac);
+                if (rowSlots.length === 0) return null;
+                return (
+                  <div
+                    key={rowIdx}
+                    className="flex items-start justify-center gap-3 sm:gap-6 lg:gap-9"
+                  >
+                    {rowSlots.map((slot) => renderPitchCard11(slot.key, slot.position))}
+                  </div>
+                );
+              })}
             </div>
+          ) : (
+            <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 sm:gap-4 py-1">
+              {/* Attack Line: LW + ST */}
+              <div className="flex items-start justify-center gap-6 sm:gap-14 lg:gap-20">
+                {renderPitchCard('winger', 'LW')}
+                {renderPitchCard('forward', 'ST')}
+              </div>
 
-            {/* Midfield Pivot: CAM */}
-            <div className="flex items-center justify-center">
-              {renderPitchCard('midfielder', 'CAM')}
+              {/* Midfield Pivot: CAM */}
+              <div className="flex items-center justify-center">
+                {renderPitchCard('midfielder', 'CAM')}
+              </div>
+
+              {/* Goalkeeper Box: GK */}
+              <div className="flex items-center justify-center">
+                {renderPitchCard('goalkeeper', 'GK')}
+              </div>
             </div>
+          )}
 
-            {/* Goalkeeper Box: GK */}
-            <div className="flex items-center justify-center">
-              {renderPitchCard('goalkeeper', 'GK')}
-            </div>
-          </div>
+          {/* Bottom Substitutes Bench Bar (7 draggable slots in 11v11, 5 quick slots in 3v3) */}
+          <div className="shrink-0 flex flex-col items-center gap-1 pt-0.5 pb-0.5">
+            {teamSize === 11 && onDragMove11 && (
+              <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-slate-300/85 flex items-center gap-2">
+                <span>Drag players between positions &amp; SUBS to swap</span>
+                <span className="text-white/30">·</span>
+                <span className="text-amber-300">Out-of-position lowers OVR</span>
+              </div>
+            )}
+            <div className="w-full flex items-center justify-center gap-1.5 sm:gap-2.5 overflow-x-auto">
+              {(teamSize === 11 ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4]).map((idx) => {
+                const reserve = benchReserves[idx];
+                const subDropKey = `sub:${idx}`;
+                const isSubSource = dragSource?.kind === 'sub' && dragSource.subIdx === idx;
+                const isSubDropOver = dragOverTarget === subDropKey && !isSubSource;
 
-          {/* Bottom 5-Slot Bench Reserves Bar matching Image 2 */}
-          <div className="shrink-0 flex items-center justify-center gap-2 sm:gap-3 pt-1 pb-0.5 overflow-x-auto">
-            {[0, 1, 2, 3, 4].map((idx) => {
-              const reserve = benchReserves[idx];
-              if (reserve) {
-                const resOvr = getEffectivePlayerOvr(club, reserve.id);
-                const resRank = getPlayerRank(club, reserve.id);
+                if (reserve) {
+                  const resOvr = getEffectivePlayerOvr(club, reserve.id);
+                  const resRank = getPlayerRank(club, reserve.id);
+                  return (
+                    <button
+                      key={`${reserve.id}-${idx}`}
+                      type="button"
+                      draggable={teamSize === 11 && Boolean(onDragMove11)}
+                      onDragStart={(e) => {
+                        if (teamSize !== 11 || !onDragMove11) return;
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', `sub:${idx}`);
+                        setDragSource({ kind: 'sub', subIdx: idx });
+                      }}
+                      onDragOver={(e) => {
+                        if (teamSize !== 11 || !dragSource) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverTarget !== subDropKey) setDragOverTarget(subDropKey);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverTarget === subDropKey) setDragOverTarget(null);
+                      }}
+                      onDrop={(e) => {
+                        if (teamSize !== 11) return;
+                        e.preventDefault();
+                        finishDragDrop({ kind: 'sub', subIdx: idx });
+                      }}
+                      onDragEnd={() => {
+                        setDragSource(null);
+                        setDragOverTarget(null);
+                      }}
+                      onClick={() => openPlayerPopup(reserve.id, undefined, 'actions')}
+                      title={`Drag onto XI to sub in, or click to Rank Up: ${reserve.name} (${resOvr} ${reserve.position})`}
+                      className={`w-[3.8rem] sm:w-[4.7rem] h-13 sm:h-15 rounded-lg bg-[#0A1018]/92 border p-1.5 flex flex-col items-center justify-between text-center shrink-0 transition-all ${
+                        isSubSource
+                          ? 'opacity-45 scale-95 border-white/20'
+                          : isSubDropOver
+                          ? 'border-[#C8FF29] ring-2 ring-[#C8FF29] scale-105'
+                          : 'border-[#F5D27A]/45 hover:border-[#C8FF29]'
+                      } ${teamSize === 11 && onDragMove11 ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+                    >
+                      <div className="flex items-center justify-between w-full text-[9.5px] font-mono-tabular font-extrabold">
+                        <span className="text-[#C8FF29]">{resOvr}</span>
+                        <span className="text-slate-300">
+                          {resRank > 0 ? `R${resRank}` : reserve.position}
+                        </span>
+                      </div>
+                      <span className="font-display text-[11px] sm:text-xs font-bold uppercase text-white truncate w-full leading-tight">
+                        {reserve.shirtName}
+                      </span>
+                      <span className="text-[8px] font-mono-tabular uppercase tracking-widest text-slate-400">
+                        SUB {idx + 1}
+                      </span>
+                    </button>
+                  );
+                }
                 return (
                   <button
-                    key={reserve.id}
+                    key={`empty-${idx}`}
                     type="button"
-                    onClick={() => openPlayerPopup(reserve.id, undefined, 'actions')}
-                    title={`Click for Rank Up or Swap: ${reserve.name} (${resOvr} ${reserve.position})`}
-                    className="w-16 sm:w-20 h-14 sm:h-16 rounded-lg bg-[#0A1018]/92 border border-[#F5D27A]/45 hover:border-[#C8FF29] p-1.5 flex flex-col items-center justify-between text-center shrink-0 cursor-pointer transition-colors"
+                    onDragOver={(e) => {
+                      if (teamSize !== 11 || !dragSource) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverTarget !== subDropKey) setDragOverTarget(subDropKey);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverTarget === subDropKey) setDragOverTarget(null);
+                    }}
+                    onDrop={(e) => {
+                      if (teamSize !== 11) return;
+                      e.preventDefault();
+                      finishDragDrop({ kind: 'sub', subIdx: idx });
+                    }}
+                    onClick={onOpenPacks}
+                    title="Empty Sub Slot — Drag a player here or open Packs to sign more"
+                    className={`w-[3.8rem] sm:w-[4.7rem] h-13 sm:h-15 rounded-lg bg-[#090E15]/60 border border-dashed flex flex-col items-center justify-center text-[9px] font-mono-tabular uppercase shrink-0 cursor-pointer ${
+                      isSubDropOver
+                        ? 'border-[#C8FF29] ring-2 ring-[#C8FF29] text-[#C8FF29]'
+                        : 'border-white/15 hover:border-white/35 text-slate-500 hover:text-slate-300'
+                    }`}
                   >
-                    <div className="flex items-center justify-between w-full text-[10px] font-mono-tabular font-extrabold">
-                      <span className="text-[#C8FF29]">{resOvr}</span>
-                      <span className="text-slate-400">
-                        {resRank > 0 ? `R${resRank}` : reserve.position}
-                      </span>
-                    </div>
-                    <span className="font-display text-xs font-bold uppercase text-white truncate w-full">
-                      {reserve.shirtName}
-                    </span>
+                    <span>SUB {idx + 1}</span>
                   </button>
                 );
-              }
-              return (
-                <button
-                  key={`empty-${idx}`}
-                  type="button"
-                  onClick={onOpenPacks}
-                  title="Empty Bench Slot — Open Packs to sign more players"
-                  className="w-16 sm:w-20 h-14 sm:h-16 rounded-lg bg-[#090E15]/60 border border-dashed border-white/15 hover:border-white/35 flex flex-col items-center justify-center text-[9px] font-mono-tabular uppercase text-slate-500 hover:text-slate-300 shrink-0 cursor-pointer"
-                >
-                  <span>SUB</span>
-                </button>
-              );
-            })}
+              })}
+            </div>
           </div>
         </section>
       </div>
@@ -506,7 +855,10 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                   Club Reserves &amp; Draft Pool
                 </span>
                 <span className="px-2.5 py-0.5 rounded bg-[#C8FF29]/15 border border-[#C8FF29]/40 font-mono-tabular text-xs font-bold text-[#C8FF29]">
-                  SWAPPING: {SLOT_META[selectedSlot].label} ({SLOT_META[selectedSlot].short})
+                  SWAPPING:{' '}
+                  {teamSize === 11
+                    ? `${activeSlot11Meta.position} (${formationDef.shortLabel})`
+                    : `${SLOT_META[selectedSlot].label} (${SLOT_META[selectedSlot].short})`}
                 </span>
               </div>
 
@@ -534,72 +886,135 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
             <div className="px-4 sm:px-6 py-3 border-b border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#0A101A]">
               {/* Target Slot Pills */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {(['forward', 'winger', 'midfielder', 'goalkeeper'] as (keyof ClubState['activeLineup'])[]).map(
-                  (slotKey) => {
-                    const current = PLAYERS[club.activeLineup[slotKey]];
-                    const active = selectedSlot === slotKey;
-                    return (
-                      <button
-                        key={slotKey}
-                        type="button"
-                        onClick={() => {
-                          setSelectedSlot(slotKey);
-                          if (slotKey === 'goalkeeper') setFilter('gk');
-                          else if (filter === 'gk') setFilter('owned');
-                        }}
-                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[#C8FF29] text-[#07090E]'
-                            : 'bg-[#131C2E] text-slate-300 hover:text-white border border-white/10'
-                        }`}
-                      >
-                        <span>{SLOT_META[slotKey].short}:</span>
-                        <span className="truncate max-w-[85px]">{current?.shirtName}</span>
-                      </button>
-                    );
-                  },
-                )}
+                {teamSize === 11
+                  ? formationDef.slots.map((slot) => {
+                      const current = PLAYERS[lineup11[slot.key]];
+                      const active = selectedSlot11 === slot.key;
+                      return (
+                        <button
+                          key={slot.key}
+                          type="button"
+                          onClick={() => openSlotPicker11(slot.key)}
+                          className={`min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide flex items-center gap-1 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#C8FF29] text-[#07090E]'
+                              : 'bg-[#131C2E] text-slate-300 hover:text-white border border-white/10'
+                          }`}
+                        >
+                          <span>{slot.position}:</span>
+                          <span className="truncate max-w-[68px]">{current?.shirtName}</span>
+                        </button>
+                      );
+                    })
+                  : (['forward', 'winger', 'midfielder', 'goalkeeper'] as (keyof ClubState['activeLineup'])[]).map(
+                      (slotKey) => {
+                        const current = PLAYERS[club.activeLineup[slotKey]];
+                        const active = selectedSlot === slotKey;
+                        return (
+                          <button
+                            key={slotKey}
+                            type="button"
+                            onClick={() => {
+                              setSelectedSlot(slotKey);
+                              if (slotKey === 'goalkeeper') setFilter('gk');
+                              else if (filter === 'gk') setFilter('owned');
+                            }}
+                            className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[#C8FF29] text-[#07090E]'
+                                : 'bg-[#131C2E] text-slate-300 hover:text-white border border-white/10'
+                            }`}
+                          >
+                            <span>{SLOT_META[slotKey].short}:</span>
+                            <span className="truncate max-w-[85px]">{current?.shirtName}</span>
+                          </button>
+                        );
+                      },
+                    )}
               </div>
 
               {/* Search Input */}
-              <div className="relative w-full lg:w-64">
+              <div className="relative w-full lg:w-64 shrink-0">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search player, club, nation..."
+                  placeholder="Search player, pos, club..."
                   className="w-full min-h-[38px] pl-9 pr-3 rounded-lg bg-[#131C2E] border border-white/12 focus:border-[#C8FF29] outline-none text-xs text-white placeholder:text-slate-400"
                 />
               </div>
             </div>
 
-            {/* Filter Pills */}
-            <div className="px-4 sm:px-6 py-2.5 border-b border-white/8 flex flex-wrap items-center gap-1.5 bg-[#090F18]">
-              {(
-                [
-                  ['owned', `My Owned (${club.ownedIds.length})`],
-                  ['all', `All Pool (${PACK_POOL_IDS.length})`],
-                  ['icon', 'A-Tier ICON (122–124)'],
-                  ['hero', 'B-Tier Hero (119–121)'],
-                  ['gold', 'High C-Tier (116–118)'],
-                  ['c_tier', 'Base C-Tier (114–115)'],
-                  ['gk', 'Goalkeepers'],
-                ] as [FilterMode, string][]
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setFilter(val)}
-                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wide cursor-pointer transition-colors ${
-                    filter === val
-                      ? 'bg-[#38BDF8] text-[#07090E]'
-                      : 'bg-[#121A2A] border border-white/10 text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            {/* Filter Pills + All 15 FC Mobile Positions */}
+            <div className="px-4 sm:px-6 py-2.5 border-b border-white/8 flex flex-col gap-2 bg-[#090F18]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['owned', `My Owned (${club.ownedIds.length})`],
+                    ['all', `All Pool (${PACK_POOL_IDS.length})`],
+                    ['icon', 'A-Tier ICON (122–124)'],
+                    ['hero', 'B-Tier Hero (119–121)'],
+                    ['gold', 'High C-Tier (116–118)'],
+                    ['c_tier', 'Base C-Tier (114–115)'],
+                  ] as [FilterMode, string][]
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setFilter(val)}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wide cursor-pointer transition-colors ${
+                      filter === val
+                        ? 'bg-[#38BDF8] text-[#07090E]'
+                        : 'bg-[#121A2A] border border-white/10 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+
+                <div className="h-4 w-px bg-white/15 mx-1" />
+
+                {(['ALL', 'ATT', 'MID', 'DEF', 'GK'] as const).map((grp) => (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => {
+                      setPosGroupFilter(grp);
+                      setExactPosFilter('ALL');
+                      if (grp !== 'GK' && filter === 'gk') setFilter('owned');
+                    }}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-mono-tabular font-extrabold uppercase cursor-pointer transition-colors ${
+                      posGroupFilter === grp && exactPosFilter === 'ALL'
+                        ? 'bg-[#C8FF29] text-[#07090E]'
+                        : 'bg-[#121A2A] border border-white/10 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {grp}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1">
+                {ALL_FC_MOBILE_POSITIONS.map((pos) => (
+                  <button
+                    key={pos}
+                    type="button"
+                    onClick={() => {
+                      setExactPosFilter((prev) => (prev === pos ? 'ALL' : pos));
+                      setPosGroupFilter('ALL');
+                      if (pos !== 'GK' && filter === 'gk') setFilter('owned');
+                    }}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono-tabular font-extrabold uppercase cursor-pointer transition-colors ${
+                      exactPosFilter === pos
+                        ? 'bg-[#00E072] text-[#05120B]'
+                        : 'bg-white/5 hover:bg-white/12 text-slate-300 border border-white/10'
+                    }`}
+                  >
+                    {pos}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Cards Grid */}
@@ -641,6 +1056,17 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
         const player = PLAYERS[inspectedPlayerId];
         const curRank = getPlayerRank(club, player.id);
         const curOvr = player.ovr + curRank;
+        const inspectedSlotPos = inspectedSlot11
+          ? (formationDef.slots.find((s) => s.key === inspectedSlot11)?.position ?? player.position)
+          : inspectedSlot
+          ? (SLOT_META[inspectedSlot].short as PlayerPosition)
+          : null;
+        const slotPenalty = inspectedSlotPos
+          ? getPositionOvrPenalty(player.position, inspectedSlotPos)
+          : 0;
+        const effectiveSlotOvr = inspectedSlotPos
+          ? getEffectiveSlotOvr(curOvr, player.position, inspectedSlotPos)
+          : curOvr;
         const nextRank = Math.min(MAX_PLAYER_RANK, curRank + 1);
         const isMaxRank = curRank >= MAX_PLAYER_RANK;
         const nextTierDef = RANK_TIERS[nextRank];
@@ -655,7 +1081,7 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
               <div className="px-5 py-3.5 bg-[#080E16] border-b border-white/10 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="px-2 py-0.5 rounded bg-[#10B981]/20 border border-[#10B981]/50 font-mono-tabular text-[11px] font-extrabold text-[#10B981]">
-                    {inspectedSlot ? SLOT_META[inspectedSlot].short : player.position}
+                    {inspectedSlotPos ?? player.position}
                   </span>
                   <h3 className="font-display text-2xl font-black uppercase tracking-wide text-white leading-none">
                     {popupTab === 'rankup' ? 'RANK UP PLAYER' : player.name}
@@ -690,6 +1116,7 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                         player={player}
                         size="md"
                         rank={curRank}
+                        slotOvrPenalty={slotPenalty}
                         inLineup={inLineup}
                       />
                     </div>
@@ -698,12 +1125,21 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                   <div className="sm:col-span-7 flex flex-col gap-3">
                     <div>
                       <div className="text-[11px] font-mono-tabular uppercase tracking-widest text-slate-400">
-                        {player.clubName} · {player.nationality}
+                        {player.clubName} · {player.nationality} · Natural {player.position}
                       </div>
-                      <div className="mt-1 flex items-baseline gap-2.5">
-                        <span className="font-display text-4xl font-black text-[#10B981] tabular-nums leading-none">
-                          {curOvr} OVR
+                      <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+                        <span
+                          className={`font-display text-4xl font-black tabular-nums leading-none ${
+                            slotPenalty < 0 ? 'text-amber-400' : 'text-[#10B981]'
+                          }`}
+                        >
+                          {effectiveSlotOvr} OVR
                         </span>
+                        {slotPenalty < 0 && (
+                          <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 font-mono-tabular text-[11px] font-bold text-rose-200">
+                            {slotPenalty} OVR ({player.position} in {inspectedSlotPos})
+                          </span>
+                        )}
                         <span className="font-mono-tabular text-xs font-bold uppercase text-slate-300">
                           {curRank === 0
                             ? 'Base Rank'
@@ -753,7 +1189,22 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                         <span>Rank Up {curRank > 0 ? `(Rank ${curRank} → ${isMaxRank ? 'MAX' : nextRank})` : ''}</span>
                       </button>
 
-                      {inspectedSlot ? (
+                      {inspectedSlot11 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const s11 = inspectedSlot11;
+                            setInspectedPlayerId(null);
+                            openSlotPicker11(s11);
+                          }}
+                          className="min-h-[42px] w-full px-4 py-2 rounded-xl bg-[#131E30] hover:bg-[#1B2A42] border border-white/15 text-white font-display text-base font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <RefreshCw className="w-4 h-4 text-[#38BDF8]" />
+                          <span>
+                            Swap Player in {formationDef.slots.find((s) => s.key === inspectedSlot11)?.position ?? 'Slot'}
+                          </span>
+                        </button>
+                      ) : inspectedSlot ? (
                         <button
                           type="button"
                           onClick={() => {
@@ -776,6 +1227,8 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                           <span>
                             {player.position === 'GK'
                               ? 'Put in GK Slot'
+                              : teamSize === 11
+                              ? `Put in ${activeSlot11Meta.position} Slot`
                               : `Put in ${SLOT_META[selectedSlot === 'goalkeeper' ? 'forward' : selectedSlot].short} Slot`}
                           </span>
                         </button>

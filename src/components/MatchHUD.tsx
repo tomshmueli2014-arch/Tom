@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeftRight,
   ChevronDown,
   ChevronUp,
   Home,
@@ -12,12 +13,15 @@ import {
   Star,
 } from 'lucide-react';
 import { VsAttackOutcomeSummary } from '../game/divisionRivalsStore';
-import { HUDState, PracticeDrill } from '../game/types';
+import { getPositionOvrPenalty } from '../game/formations';
+import { HUDState, PlayerId, PracticeDrill } from '../game/types';
 import { MobileControls, TouchActionKind } from './MobileControls';
+import { PlayerCard } from './PlayerCard';
 
 interface MatchHUDProps {
   hud: HUDState;
   touchEnabled: boolean;
+  playerRanks?: Record<PlayerId, number>;
   lastMatchReward: number | null;
   lastMatchRankPoints?: number | null;
   lastSkillReward?: { rankUpPoints: number; gems: number; shards: number } | null;
@@ -38,6 +42,8 @@ interface MatchHUDProps {
   onScrubReplay?: (progress: number) => void;
   onSelectReplayAngle?: (mode: 'auto' | 'orbit' | 'zoom' | 'ball') => void;
   onSkipWalkout?: () => void;
+  onMakeSubstitution?: (outId: PlayerId, inId: PlayerId, resumeMatch?: boolean) => void;
+  onDismissSubPrompt?: () => void;
   defaultShowHints?: boolean;
 }
 
@@ -51,6 +57,7 @@ function formatClock(sec: number): string {
 export const MatchHUD: React.FC<MatchHUDProps> = ({
   hud,
   touchEnabled,
+  playerRanks,
   lastMatchReward,
   lastMatchRankPoints = null,
   lastSkillReward = null,
@@ -71,13 +78,56 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
   onScrubReplay,
   onSelectReplayAngle,
   onSkipWalkout,
+  onMakeSubstitution,
+  onDismissSubPrompt,
   defaultShowHints = true,
 }) => {
   const [showHints, setShowHints] = useState(defaultShowHints);
+  const [subDrawerOpen, setSubDrawerOpen] = useState(false);
+  const [selectedSubOutId, setSelectedSubOutId] = useState<PlayerId | null>(null);
+  const [selectedSubInId, setSelectedSubInId] = useState<PlayerId | null>(null);
+
+  const subState = hud.substitution;
+  const subCanMake = Boolean(
+    subState && subState.subsUsed < subState.maxSubs && subState.bench.length > 0,
+  );
+  const subAllLineup = subState
+    ? [...subState.activeOutfield, ...(subState.activeGk ? [subState.activeGk] : [])]
+    : [];
+  const subModalVisible = Boolean(
+    subState &&
+      !hud.fullTime &&
+      (subState.postGoalPromptActive || (hud.paused && subDrawerOpen)),
+  );
 
   useEffect(() => {
     setShowHints(defaultShowHints);
   }, [defaultShowHints]);
+
+  useEffect(() => {
+    if (!hud.paused) {
+      setSubDrawerOpen(false);
+    }
+  }, [hud.paused]);
+
+  useEffect(() => {
+    if (!subModalVisible || !subState) return;
+    const allPlayers = [
+      ...subState.activeOutfield,
+      ...(subState.activeGk ? [subState.activeGk] : []),
+    ];
+    if (!selectedSubOutId || !allPlayers.some((p) => p.id === selectedSubOutId)) {
+      const outfield = subState.activeOutfield;
+      const sorted = [...(outfield.length > 0 ? outfield : allPlayers)].sort(
+        (a, b) => a.stamina - b.stamina,
+      );
+      setSelectedSubOutId(sorted[0]?.id ?? null);
+    }
+    if (!selectedSubInId || !subState.bench.some((p) => p.id === selectedSubInId)) {
+      const sortedBench = [...subState.bench].sort((a, b) => b.ovr - a.ovr);
+      setSelectedSubInId(sortedBench[0]?.id ?? null);
+    }
+  }, [subModalVisible, subState, selectedSubOutId, selectedSubInId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -650,17 +700,68 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
       {/* UPPER-CENTER: Goal Celebration Banner OR Transient Match Event (kept clear of bottom-center radar & controls) */}
       <div className="flex-1 flex flex-col items-center justify-start pt-2 sm:pt-4 gap-2 pointer-events-none">
         {hud.goalBanner && !hud.replay?.active && (
-          <div className="px-6 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-[#050C14]/95 border border-[#1DF59C] text-center shadow-[0_14px_40px_rgba(0,0,0,0.65)]">
-            <div className="text-[11px] font-mono-tabular uppercase tracking-widest text-[#1DF59C] font-bold">
-              {hud.goalBanner.team === 'home' ? 'LEGENDS XI GOAL' : 'WORLD XI GOAL'} · {hud.goalBanner.minuteText}
-              {hud.goalBanner.isTopBins ? ' · TOP BINS' : ''}
+          <div
+            className={`px-4 sm:px-6 py-2.5 sm:py-3 rounded-2xl bg-[#050C14]/96 border-2 ${
+              hud.goalBanner.team === 'home' ? 'border-[#1DF59C]' : 'border-[#EF4444]'
+            } shadow-[0_18px_48px_rgba(0,0,0,0.78)] flex items-center gap-3.5 sm:gap-5 max-w-[94vw]`}
+          >
+            <div className="min-w-0 text-left">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`px-2 py-0.5 rounded font-mono-tabular text-[10px] font-black uppercase tracking-widest ${
+                    hud.goalBanner.team === 'home'
+                      ? 'bg-[#1DF59C] text-[#04120C]'
+                      : 'bg-[#EF4444] text-white'
+                  }`}
+                >
+                  {hud.goalBanner.team === 'home'
+                    ? `${hud.homeTeamShort || 'HOME'} GOAL`
+                    : `${hud.awayTeamShort || 'AWAY'} GOAL`}
+                </span>
+                <span className="font-mono-tabular text-[11px] font-bold text-[#F5D27A] uppercase">
+                  {hud.goalBanner.minuteText}
+                </span>
+                {hud.goalBanner.isTopBins && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#07090E] font-mono-tabular text-[10px] font-black uppercase">
+                    TOP BINS
+                  </span>
+                )}
+              </div>
+
+              <div className="font-display text-2xl sm:text-4xl lg:text-[42px] font-black italic uppercase tracking-tight text-white leading-none mt-1.5 truncate">
+                {hud.goalBanner.scorerName}
+              </div>
+
+              <div className="mt-1.5 flex items-center gap-2.5 font-mono-tabular text-[11px] font-bold text-slate-300 uppercase whitespace-nowrap">
+                <span className="text-white">#{hud.goalBanner.scorerNumber}</span>
+                {hud.goalBanner.scorerProfile && (
+                  <>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-[#C8FF29]">
+                      {hud.goalBanner.scorerProfile.position}{' '}
+                      {hud.goalBanner.scorerProfile.ovr +
+                        Math.max(
+                          0,
+                          Math.min(5, playerRanks?.[hud.goalBanner.scorerId ?? ''] ?? 0),
+                        )}{' '}
+                      OVR
+                    </span>
+                  </>
+                )}
+                <span className="text-slate-600">·</span>
+                <span>{hud.goalBanner.shotKmh} KM/H</span>
+              </div>
             </div>
-            <div className="font-display text-2xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight text-white mt-0.5">
-              GOAL! {hud.goalBanner.scorerName}
-            </div>
-            <div className="text-xs font-mono-tabular text-slate-300 mt-0.5">
-              #{hud.goalBanner.scorerNumber} · Strike Velocity {hud.goalBanner.shotKmh} KM/H
-            </div>
+
+            {hud.goalBanner.scorerProfile && (
+              <div className="w-[74px] sm:w-[92px] shrink-0">
+                <PlayerCard
+                  player={hud.goalBanner.scorerProfile}
+                  size="sm"
+                  rank={playerRanks?.[hud.goalBanner.scorerId ?? ''] ?? 0}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -1271,8 +1372,229 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
         })()
       )}
 
+      {/* POST-GOAL & TACTICAL SUBSTITUTIONS OVERLAY (solid dark surface over WebGL, no backdrop-blur) */}
+      {subModalVisible && subState && (() => {
+        const outPlayer =
+          subAllLineup.find((p) => p.id === selectedSubOutId) ?? subAllLineup[0] ?? null;
+        const inPlayer =
+          subState.bench.find((p) => p.id === selectedSubInId) ?? subState.bench[0] ?? null;
+        const canConfirmSub = Boolean(
+          outPlayer && inPlayer && subCanMake && onMakeSubstitution,
+        );
+        const projectedPenalty =
+          outPlayer && inPlayer
+            ? getPositionOvrPenalty(inPlayer.position, outPlayer.slotPosition || outPlayer.position)
+            : 0;
+        return (
+          <div className="fixed inset-0 z-[45] pointer-events-auto bg-[#06090F]/92 flex items-center justify-center p-3 sm:p-5">
+            <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-2xl bg-[#0B121E] border border-[#C8FF29]/55 shadow-2xl overflow-hidden text-white">
+              <div className="px-4 sm:px-6 py-3 bg-[#080D16] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-mono-tabular text-[11px] font-black uppercase tracking-widest text-[#C8FF29]">
+                    {subState.postGoalPromptActive
+                      ? 'EVERY 3 GOALS · TACTICAL SUBSTITUTION WINDOW'
+                      : 'IN-MATCH TEAM MANAGEMENT'}
+                  </div>
+                  <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-wide text-white leading-none mt-0.5">
+                    {subState.postGoalPromptActive
+                      ? 'Make a Substitution Before Kickoff?'
+                      : 'Live Squad Substitutions'}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2 font-mono-tabular text-xs font-extrabold">
+                  <span className="px-2.5 py-1 rounded bg-[#122238] border border-white/15 text-slate-200 whitespace-nowrap">
+                    SUBS USED: <strong className="text-[#C8FF29]">{subState.subsUsed}/{subState.maxSubs}</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {/* Active Pitch Players */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider text-slate-300">
+                    <span>On Pitch (Select Player Off)</span>
+                    <span className="text-rose-300">SUB OFF</span>
+                  </div>
+                  <div className="flex flex-col gap-1.5 max-h-[48dvh] overflow-y-auto pr-1">
+                    {subAllLineup.map((p) => {
+                      const isSelected = outPlayer?.id === p.id;
+                      const stamColor =
+                        p.stamina >= 70
+                          ? 'bg-[#1DF59C]'
+                          : p.stamina >= 45
+                          ? 'bg-amber-400'
+                          : 'bg-rose-500';
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setSelectedSubOutId(p.id)}
+                          className={`w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2.5 cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-[#2A1019] border-rose-400 text-white'
+                              : 'bg-[#101929] border-white/10 hover:border-white/25 text-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-9 py-1 rounded bg-[#070B12] border border-white/15 text-center font-mono-tabular text-[11px] font-black text-[#38BDF8] shrink-0">
+                              {p.slotPosition || p.position}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-display text-base font-extrabold uppercase truncate leading-none">
+                                {p.shirtName}
+                              </div>
+                              <div className="text-[10px] font-mono-tabular text-slate-400 mt-0.5 flex items-center gap-1.5">
+                                <span>NAT {p.position}</span>
+                                {p.ovrPenalty < 0 && (
+                                  <span className="text-amber-300 font-bold">
+                                    {p.ovrPenalty} OOP
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            <div className="flex flex-col items-end w-16">
+                              <span className="font-mono-tabular text-[10px] font-bold text-slate-300">
+                                {p.stamina}% STM
+                              </span>
+                              <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden mt-0.5">
+                                <div
+                                  className={`h-full ${stamColor}`}
+                                  style={{ width: `${p.stamina}%` }}
+                                />
+                              </div>
+                            </div>
+                            <span
+                              className={`font-display text-xl font-black tabular-nums ${
+                                p.ovrPenalty < 0 ? 'text-amber-400' : 'text-white'
+                              }`}
+                            >
+                              {p.effectiveOvr}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Bench Substitutes */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider text-slate-300">
+                    <span>Substitutes Bench (Select Sub On)</span>
+                    <span className="text-[#1DF59C]">SUB ON</span>
+                  </div>
+                  <div className="flex flex-col gap-1.5 max-h-[48dvh] overflow-y-auto pr-1">
+                    {subState.bench.length === 0 ? (
+                      <div className="p-6 rounded-xl bg-[#101929] border border-white/10 text-center text-xs text-slate-400">
+                        No remaining bench substitutes available.
+                      </div>
+                    ) : (
+                      subState.bench.map((b) => {
+                        const isSelected = inPlayer?.id === b.id;
+                        const fitPen = outPlayer
+                          ? getPositionOvrPenalty(b.position, outPlayer.slotPosition || outPlayer.position)
+                          : 0;
+                        const effOvr = Math.max(40, b.ovr + fitPen);
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => setSelectedSubInId(b.id)}
+                            className={`w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2.5 cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'bg-[#0C2B20] border-[#1DF59C] text-white'
+                                : 'bg-[#101929] border-white/10 hover:border-white/25 text-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-9 py-1 rounded bg-[#070B12] border border-white/15 text-center font-mono-tabular text-[11px] font-black text-[#C8FF29] shrink-0">
+                                {b.position}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-display text-base font-extrabold uppercase truncate leading-none">
+                                  {b.shirtName}
+                                </div>
+                                <div className="text-[10px] font-mono-tabular text-emerald-300 mt-0.5 flex items-center gap-1.5">
+                                  <span>100% FRESH</span>
+                                  {outPlayer && fitPen < 0 && (
+                                    <span className="text-amber-300 font-bold">
+                                      ({fitPen} IN {outPlayer.slotPosition || outPlayer.position})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`font-display text-xl font-black tabular-nums ${
+                                  fitPen < 0 ? 'text-amber-400' : 'text-[#1DF59C]'
+                                }`}
+                              >
+                                {effOvr}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-6 py-3 bg-[#080D16] border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (subState.postGoalPromptActive) {
+                      onDismissSubPrompt?.();
+                    } else {
+                      setSubDrawerOpen(false);
+                    }
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#162033] hover:bg-[#1E2B44] border border-white/15 text-slate-100 font-display text-base font-extrabold uppercase tracking-wide whitespace-nowrap cursor-pointer"
+                >
+                  {subState.postGoalPromptActive ? 'Continue Kickoff (No Sub)' : 'Back to Pause'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canConfirmSub}
+                  onClick={() => {
+                    if (!outPlayer || !inPlayer || !onMakeSubstitution) return;
+                    onMakeSubstitution(
+                      outPlayer.id,
+                      inPlayer.id,
+                      Boolean(subState.postGoalPromptActive),
+                    );
+                    setSubDrawerOpen(false);
+                    setSelectedSubOutId(null);
+                    setSelectedSubInId(null);
+                  }}
+                  className={`min-h-[44px] flex-1 sm:flex-none px-5 py-2 rounded-xl font-display text-lg font-black uppercase tracking-wide flex items-center justify-center gap-2 whitespace-nowrap transition-all ${
+                    canConfirmSub
+                      ? 'bg-[#C8FF29] hover:bg-[#d8ff66] text-[#07090E] cursor-pointer shadow-[0_0_20px_rgba(200,255,41,0.35)]'
+                      : 'bg-white/10 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <ArrowLeftRight className="w-4 h-4 shrink-0" />
+                  <span>
+                    {inPlayer && outPlayer
+                      ? `SUB ON ${inPlayer.shirtName} FOR ${outPlayer.shirtName}${projectedPenalty < 0 ? ` (${projectedPenalty})` : ''}`
+                      : 'CONFIRM SUBSTITUTION'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* PAUSE OR FULL-TIME MATCH REPORT OVERLAY */}
-      {(hud.paused || hud.fullTime) && (
+      {(hud.paused || hud.fullTime) && !subModalVisible && (
         <div className="fixed inset-0 z-40 pointer-events-auto bg-[#07090E]/85 flex items-center justify-center p-3 sm:p-6">
           <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#0F1624] border border-white/15 p-4 sm:p-5">
             <div className="text-center border-b border-white/10 pb-4">
@@ -1415,39 +1737,47 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mt-5">
               {!hud.fullTime && (
                 <button
                   type="button"
                   onClick={onTogglePause}
-                  className={`min-h-[44px] py-2.5 px-4 rounded-xl bg-[#C8FF29] text-[#07090E] font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer ${
-                    hud.isFriendMatch ? 'sm:col-span-2' : ''
-                  }`}
+                  className="min-h-[44px] py-2.5 px-4 rounded-xl bg-[#C8FF29] text-[#07090E] font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-4 h-4 fill-current shrink-0" />
                   Resume
+                </button>
+              )}
+              {!hud.fullTime && subCanMake && subState && (
+                <button
+                  type="button"
+                  onClick={() => setSubDrawerOpen(true)}
+                  className="min-h-[44px] py-2.5 px-4 rounded-xl bg-[#0D2330] text-[#38BDF8] border border-[#38BDF8]/45 hover:border-[#38BDF8] font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-4 h-4 shrink-0" />
+                  Subs ({subState.maxSubs - subState.subsUsed})
                 </button>
               )}
               {(!hud.isFriendMatch || hud.fullTime) && !hud.friendPeerLeftMsg && (
                 <button
                   type="button"
                   onClick={onRestartMatch}
-                  className={`min-h-[44px] py-2.5 px-4 rounded-xl font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`min-h-[44px] py-2.5 px-4 rounded-xl font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     hud.fullTime
-                      ? 'sm:col-span-2 bg-[#C8FF29] text-[#07090E]'
+                      ? 'sm:col-span-2 lg:col-span-2 bg-[#C8FF29] text-[#07090E]'
                       : 'bg-[#162033] text-white border border-white/10 hover:border-white/25'
                   }`}
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <RotateCcw className="w-4 h-4 shrink-0" />
                   {hud.fullTime ? 'Rematch' : 'Restart'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={onExitToMenu}
-                className="min-h-[44px] py-2.5 px-4 rounded-xl bg-[#162033] text-white border border-white/10 hover:border-white/25 font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] py-2.5 px-4 rounded-xl bg-[#162033] text-white border border-white/10 hover:border-white/25 font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <Home className="w-4 h-4" />
+                <Home className="w-4 h-4 shrink-0" />
                 {hud.isFriendMatch ? 'Leave Match' : 'Main Menu'}
               </button>
             </div>
