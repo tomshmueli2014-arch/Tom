@@ -702,32 +702,23 @@ export class PlayerRig {
       if (origMat && (origMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const mat = (origMat as THREE.MeshStandardMaterial).clone();
         const matName = (mat.name || '').toLowerCase();
-        if (resolvedHeadKey === 'head_ronaldo') {
-          if (matName.includes('hair') || matName.includes('eyelash')) {
-            mat.alphaTest = 0.36;
+        if (resolvedHeadKey === 'head_ronaldo' || resolvedHeadKey === 'head_messi') {
+          if (matName.includes('hair') || matName.includes('beard') || matName.includes('eyelash')) {
+            mat.alphaTest = matName.includes('cap') ? 0.2 : 0.24;
             mat.transparent = false;
             mat.depthWrite = true;
             mat.side = THREE.DoubleSide;
-            mat.roughness = 0.78;
+            mat.roughness = 0.76;
             mat.metalness = 0.02;
-          } else if (matName === 'eyes') {
-            mat.roughness = 0.28;
-            mat.metalness = 0.05;
-          } else {
-            mat.roughness = Math.max(mat.roughness, 0.60);
-            mat.metalness = Math.min(mat.metalness, 0.04);
-          }
-        } else if (resolvedHeadKey === 'head_messi') {
-          if (matName.includes('eyelash')) {
-            mat.transparent = true;
-            mat.opacity = 0.72;
-            mat.depthWrite = false;
-          } else if (matName.includes('eyeball')) {
-            mat.roughness = 0.25;
+          } else if (matName.includes('eye')) {
+            mat.roughness = 0.22;
             mat.metalness = 0.04;
+            mat.transparent = false;
           } else {
-            mat.roughness = Math.max(mat.roughness, 0.64);
-            mat.metalness = Math.min(mat.metalness, 0.04);
+            mat.transparent = false;
+            mat.alphaTest = 0;
+            mat.roughness = Math.max(mat.roughness, 0.60);
+            mat.metalness = Math.min(mat.metalness, 0.03);
           }
         } else {
           mat.roughness = Math.max(mat.roughness, 0.62);
