@@ -69,6 +69,11 @@ export type HeadVariantKey =
   | 'head_modric'
   | 'head_pedri'
   | 'head_palmer'
+  | 'head_valverde'
+  | 'head_raphinha'
+  | 'head_alvarez'
+  | 'head_griezmann'
+  | 'head_rodrygo'
   | 'head_custom'
   | 'head_latino_1'
   | 'head_latino_2'
@@ -114,6 +119,11 @@ const HEAD_URL_MAP: Record<HeadVariantKey, string> = {
   head_modric: '/models/heads/head_modric.glb',
   head_pedri: '/models/heads/head_pedri.glb',
   head_palmer: '/models/heads/head_palmer.glb',
+  head_valverde: '/models/heads/head_valverde.glb',
+  head_raphinha: '/models/heads/head_raphinha.glb',
+  head_alvarez: '/models/heads/head_alvarez.glb',
+  head_griezmann: '/models/heads/head_griezmann.glb',
+  head_rodrygo: '/models/heads/head_rodrygo.glb',
   head_custom: '/models/heads/head_custom.glb',
   head_latino_1: '/models/heads/head_latino_1.glb',
   head_latino_2: '/models/heads/head_latino_2.glb',
@@ -140,6 +150,11 @@ const CORE_HEAD_KEYS: HeadVariantKey[] = [
   'head_vinicius',
   'head_mbappe',
   'head_yamal',
+  'head_valverde',
+  'head_raphinha',
+  'head_alvarez',
+  'head_griezmann',
+  'head_rodrygo',
   'head_custom',
   'head_latino_1',
   'head_latino_2',

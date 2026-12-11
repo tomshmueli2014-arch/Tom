@@ -194,6 +194,35 @@ const SELF_ALIGNED_HEADS = new Set<HeadVariantKey>([
   'head_modric',
   'head_pedri',
   'head_palmer',
+  'head_valverde',
+  'head_raphinha',
+  'head_alvarez',
+  'head_griezmann',
+  'head_rodrygo',
+]);
+
+const PES_2021_HEADS = new Set<HeadVariantKey>([
+  'head_messi',
+  'head_ronaldo',
+  'head_mbappe',
+  'head_courtois',
+  'head_vinicius',
+  'head_bellingham',
+  'head_yamal',
+  'head_kane',
+  'head_henry',
+  'head_maldini',
+  'head_haaland',
+  'head_rodri',
+  'head_neymar',
+  'head_valverde',
+  'head_pedri',
+  'head_raphinha',
+  'head_lewandowski',
+  'head_alvarez',
+  'head_modric',
+  'head_griezmann',
+  'head_rodrygo',
 ]);
 
 const REAL_LIFE_HEAD_BY_ID: Record<string, HeadVariantKey> = {
@@ -242,13 +271,13 @@ const REAL_LIFE_HEAD_BY_ID: Record<string, HeadVariantKey> = {
   macallister: 'head_euro_3',
   bernardo: 'head_latino_2',
   rubendias: 'head_latino_2',
-  valverde: 'head_euro_1',
+  valverde: 'head_valverde',
   pedri: 'head_pedri',
-  raphinha: 'head_afro_3',
-  alvarez: 'head_youth_1',
-  griezmann: 'head_euro_2',
+  raphinha: 'head_raphinha',
+  alvarez: 'head_alvarez',
+  griezmann: 'head_griezmann',
   camavinga: 'head_afro_1',
-  rodrygo: 'head_afro_3',
+  rodrygo: 'head_rodrygo',
   gavi: 'head_youth_1',
   olmo: 'head_euro_2',
   kounde: 'head_afro_1',
@@ -497,15 +526,6 @@ export class PlayerRig {
   private lastRingColor = 0xc8ff29;
 
   private boneHead: THREE.Object3D | null = null;
-  private boneSpine: THREE.Object3D | null = null;
-  private boneSpine1: THREE.Object3D | null = null;
-  private boneSpine2: THREE.Object3D | null = null;
-  private boneLeftShoulder: THREE.Object3D | null = null;
-  private boneRightShoulder: THREE.Object3D | null = null;
-  private boneLeftArm: THREE.Object3D | null = null;
-  private boneRightArm: THREE.Object3D | null = null;
-  private boneLeftForeArm: THREE.Object3D | null = null;
-  private boneRightForeArm: THREE.Object3D | null = null;
   private boneLeftToe: THREE.Object3D | null = null;
   private boneRightToe: THREE.Object3D | null = null;
   private boneLeftFoot: THREE.Object3D | null = null;
@@ -636,15 +656,6 @@ export class PlayerRig {
     this.oneShotDuration = 0;
     this.oneShotClamp = false;
     this.boneHead = null;
-    this.boneSpine = null;
-    this.boneSpine1 = null;
-    this.boneSpine2 = null;
-    this.boneLeftShoulder = null;
-    this.boneRightShoulder = null;
-    this.boneLeftArm = null;
-    this.boneRightArm = null;
-    this.boneLeftForeArm = null;
-    this.boneRightForeArm = null;
     this.boneLeftToe = null;
     this.boneRightToe = null;
     this.boneLeftFoot = null;
@@ -702,7 +713,7 @@ export class PlayerRig {
       if (origMat && (origMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const mat = (origMat as THREE.MeshStandardMaterial).clone();
         const matName = (mat.name || '').toLowerCase();
-        if (resolvedHeadKey === 'head_ronaldo' || resolvedHeadKey === 'head_messi') {
+        if (PES_2021_HEADS.has(resolvedHeadKey)) {
           if (matName.includes('hair') || matName.includes('beard') || matName.includes('eyelash')) {
             mat.alphaTest = matName.includes('cap') ? 0.2 : 0.24;
             mat.transparent = false;
@@ -864,15 +875,6 @@ export class PlayerRig {
       null;
 
     this.boneHead = getMixamoBone('Head');
-    this.boneSpine = getMixamoBone('Spine');
-    this.boneSpine1 = getMixamoBone('Spine1');
-    this.boneSpine2 = getMixamoBone('Spine2');
-    this.boneLeftShoulder = getMixamoBone('LeftShoulder');
-    this.boneRightShoulder = getMixamoBone('RightShoulder');
-    this.boneLeftArm = getMixamoBone('LeftArm');
-    this.boneRightArm = getMixamoBone('RightArm');
-    this.boneLeftForeArm = getMixamoBone('LeftForeArm');
-    this.boneRightForeArm = getMixamoBone('RightForeArm');
     this.boneLeftToe = getMixamoBone('LeftToe_End') || getMixamoBone('LeftToeBase');
     this.boneRightToe = getMixamoBone('RightToe_End') || getMixamoBone('RightToeBase');
     this.boneLeftFoot = getMixamoBone('LeftFoot');
@@ -1271,11 +1273,6 @@ export class PlayerRig {
     const gkIdleAct = this.actions['GK_Idle'];
     const gkHoldAct = this.actions['GK_Hold'];
 
-    let blendedDribbleW = 0;
-    let blendedRunW = 0;
-    let blendedSprintW = 0;
-    let syncedPhase = 0;
-
     if (idleAct && runAct && sprintAct) {
       let targetIdle = 0;
       let targetDribble = 0;
@@ -1351,10 +1348,6 @@ export class PlayerRig {
         k,
         dt,
       );
-      blendedDribbleW = nextDribbleW;
-      blendedRunW = nextRunW;
-      blendedSprintW = nextSprintW;
-
       idleAct.setEffectiveWeight(nextIdleW);
       if (dribbleAct) dribbleAct.setEffectiveWeight(nextDribbleW);
       runAct.setEffectiveWeight(nextRunW);
@@ -1385,7 +1378,6 @@ export class PlayerRig {
       }
 
       if (dominantPhase >= 0) {
-        syncedPhase = dominantPhase;
         if (dribbleAct && nextDribbleW > 0.01 && nextDribbleW < nextRunW && nextDribbleW < nextSprintW && dribbleHalfDur > 0.05) {
           const halfIdx = Math.floor((dribbleAct.time % (dribbleHalfDur * 2)) / dribbleHalfDur);
           dribbleAct.time = (halfIdx + dominantPhase) * dribbleHalfDur;
@@ -1414,7 +1406,7 @@ export class PlayerRig {
     const isDribblingBall = state === 'dribble' && animSpeed > 0.6;
     const speedRatio = THREE.MathUtils.clamp((animSpeed - 1.1) / 7.2, 0, 1);
     const targetLeanX =
-      -(speedRatio * 0.125 + (isDribblingBall ? 0.04 : 0)) * actionDamp;
+      -(speedRatio * 0.055 + (isDribblingBall ? 0.025 : 0)) * actionDamp;
     const targetBankZ =
       THREE.MathUtils.clamp((yawDelta / Math.max(dt, 0.016)) * 0.012, -0.09, 0.09) * actionDamp;
 
@@ -1452,63 +1444,6 @@ export class PlayerRig {
     }
 
     this.mixer.update(dt);
-
-    // Post-mixer FC Mobile biomechanical posture stabilization:
-    // Suppress side-to-side Mixamo shoulder/torso roll & yaw wobble while preserving crisp athletic drive,
-    // compact sagittal arm pump, forward chest angle, and steady eyes-up head framing.
-    const sprintMix = THREE.MathUtils.clamp(blendedSprintW, 0, 1) * actionDamp;
-    const runMix = THREE.MathUtils.clamp(blendedRunW, 0, 1) * actionDamp;
-    const dribMix = THREE.MathUtils.clamp(blendedDribbleW, 0, 1) * actionDamp;
-    const strideActivity = THREE.MathUtils.clamp(sprintMix + runMix * 0.8 + dribMix * 0.82, 0, 1);
-
-    if (strideActivity > 0.03 && !isGkGuard && !isHoldingBall && !isCelebrating) {
-      const phaseRad = syncedPhase * Math.PI * 2;
-      const forwardPitch = sprintMix * 0.135 + runMix * 0.072 + dribMix * 0.11;
-      const swayDampZ = 1 - THREE.MathUtils.clamp(strideActivity * 0.82, 0, 0.82);
-      const twistDampY = 1 - THREE.MathUtils.clamp(strideActivity * 0.78, 0, 0.78);
-      const subtleArmCounter = Math.sin(phaseRad) * (sprintMix * 0.22 + runMix * 0.11 + dribMix * 0.07);
-
-      if (this.boneSpine) {
-        this.boneSpine.rotation.z *= swayDampZ;
-        this.boneSpine.rotation.y *= twistDampY;
-        this.boneSpine.rotation.x += forwardPitch * 0.48;
-      }
-      if (this.boneSpine1) {
-        this.boneSpine1.rotation.z *= swayDampZ;
-        this.boneSpine1.rotation.y *= twistDampY;
-        this.boneSpine1.rotation.x += forwardPitch * 0.36;
-      }
-      if (this.boneSpine2) {
-        this.boneSpine2.rotation.z *= swayDampZ;
-        this.boneSpine2.rotation.y *= twistDampY;
-        this.boneSpine2.rotation.x += forwardPitch * 0.18;
-      }
-      if (this.boneLeftShoulder) {
-        this.boneLeftShoulder.rotation.z *= 1 - strideActivity * 0.72;
-        this.boneLeftShoulder.rotation.y *= 1 - strideActivity * 0.72;
-      }
-      if (this.boneRightShoulder) {
-        this.boneRightShoulder.rotation.z *= 1 - strideActivity * 0.72;
-        this.boneRightShoulder.rotation.y *= 1 - strideActivity * 0.72;
-      }
-      if (this.boneHead) {
-        this.boneHead.rotation.x -= forwardPitch * 0.68;
-        this.boneHead.rotation.z *= 1 - strideActivity * 0.7;
-        this.boneHead.rotation.y *= 1 - strideActivity * 0.65;
-      }
-      if (this.boneLeftArm && this.boneRightArm) {
-        // Drive compact sagittal arm pump instead of flaring elbows laterally
-        this.boneLeftArm.rotation.x += subtleArmCounter;
-        this.boneRightArm.rotation.x -= subtleArmCounter;
-        this.boneLeftArm.rotation.y *= 1 - strideActivity * 0.45;
-        this.boneRightArm.rotation.y *= 1 - strideActivity * 0.45;
-      }
-      if (this.boneLeftForeArm && this.boneRightForeArm) {
-        const elbowTuck = sprintMix * 0.2 + runMix * 0.11 + dribMix * 0.14;
-        this.boneLeftForeArm.rotation.x -= elbowTuck;
-        this.boneRightForeArm.rotation.x -= elbowTuck;
-      }
-    }
 
     // Dynamic stance-foot turf grounding: sample lowest planted foot/toe bone and keep cleats touching turf cleanly
     const isAirborneClip =

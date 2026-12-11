@@ -1078,6 +1078,7 @@ export const PLAYERS: Record<PlayerId, PlayerProfile> = {
     appearance: {
       skinHex: '#ecc4a8',
       hairHex: '#2c2019',
+      headVariant: 'head_valverde',
       hairStyle: 'cropped',
       hasBeard: false,
       jerseyPrimary: '#f8fafc',
@@ -1145,6 +1146,7 @@ export const PLAYERS: Record<PlayerId, PlayerProfile> = {
     appearance: {
       skinHex: '#b98360',
       hairHex: '#151210',
+      headVariant: 'head_raphinha',
       hairStyle: 'ronaldo_fade',
       hasBeard: false,
       jerseyPrimary: '#004d98',
@@ -1212,6 +1214,7 @@ export const PLAYERS: Record<PlayerId, PlayerProfile> = {
     appearance: {
       skinHex: '#ecc2a6',
       hairHex: '#2c2019',
+      headVariant: 'head_alvarez',
       hairStyle: 'cropped',
       hasBeard: false,
       jerseyPrimary: '#cb3524',
@@ -1279,6 +1282,7 @@ export const PLAYERS: Record<PlayerId, PlayerProfile> = {
     appearance: {
       skinHex: '#f3d2bc',
       hairHex: '#8d6c45',
+      headVariant: 'head_griezmann',
       hairStyle: 'messi_swept',
       hasBeard: false,
       jerseyPrimary: '#cb3524',
@@ -1312,6 +1316,7 @@ export const PLAYERS: Record<PlayerId, PlayerProfile> = {
     appearance: {
       skinHex: '#b47d5a',
       hairHex: '#151210',
+      headVariant: 'head_rodrygo',
       hairStyle: 'cropped',
       hasBeard: false,
       jerseyPrimary: '#f8fafc',
