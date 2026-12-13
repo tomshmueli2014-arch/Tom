@@ -84,3 +84,50 @@ export function computeBallAirAccel(
     }
   }
 }
+
+function sampleGaussian(): number {
+  let u = 0;
+  let v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+/**
+ * Applies realistic football finishing & long-shot dispersion based on distance to goal,
+ * shot power, and shooter's finishing stat. Returns adjusted target (x, y) on the goal plane.
+ */
+export function applyShotDistanceDispersion(
+  aimX: number,
+  aimY: number,
+  distMeters: number,
+  power: number,
+  shootingStat: number,
+  out: { x: number; y: number },
+  isChip = false,
+): void {
+  const d = Math.max(3, distMeters);
+  const longD = Math.max(0, d - 12);
+  const veryLongD = Math.max(0, d - 30);
+  const skillFactor = THREE.MathUtils.clamp(1.10 - (shootingStat - 72) * 0.007, 0.84, 1.22);
+  const powerError = 1.0 + Math.max(0, power - 0.85) * 1.25;
+  const chipFactor = isChip ? 0.88 : 1.0;
+
+  const sigmaX =
+    (0.044 * d + 0.0011 * longD * longD + 0.0042 * veryLongD * veryLongD) *
+    skillFactor *
+    powerError *
+    chipFactor;
+  const sigmaY =
+    (0.018 * d + 0.00048 * longD * longD + 0.0020 * veryLongD * veryLongD) *
+    skillFactor *
+    powerError *
+    chipFactor;
+
+  const centerPull = THREE.MathUtils.clamp((d - 16) / 48, 0, 0.22);
+  const pulledAimX = aimX * (1 - centerPull);
+
+  out.x = THREE.MathUtils.clamp(pulledAimX + sampleGaussian() * sigmaX, -11.5, 11.5);
+  out.y = THREE.MathUtils.clamp(aimY + sampleGaussian() * sigmaY + Math.max(0, d - 32) * 0.022, 0.24, 6.2);
+}
+

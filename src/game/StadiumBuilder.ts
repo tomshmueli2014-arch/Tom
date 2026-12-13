@@ -62,6 +62,14 @@ export class StadiumBuilder {
     map: THREE.Texture | null;
   } | null = null;
   private cachedBowlModelTemplate: THREE.Group | null = null;
+  private cachedGoalAsset: {
+    model: THREE.Group;
+    netAlbedo: THREE.Texture;
+    netNormal: THREE.Texture;
+  } | null = null;
+  private goalContainers: Partial<
+    Record<TeamSide, { group: THREE.Group; frameGroup: THREE.Group }>
+  > = {};
 
   private cornerFlags: THREE.Mesh[] = [];
   private floodlightBeams: THREE.Mesh[] = [];
@@ -161,6 +169,9 @@ export class StadiumBuilder {
     }
     if (this.cachedBowlModelTemplate) {
       this.attachStadiumBowlModelInternal(this.cachedBowlModelTemplate.clone());
+    }
+    if (this.cachedGoalAsset) {
+      this.attachGoalAssetInternal(this.cachedGoalAsset);
     }
   }
 
@@ -301,19 +312,18 @@ export class StadiumBuilder {
       this.uploadedStadiumGroup.remove(this.uploadedStadiumGroup.children[0]);
     }
 
-    // Center & align stadium.glb around our active pitch (3v3 88x57 or 11v11 112x72.5)
+    // Center & align pre-oriented PES stadium.glb (112x72.5 baseline at Y=0) around active pitch
     const box = new THREE.Box3().setFromObject(model);
     const center = new THREE.Vector3();
     box.getCenter(center);
 
     const wrap = new THREE.Group();
-    model.position.set(-center.x, -box.min.y, -center.z);
+    model.position.set(-center.x, 0, -center.z);
     wrap.add(model);
-    // Rotate 90deg so long stadium axis runs along Z (-HALF_LENGTH..+HALF_LENGTH), scaled cleanly
-    wrap.rotation.y = Math.PI / 2;
-    const scale = 0.79 * (this.pitch.HALF_LENGTH / PITCH.HALF_LENGTH);
+    wrap.rotation.y = 0;
+    const scale = this.pitch.HALF_LENGTH / PITCH.HALF_LENGTH;
     wrap.scale.setScalar(scale);
-    wrap.position.y = -0.35;
+    wrap.position.y = -0.15;
 
     wrap.updateMatrixWorld(true);
 
@@ -1547,7 +1557,11 @@ export class StadiumBuilder {
     goalGroup.position.set(0, 0, goalLineZ);
     this.group.add(goalGroup);
 
-    // Posts & Crossbar
+    const frameGroup = new THREE.Group();
+    goalGroup.add(frameGroup);
+    this.goalContainers[side] = { group: goalGroup, frameGroup };
+
+    // Posts & Crossbar (temporary until /models/goal.glb attaches)
     const postGeo = new THREE.CylinderGeometry(r, r, h, 16);
     const leftPost = new THREE.Mesh(postGeo, postMat);
     leftPost.position.set(-hw, h / 2, 0);
@@ -1587,7 +1601,7 @@ export class StadiumBuilder {
     groundBar.rotation.z = Math.PI / 2;
     groundBar.position.set(0, 0.04, dir * d);
 
-    goalGroup.add(leftPost, rightPost, crossbar, backL, backR, topL, topR, groundBar);
+    frameGroup.add(leftPost, rightPost, crossbar, backL, backR, topL, topR, groundBar);
 
     // Unified subdivided net box open at the front (z=0) & bottom (y=0) for vertex ripples
     const netGeo = new THREE.BoxGeometry(PITCH.GOAL_WIDTH, h, d, 16, 8, 8);
@@ -1687,6 +1701,81 @@ export class StadiumBuilder {
       basePositions: new Float32Array(netPositions),
       ripples: [],
     };
+  }
+
+  public attachGoalAsset(asset: {
+    model: THREE.Group;
+    netAlbedo: THREE.Texture;
+    netNormal: THREE.Texture;
+  }): void {
+    this.cachedGoalAsset = {
+      model: asset.model.clone(),
+      netAlbedo: asset.netAlbedo,
+      netNormal: asset.netNormal,
+    };
+    this.attachGoalAssetInternal(this.cachedGoalAsset);
+  }
+
+  private attachGoalAssetInternal(asset: {
+    model: THREE.Group;
+    netAlbedo: THREE.Texture;
+    netNormal: THREE.Texture;
+  }): void {
+    const sides: TeamSide[] = ['away', 'home'];
+    for (const side of sides) {
+      const entry = this.goalContainers[side];
+      if (!entry) continue;
+      // Remove and dispose old procedural goal frame cylinders completely
+      const disposedMats = new Set<THREE.Material>();
+      while (entry.frameGroup.children.length > 0) {
+        const ch = entry.frameGroup.children[0];
+        entry.frameGroup.remove(ch);
+        ch.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) {
+            m.geometry?.dispose();
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            mats.forEach((mt) => {
+              if (mt && !disposedMats.has(mt)) {
+                disposedMats.add(mt);
+                mt.dispose();
+              }
+            });
+          }
+        });
+      }
+
+      const goalClone = asset.model.clone();
+      goalClone.rotation.y = side === 'away' ? Math.PI : 0;
+      goalClone.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
+      entry.frameGroup.add(goalClone);
+
+      // Upgrade net material to PES 2021 Definitive Custom Nets EvoWeb hexagonal mesh
+      const netObj = this.nets?.[side];
+      if (netObj) {
+        const prevMat = netObj.mesh.material as THREE.MeshBasicMaterial;
+        prevMat.map?.dispose();
+        prevMat.dispose();
+        netObj.mesh.material = new THREE.MeshStandardMaterial({
+          map: asset.netAlbedo,
+          normalMap: asset.netNormal,
+          normalScale: new THREE.Vector2(0.55, 0.55),
+          color: 0xffffff,
+          transparent: true,
+          alphaTest: 0.14,
+          roughness: 0.45,
+          metalness: 0.05,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+      }
+    }
   }
 
   public setHighCameraClearance(enabled: boolean, side: 'east' | 'west' = 'east'): void {

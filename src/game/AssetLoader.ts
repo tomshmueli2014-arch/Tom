@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PITCH, StadiumAtmosphere } from './types';
+import { preloadPesKitTextures } from './PlayerModel';
 
 /**
  * Local uploaded web assets stored in /public:
@@ -24,6 +25,9 @@ export const UPLOADED_ASSETS = {
   playerGlb: '/models/football-player.glb',
   playerAnimsGlb: '/models/player-animations.glb',
   stadiumGlb: '/models/stadium.glb',
+  goalGlb: '/models/goal.glb',
+  pesGoalnetAlbedo: '/textures/goal/pes-goalnet-albedo.png',
+  pesGoalnetNormal: '/textures/goal/pes-goalnet-normal.png',
   crowdGlb: '/models/crowd-spectator.glb',
   grassDiff: '/textures/grass/diff.jpg',
   grassNor: '/textures/grass/nor.jpg',
@@ -447,6 +451,7 @@ export class AssetLoader {
             }),
             45000,
           ).catch(() => ({ animations: [] as THREE.AnimationClip[] })),
+          preloadPesKitTextures().catch(() => undefined),
         ]);
         const loaded: PlayerTemplateAsset = {
           scene: gltf.scene,
@@ -575,9 +580,29 @@ export class AssetLoader {
         new Promise<{ scene: THREE.Group }>((resolve, reject) => {
           this.gltfLoader.load(UPLOADED_ASSETS.stadiumGlb, resolve, undefined, reject);
         }),
-        15000,
+        20000,
       );
       return gltf.scene;
+    } catch {
+      return null;
+    }
+  }
+
+  public async loadGoalAsset(): Promise<{
+    model: THREE.Group;
+    netAlbedo: THREE.Texture;
+    netNormal: THREE.Texture;
+  } | null> {
+    try {
+      const gltf = await this.withTimeout(
+        new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+          this.gltfLoader.load(UPLOADED_ASSETS.goalGlb, resolve, undefined, reject);
+        }),
+        15000,
+      );
+      const netAlbedo = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetAlbedo, 22, 8, true);
+      const netNormal = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetNormal, 22, 8, false);
+      return { model: gltf.scene, netAlbedo, netNormal };
     } catch {
       return null;
     }

@@ -308,140 +308,126 @@ export function resolvePlayerHeadKey(profile: PlayerProfile): HeadVariantKey {
   return 'head_euro_1';
 }
 
-function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
-  const S = 1024;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d')!;
-  const { jerseyPrimary, jerseySecondary, jerseyAccent } = profile.appearance;
+const PES_KIT_IDS = [
+  'realmadrid_p1',
+  'realmadrid_g1',
+  'barca_p1',
+  'barca_g1',
+  'mancity_p1',
+  'mancity_g1',
+  'liverpool_p1',
+  'liverpool_g1',
+  'psg_p1',
+  'psg_g1',
+  'inter_p1',
+  'inter_g1',
+  'bayern_p1',
+  'chelsea_p1',
+  'arsenal_p1',
+] as const;
 
-  ctx.fillStyle = jerseyPrimary;
-  ctx.fillRect(0, 0, S, S);
+export type PesKitId = (typeof PES_KIT_IDS)[number];
 
-  // Kit design: honor unified club kitPattern if present, otherwise tailored by star/club silhouette
-  const { kitPattern } = profile.appearance;
-  const id = (profile.basePlayerId || profile.id).toLowerCase().replace(/_(laliga|bdor)$/, '');
-  const baseId = id.startsWith('career_') ? id.split('_').pop() || id : id;
-  const isBarcaClub = /barcelona|barça/i.test(profile.clubName || '');
-  const useStripes = kitPattern
-    ? kitPattern === 'stripes'
-    : profile.position !== 'GK' &&
-      (isBarcaClub ||
-        baseId === 'messi' ||
-        baseId === 'maradona' ||
-        baseId === 'lautaro' ||
-        baseId === 'bastoni' ||
-        baseId === 'barella' ||
-        baseId === 'dimarco' ||
-        baseId === 'thuram' ||
-        baseId === 'leao' ||
-        baseId === 'pulisic' ||
-        baseId === 'reijnders' ||
-        baseId === 'yildiz' ||
-        baseId === 'mckennie' ||
-        baseId === 'weah' ||
-        baseId === 'gimenez' ||
-        baseId === 'lewandowski' ||
-        baseId === 'pedri' ||
-        baseId === 'gavi' ||
-        baseId === 'olmo' ||
-        baseId === 'araujo' ||
-        baseId === 'kounde' ||
-        baseId === 'yamal' ||
-        baseId === 'raphinha' ||
-        baseId === 'nicowilliams' ||
-        baseId === 'isak' ||
-        baseId === 'gordon' ||
-        baseId === 'alvarez' ||
-        baseId === 'griezmann' ||
-        baseId === 'depaul');
-  const useSash = kitPattern
-    ? kitPattern === 'sash'
-    : profile.position !== 'GK' &&
-      (baseId === 'ronaldo' ||
-        baseId === 'neymar' ||
-        baseId === 'cruyff' ||
-        baseId === 'mbappe' ||
-        baseId === 'dembele' ||
-        baseId === 'hakimi' ||
-        baseId === 'vitinha' ||
-        baseId === 'barcola');
-  const useHoops = kitPattern === 'hoops';
+const pesKitLoadedImages = new Map<string, HTMLImageElement>();
+const pesKitInflight = new Map<string, Promise<HTMLImageElement | null>>();
 
-  if (useStripes) {
-    // Classic vertical stripes aligned to Player_Jersey atlas scale
-    ctx.fillStyle = jerseySecondary;
-    for (let x = 0; x < S; x += 48) {
-      ctx.fillRect(x, 0, 22, S);
-    }
-  } else if (useHoops) {
-    ctx.fillStyle = jerseySecondary;
-    for (let y = 0; y < S; y += 96) {
-      ctx.fillRect(0, y, S, 42);
-    }
-    ctx.fillStyle = jerseyAccent;
-    ctx.fillRect(0, 0, S, 18);
-  } else if (useSash) {
-    // Bold diagonal sash / athletic chevron
-    ctx.fillStyle = jerseySecondary;
-    ctx.beginPath();
-    ctx.moveTo(0, 660);
-    ctx.lineTo(S, 300);
-    ctx.lineTo(S, S);
-    ctx.lineTo(0, S);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = jerseyAccent;
-    ctx.beginPath();
-    ctx.moveTo(0, 630);
-    ctx.lineTo(S, 270);
-    ctx.lineTo(S, 304);
-    ctx.lineTo(0, 664);
-    ctx.closePath();
-    ctx.fill();
-  } else if (profile.position === 'GK' && !kitPattern) {
-    ctx.fillStyle = jerseySecondary;
-    ctx.fillRect(0, 0, S, 112);
-    ctx.fillRect(0, 896, S, 128);
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = jerseyAccent;
-    for (let y = 144; y < 880; y += 96) {
-      for (let x = y % 192 === 0 ? 0 : 48; x < S; x += 96) {
-        ctx.beginPath();
-        ctx.moveTo(x + 44, y);
-        ctx.lineTo(x + 88, y + 44);
-        ctx.lineTo(x + 44, y + 88);
-        ctx.lineTo(x, y + 44);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    ctx.globalAlpha = 1;
-  } else {
-    ctx.fillStyle = jerseySecondary;
-    ctx.fillRect(0, 0, S, 76);
-    ctx.fillRect(0, 932, S, 92);
-    ctx.fillStyle = jerseyAccent;
-    ctx.fillRect(0, 76, S, 18);
-    ctx.fillRect(0, 914, S, 18);
+function loadPesKitImage(url: string): Promise<HTMLImageElement | null> {
+  const cached = pesKitLoadedImages.get(url);
+  if (cached) return Promise.resolve(cached);
+  const existing = pesKitInflight.get(url);
+  if (existing) return existing;
+
+  const p = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      pesKitLoadedImages.set(url, img);
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  }).finally(() => {
+    pesKitInflight.delete(url);
+  });
+  pesKitInflight.set(url, p);
+  return p;
+}
+
+export function preloadPesKitTextures(kitIds: readonly PesKitId[] = PES_KIT_IDS): Promise<void> {
+  const urls: string[] = [];
+  for (const id of kitIds) {
+    urls.push(
+      `/textures/kits/${id}_jersey.jpg`,
+      `/textures/kits/${id}_shorts.jpg`,
+      `/textures/kits/${id}_socks.jpg`,
+    );
+  }
+  return Promise.all(urls.map((u) => loadPesKitImage(u))).then(() => undefined);
+}
+
+const LIGHT_PES_KITS = new Set<PesKitId>(['realmadrid_p1', 'barca_g1', 'mancity_g1']);
+
+export function resolvePesKitKey(profile: PlayerProfile): PesKitId {
+  const club = (profile.clubName || '').toLowerCase();
+  const primary = (profile.appearance.jerseyPrimary || '').toUpperCase();
+  const pattern = profile.appearance.kitPattern;
+  const isGk = profile.position === 'GK';
+
+  if (isGk) {
+    if (/madrid|bernabeu/.test(club)) return 'realmadrid_g1';
+    if (/barc|barça/.test(club)) return 'barca_g1';
+    if (/city/.test(club)) return 'mancity_g1';
+    if (/liverpool/.test(club)) return 'liverpool_g1';
+    if (/psg|paris/.test(club)) return 'psg_g1';
+    if (/inter|milan/.test(club)) return 'inter_g1';
+    if (primary === '#06B6D4' || primary === '#22D3EE') return 'mancity_g1';
+    if (primary === '#10B981') return 'realmadrid_g1';
+    if (primary === '#F59E0B' || primary === '#F97316') return 'inter_g1';
+    if (primary === '#A855F7') return 'psg_g1';
+    if (primary === '#EC4899') return 'barca_g1';
+    return 'liverpool_g1';
   }
 
-  // Subtle breathable knit lines
-  ctx.fillStyle = 'rgba(255,255,255,0.035)';
-  for (let y = 0; y < S; y += 10) {
-    ctx.fillRect(0, y, S, 2);
+  // Respect explicit TEAM_KIT_PRESETS primary colors first so teams never clash on pitch
+  if (primary === '#F8FAFC' || primary === '#FFFFFF') return 'realmadrid_p1';
+  if (primary === '#1E3A8A') return 'barca_p1';
+  if (primary === '#2563EB') return /chelsea/.test(club) ? 'chelsea_p1' : 'mancity_p1';
+  if (primary === '#DC2626') {
+    if (/bayern/.test(club)) return 'bayern_p1';
+    if (/arsenal/.test(club)) return 'arsenal_p1';
+    return 'liverpool_p1';
   }
+  if (primary === '#0F172A') return /inter/.test(club) ? 'inter_p1' : 'psg_p1';
+  if (primary === '#059669') return 'inter_p1';
+  if (primary === '#EA580C') return 'bayern_p1';
+  if (primary === '#A3E635') return 'mancity_g1';
 
-  // === CRISP PLAYER SURNAME & NUMBER DIRECTLY ON PLAYER_JERSEY BACK UV ISLAND ===
+  // Fallback by real club affiliation
+  if (/madrid/.test(club)) return 'realmadrid_p1';
+  if (/barc|barça/.test(club)) return 'barca_p1';
+  if (/city/.test(club)) return 'mancity_p1';
+  if (/liverpool/.test(club)) return 'liverpool_p1';
+  if (/psg|paris/.test(club)) return 'psg_p1';
+  if (/inter/.test(club)) return 'inter_p1';
+  if (/bayern/.test(club)) return 'bayern_p1';
+  if (/chelsea/.test(club)) return 'chelsea_p1';
+  if (/arsenal/.test(club)) return 'arsenal_p1';
+
+  if (pattern === 'stripes') return 'barca_p1';
+  if (pattern === 'sash') return 'realmadrid_p1';
+  return hexLuminance(primary) > 0.62 ? 'realmadrid_p1' : 'psg_p1';
+}
+
+function drawBackNameAndNumber(
+  ctx: CanvasRenderingContext2D,
+  profile: PlayerProfile,
+  isLightKit: boolean,
+  addPlaque: boolean,
+): void {
   const centerX = 563;
-  const lum = hexLuminance(jerseyPrimary);
-  const secLum = hexLuminance(jerseySecondary);
-  const isLightKit = lum > 0.56 || (lum > 0.45 && secLum > 0.52);
-
-  if (useStripes || useHoops || useSash) {
+  if (addPlaque) {
     ctx.save();
-    ctx.fillStyle = jerseyPrimary;
+    ctx.fillStyle = profile.appearance.jerseyPrimary;
     ctx.globalAlpha = 0.92;
     ctx.beginPath();
     ctx.roundRect(508, 694, 110, 176, 10);
@@ -450,7 +436,7 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
   }
 
   const textFill = isLightKit ? '#070B12' : '#FFFFFF';
-  const haloColor = isLightKit ? 'rgba(255,255,255,0.85)' : 'rgba(5,9,15,0.92)';
+  const haloColor = isLightKit ? 'rgba(255,255,255,0.88)' : 'rgba(5,9,15,0.92)';
   const label = (profile.shirtName || profile.name).toUpperCase().slice(0, 14);
   const nameFontPx = label.length >= 11 ? 17 : label.length >= 8 ? 20 : 23;
   ctx.font = `900 ${nameFontPx}px "Barlow Condensed", "Impact", "Arial Black", sans-serif`;
@@ -470,6 +456,49 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
   ctx.strokeText(numStr, centerX, 796, 102);
   ctx.fillStyle = textFill;
   ctx.fillText(numStr, centerX, 796, 102);
+}
+
+function createJerseyStripTexture(profile: PlayerProfile, pesKitId: PesKitId): THREE.CanvasTexture {
+  const S = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  const { jerseyPrimary, jerseySecondary, jerseyAccent } = profile.appearance;
+
+  const paintProceduralBase = (): boolean => {
+    ctx.fillStyle = jerseyPrimary;
+    ctx.fillRect(0, 0, S, S);
+    const { kitPattern } = profile.appearance;
+    const isBarcaClub = /barcelona|barça/i.test(profile.clubName || '');
+    const useStripes = kitPattern ? kitPattern === 'stripes' : profile.position !== 'GK' && isBarcaClub;
+    const useSash = kitPattern === 'sash';
+    const useHoops = kitPattern === 'hoops';
+
+    if (useStripes) {
+      ctx.fillStyle = jerseySecondary;
+      for (let x = 0; x < S; x += 48) ctx.fillRect(x, 0, 22, S);
+    } else if (useHoops) {
+      ctx.fillStyle = jerseySecondary;
+      for (let y = 0; y < S; y += 96) ctx.fillRect(0, y, S, 42);
+    } else if (useSash) {
+      ctx.fillStyle = jerseySecondary;
+      ctx.beginPath();
+      ctx.moveTo(0, 660);
+      ctx.lineTo(S, 300);
+      ctx.lineTo(S, S);
+      ctx.lineTo(0, S);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = jerseySecondary;
+      ctx.fillRect(0, 0, S, 76);
+      ctx.fillRect(0, 932, S, 92);
+      ctx.fillStyle = jerseyAccent;
+      ctx.fillRect(0, 76, S, 18);
+    }
+    return Boolean(useStripes || useHoops || useSash);
+  };
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.flipY = false;
@@ -477,6 +506,63 @@ function createJerseyStripTexture(profile: PlayerProfile): THREE.CanvasTexture {
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = 8;
+
+  const paintWithPesKit = (img: HTMLImageElement | null) => {
+    if (img) {
+      ctx.drawImage(img, 0, 0, S, S);
+      drawBackNameAndNumber(ctx, profile, LIGHT_PES_KITS.has(pesKitId), false);
+    } else {
+      const hasPattern = paintProceduralBase();
+      const lum = hexLuminance(jerseyPrimary);
+      const secLum = hexLuminance(jerseySecondary);
+      const isLightKit = lum > 0.56 || (lum > 0.45 && secLum > 0.52);
+      drawBackNameAndNumber(ctx, profile, isLightKit, hasPattern);
+    }
+    tex.needsUpdate = true;
+  };
+
+  const jerseyUrl = `/textures/kits/${pesKitId}_jersey.jpg`;
+  const loaded = pesKitLoadedImages.get(jerseyUrl);
+  if (loaded) {
+    paintWithPesKit(loaded);
+  } else {
+    paintWithPesKit(null);
+    loadPesKitImage(jerseyUrl).then((img) => {
+      if (img) paintWithPesKit(img);
+    });
+  }
+
+  return tex;
+}
+
+function createPesKitPartTexture(url: string, fallbackHex: string): THREE.CanvasTexture {
+  const S = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+
+  const loaded = pesKitLoadedImages.get(url);
+  if (loaded) {
+    ctx.drawImage(loaded, 0, 0, S, S);
+    tex.needsUpdate = true;
+  } else {
+    ctx.fillStyle = fallbackHex;
+    ctx.fillRect(0, 0, S, S);
+    tex.needsUpdate = true;
+    loadPesKitImage(url).then((img) => {
+      if (img) {
+        ctx.drawImage(img, 0, 0, S, S);
+        tex.needsUpdate = true;
+      }
+    });
+  }
   return tex;
 }
 
@@ -670,11 +756,13 @@ export class PlayerRig {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
           mesh.geometry?.dispose();
-          if (Array.isArray(mesh.material)) {
-            mesh.material.forEach((m) => m.dispose());
-          } else {
-            mesh.material?.dispose();
-          }
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => {
+            if (!m) return;
+            const std = m as THREE.MeshStandardMaterial;
+            if (std.map) std.map.dispose();
+            m.dispose();
+          });
         }
       });
     }
@@ -789,7 +877,16 @@ export class PlayerRig {
     this.fallbackCapsule.visible = false;
 
     const cloned = cloneSkeleton(templateScene) as THREE.Group;
-    const jerseyTex = createJerseyStripTexture(this.profile);
+    const pesKitId = resolvePesKitKey(this.profile);
+    const jerseyTex = createJerseyStripTexture(this.profile, pesKitId);
+    const shortsTex = createPesKitPartTexture(
+      `/textures/kits/${pesKitId}_shorts.jpg`,
+      this.profile.appearance.shortsHex,
+    );
+    const socksTex = createPesKitPartTexture(
+      `/textures/kits/${pesKitId}_socks.jpg`,
+      this.profile.appearance.socksHex,
+    );
     const bodyTex = createPlayerBodyTexture(this.profile);
 
     cloned.traverse((obj) => {
@@ -808,14 +905,14 @@ export class PlayerRig {
         });
       } else if (name === 'Player_Shorts') {
         mesh.material = new THREE.MeshStandardMaterial({
-          color: this.profile.appearance.shortsHex,
-          roughness: 0.66,
+          map: shortsTex,
+          roughness: 0.64,
           metalness: 0.03,
         });
       } else if (name === 'Player_Socks') {
         mesh.material = new THREE.MeshStandardMaterial({
-          color: this.profile.appearance.socksHex,
-          roughness: 0.72,
+          map: socksTex,
+          roughness: 0.70,
           metalness: 0.02,
         });
       } else if (name === 'Ch38_Shoes') {

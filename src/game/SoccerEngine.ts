@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AssetLoader, HeadVariantKey, PlayerTemplateAsset } from './AssetLoader';
 import { AudioEngine } from './AudioEngine';
-import { computeBallAirAccel } from './BallAerodynamics';
+import { applyShotDistanceDispersion, computeBallAirAccel } from './BallAerodynamics';
 import { CommentaryEngine } from './CommentaryEngine';
 import { GamepadManager } from './GamepadManager';
 import { GoalkeeperController } from './GoalkeeperAI';
@@ -861,6 +861,11 @@ export class SoccerEngine {
       this.assetLoader.loadStadiumBowlModel().then((stadiumBowl) => {
         if (this.disposed || !stadiumBowl) return;
         this.stadium.attachStadiumBowlModel(stadiumBowl);
+      });
+
+      this.assetLoader.loadGoalAsset().then((goalAsset) => {
+        if (this.disposed || !goalAsset) return;
+        this.stadium.attachGoalAsset(goalAsset);
       });
 
       this.assetLoader.loadSkillArenaAssets().then((skillAssets) => {
@@ -3828,12 +3833,17 @@ export class SoccerEngine {
 
     const input = this.getInputMoveDir();
     const steer = Math.abs(input.x) > 0.1 ? input.x : this.mouseSteerX;
-    const goalTargetX = THREE.MathUtils.clamp(
+    const aimX = THREE.MathUtils.clamp(
       steer * PITCH.GOAL_HALF_WIDTH * 0.92,
       -PITCH.GOAL_HALF_WIDTH + 0.35,
       PITCH.GOAL_HALF_WIDTH - 0.35,
     );
-    const goalTargetY = THREE.MathUtils.clamp(0.45 + power * 2.1, 0.4, PITCH.GOAL_HEIGHT - 0.28);
+    const aimY = THREE.MathUtils.clamp(0.45 + power * 2.1, 0.4, PITCH.GOAL_HEIGHT - 0.28);
+    const rawDist = Math.hypot(aimX - this.physics.ballPos.x, -PITCH.HALF_LENGTH - this.physics.ballPos.z);
+    const scattered = { x: aimX, y: aimY };
+    applyShotDistanceDispersion(aimX, aimY, rawDist, power, 90, scattered, false);
+    const goalTargetX = scattered.x;
+    const goalTargetY = scattered.y;
     const target = this._v1.set(goalTargetX, goalTargetY, -PITCH.HALF_LENGTH);
     const dir = target.sub(this.physics.ballPos);
     const dist = Math.max(3.5, dir.length());
@@ -4350,15 +4360,28 @@ export class SoccerEngine {
     const longRange = THREE.MathUtils.clamp((shotDist2D - 22) / 30, 0, 1);
 
     const finesseCornerSign = hasStickAim ? Math.sign(input.x) : fp.pos.x > 0 ? -1 : 1;
-    const rawTargetX = (steerX + (finesse ? finesseCornerSign * 0.78 : 0)) * (1 - longRange * 0.25);
-    const goalTargetX = THREE.MathUtils.clamp(
+    const rawTargetX = (steerX + (finesse ? finesseCornerSign * 0.78 : 0)) * (1 - longRange * 0.22);
+    const aimTargetX = THREE.MathUtils.clamp(
       rawTargetX,
       -this.activePitch.GOAL_HALF_WIDTH + 0.28,
       this.activePitch.GOAL_HALF_WIDTH - 0.28,
     );
-    const goalTargetY = isChip
+    const aimTargetY = isChip
       ? THREE.MathUtils.clamp(1.65 + power * 0.95, 1.45, this.activePitch.GOAL_HEIGHT - 0.32)
       : THREE.MathUtils.clamp(0.42 + power * 1.98, 0.34, this.activePitch.GOAL_HEIGHT - 0.28);
+
+    const dispersedTarget = { x: aimTargetX, y: aimTargetY };
+    applyShotDistanceDispersion(
+      aimTargetX,
+      aimTargetY,
+      shotDist2D,
+      power,
+      prof.stats.shooting,
+      dispersedTarget,
+      isChip,
+    );
+    const goalTargetX = dispersedTarget.x;
+    const goalTargetY = dispersedTarget.y;
 
     const target = this._v1.set(goalTargetX, goalTargetY, -this.activePitch.HALF_LENGTH);
     const dir = target.sub(this.physics.ballPos);
