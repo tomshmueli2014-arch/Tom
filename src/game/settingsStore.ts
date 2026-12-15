@@ -1,10 +1,16 @@
 import {
   AIDifficulty,
   CameraMode,
+  PlayerId,
   PracticeDrill,
   SquadSource,
   StadiumAtmosphere,
 } from './types';
+
+export type ResolutionScaleSetting = 'auto' | '720p' | '1080p' | '1440p' | '4k';
+export type ShadowsQualitySetting = 'auto' | 'off' | 'medium' | 'high';
+export type CrowdQualitySetting = 'auto' | 'off' | 'low' | 'medium' | 'high';
+export type GrassBladesSetting = 'auto' | 'on' | 'off';
 
 export interface UserSettings {
   cameraMode: CameraMode;
@@ -12,12 +18,17 @@ export interface UserSettings {
   atmosphere: StadiumAtmosphere;
   matchDurationSec: number;
   practiceDrill: PracticeDrill;
+  practicePlayerId: PlayerId;
   squadSource: SquadSource;
   muted: boolean;
   commentaryEnabled: boolean;
   touchControlsMode: 'auto' | 'on' | 'off';
   swipeCurveSensitivity: 'standard' | 'high';
   showControlsHint: boolean;
+  resolutionScale: ResolutionScaleSetting;
+  shadowsQuality: ShadowsQualitySetting;
+  crowdQuality: CrowdQualitySetting;
+  grassBladesQuality: GrassBladesSetting;
 }
 
 const STORAGE_KEY = 'sl27_user_settings_v1';
@@ -28,12 +39,17 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   atmosphere: 'night',
   matchDurationSec: 180,
   practiceDrill: 'freekick',
+  practicePlayerId: 'messi',
   squadSource: 'legends',
   muted: false,
   commentaryEnabled: true,
   touchControlsMode: 'on',
   swipeCurveSensitivity: 'standard',
   showControlsHint: true,
+  resolutionScale: 'auto',
+  shadowsQuality: 'auto',
+  crowdQuality: 'auto',
+  grassBladesQuality: 'auto',
 };
 
 export function loadUserSettings(): UserSettings {
@@ -51,6 +67,7 @@ export function loadUserSettings(): UserSettings {
           ? parsed.cameraMode
           : DEFAULT_USER_SETTINGS.cameraMode,
       difficulty:
+        parsed.difficulty === 'beginner' ||
         parsed.difficulty === 'amateur' ||
         parsed.difficulty === 'pro' ||
         parsed.difficulty === 'worldclass'
@@ -77,6 +94,10 @@ export function loadUserSettings(): UserSettings {
         parsed.practiceDrill === 'finesse'
           ? parsed.practiceDrill
           : DEFAULT_USER_SETTINGS.practiceDrill,
+      practicePlayerId:
+        typeof parsed.practicePlayerId === 'string' && parsed.practicePlayerId.trim().length > 0
+          ? parsed.practicePlayerId
+          : DEFAULT_USER_SETTINGS.practicePlayerId,
       squadSource:
         parsed.squadSource === 'legends' || parsed.squadSource === 'club'
           ? parsed.squadSource
@@ -100,6 +121,35 @@ export function loadUserSettings(): UserSettings {
         typeof parsed.showControlsHint === 'boolean'
           ? parsed.showControlsHint
           : DEFAULT_USER_SETTINGS.showControlsHint,
+      resolutionScale:
+        parsed.resolutionScale === 'auto' ||
+        parsed.resolutionScale === '720p' ||
+        parsed.resolutionScale === '1080p' ||
+        parsed.resolutionScale === '1440p' ||
+        parsed.resolutionScale === '4k'
+          ? parsed.resolutionScale
+          : DEFAULT_USER_SETTINGS.resolutionScale,
+      shadowsQuality:
+        parsed.shadowsQuality === 'auto' ||
+        parsed.shadowsQuality === 'off' ||
+        parsed.shadowsQuality === 'medium' ||
+        parsed.shadowsQuality === 'high'
+          ? parsed.shadowsQuality
+          : DEFAULT_USER_SETTINGS.shadowsQuality,
+      crowdQuality:
+        parsed.crowdQuality === 'auto' ||
+        parsed.crowdQuality === 'off' ||
+        parsed.crowdQuality === 'low' ||
+        parsed.crowdQuality === 'medium' ||
+        parsed.crowdQuality === 'high'
+          ? parsed.crowdQuality
+          : DEFAULT_USER_SETTINGS.crowdQuality,
+      grassBladesQuality:
+        parsed.grassBladesQuality === 'auto' ||
+        parsed.grassBladesQuality === 'on' ||
+        parsed.grassBladesQuality === 'off'
+          ? parsed.grassBladesQuality
+          : DEFAULT_USER_SETTINGS.grassBladesQuality,
     };
   } catch {
     return { ...DEFAULT_USER_SETTINGS };

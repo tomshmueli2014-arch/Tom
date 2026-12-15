@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { CareerModeView } from './components/CareerModeView';
 import { FriendMatchModal } from './components/FriendMatchModal';
+import { IntroSplashScreen } from './components/IntroSplashScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { MainMenu, MenuSection } from './components/MainMenu';
 import { MatchHUD } from './components/MatchHUD';
@@ -71,6 +72,10 @@ import {
 import { PLAYERS } from './game/legends';
 import { MultiplayerClient } from './game/MultiplayerClient';
 import { SoccerEngine } from './game/SoccerEngine';
+import {
+  DevicePerformanceProfile,
+  resolveEffectivePerformanceProfile,
+} from './game/devicePerformance';
 import {
   DEFAULT_USER_SETTINGS,
   loadUserSettings,
@@ -181,13 +186,10 @@ export default function App() {
   const [menuDefaultSection, setMenuDefaultSection] = useState<MenuSection>('play');
   const [vsAttackSquadSource, setVsAttackSquadSource] = useState<SquadSource>('legends');
   const [careerCreatorMode, setCareerCreatorMode] = useState<'create' | 'edit' | null>(null);
+  const [showIntro, setShowIntro] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [showUpdateSplash, setShowUpdateSplash] = useState(false);
-  const handleLoadingComplete = useCallback((profile: import('./game/devicePerformance').DevicePerformanceProfile) => {
-    engineRef.current?.applyPerformanceProfile(profile);
-    setIsLoading(false);
-    setShowUpdateSplash(true);
-  }, []);
+  const [basePerfProfile, setBasePerfProfile] = useState<DevicePerformanceProfile | null>(null);
   const [lastMatchReward, setLastMatchReward] = useState<number | null>(null);
   const [lastMatchRankPoints, setLastMatchRankPoints] = useState<number | null>(null);
   const [lastSkillReward, setLastSkillReward] = useState<{
@@ -201,6 +203,28 @@ export default function App() {
   const settingsRef = useRef<UserSettings>(settings);
   settingsRef.current = settings;
   const [selectedStar, setSelectedStar] = useState<LegendId>('messi');
+
+  const handleLoadingComplete = useCallback((profile: DevicePerformanceProfile) => {
+    setBasePerfProfile(profile);
+    engineRef.current?.applyPerformanceProfile(
+      resolveEffectivePerformanceProfile(profile, settingsRef.current),
+    );
+    setIsLoading(false);
+    setShowUpdateSplash(true);
+  }, []);
+
+  useEffect(() => {
+    if (!basePerfProfile) return;
+    engineRef.current?.applyPerformanceProfile(
+      resolveEffectivePerformanceProfile(basePerfProfile, settings),
+    );
+  }, [
+    basePerfProfile,
+    settings.resolutionScale,
+    settings.shadowsQuality,
+    settings.crowdQuality,
+    settings.grassBladesQuality,
+  ]);
 
   const atmosphere = settings.atmosphere;
   const muted = settings.muted;
@@ -633,7 +657,7 @@ export default function App() {
       atmosphere,
       difficulty: settings.difficulty,
       matchDurationSec: 180,
-      selectedStar,
+      selectedStar: settings.practicePlayerId || selectedStar,
       practiceDrill: drill,
       squadSource: 'legends',
       eventType: 'laliga',
@@ -1159,10 +1183,16 @@ export default function App() {
         />
       )}
 
-      {/* Interactive SL 27 Messi World Cup Loading Screen with 0-100% Progress */}
+      {/* Pre-Loading SL SPORTS "It's in the Game" Intro + Messi Loading Screen */}
+      {showIntro && (
+        <IntroSplashScreen
+          initiallyMuted={muted}
+          onComplete={() => setShowIntro(false)}
+        />
+      )}
       <AnimatePresence>
-        {isLoading && <LoadingScreen onComplete={handleLoadingComplete} />}
-        {!isLoading && showUpdateSplash && hud.mode === 'menu' && (
+        {!showIntro && isLoading && <LoadingScreen onComplete={handleLoadingComplete} />}
+        {!showIntro && !isLoading && showUpdateSplash && hud.mode === 'menu' && (
           <UpdateSplashScreen
             onContinue={(target: UpdateShortcutAction) => {
               setShowUpdateSplash(false);

@@ -5,6 +5,7 @@ export interface DevicePerformanceProfile {
   isMobile: boolean;
   isSoftwareGl: boolean;
   maxPixelRatio: number;
+  forcePixelRatio?: boolean;
   shadowsEnabled: boolean;
   shadowMapSize: 512 | 1024;
   crowdDensity: number;
@@ -210,3 +211,75 @@ export function getDowngradedProfile(
   }
   return null;
 }
+
+export function resolveEffectivePerformanceProfile(
+  base: DevicePerformanceProfile,
+  opts: {
+    resolutionScale: 'auto' | '720p' | '1080p' | '1440p' | '4k';
+    shadowsQuality: 'auto' | 'off' | 'medium' | 'high';
+    crowdQuality: 'auto' | 'off' | 'low' | 'medium' | 'high';
+    grassBladesQuality: 'auto' | 'on' | 'off';
+  },
+): DevicePerformanceProfile {
+  let maxPixelRatio = base.maxPixelRatio;
+  let forcePixelRatio = false;
+  if (opts.resolutionScale === '720p') {
+    maxPixelRatio = 0.72;
+    forcePixelRatio = true;
+  } else if (opts.resolutionScale === '1080p') {
+    maxPixelRatio = 1.0;
+    forcePixelRatio = true;
+  } else if (opts.resolutionScale === '1440p') {
+    maxPixelRatio = 1.4;
+    forcePixelRatio = true;
+  } else if (opts.resolutionScale === '4k') {
+    maxPixelRatio = 2.0;
+    forcePixelRatio = true;
+  }
+
+  let shadowsEnabled = base.shadowsEnabled;
+  let shadowMapSize = base.shadowMapSize;
+  if (opts.shadowsQuality === 'off') {
+    shadowsEnabled = false;
+  } else if (opts.shadowsQuality === 'medium') {
+    shadowsEnabled = true;
+    shadowMapSize = 512;
+  } else if (opts.shadowsQuality === 'high') {
+    shadowsEnabled = true;
+    shadowMapSize = 1024;
+  }
+
+  let crowdDensity = base.crowdDensity;
+  let crowdUpdateHz = base.crowdUpdateHz;
+  if (opts.crowdQuality === 'off') {
+    crowdDensity = 0;
+  } else if (opts.crowdQuality === 'low') {
+    crowdDensity = 0.32;
+    crowdUpdateHz = 8;
+  } else if (opts.crowdQuality === 'medium') {
+    crowdDensity = 0.62;
+    crowdUpdateHz = 14;
+  } else if (opts.crowdQuality === 'high') {
+    crowdDensity = 1.0;
+    crowdUpdateHz = 24;
+  }
+
+  let grassBladesEnabled = base.grassBladesEnabled;
+  if (opts.grassBladesQuality === 'on') {
+    grassBladesEnabled = true;
+  } else if (opts.grassBladesQuality === 'off') {
+    grassBladesEnabled = false;
+  }
+
+  return {
+    ...base,
+    maxPixelRatio,
+    forcePixelRatio,
+    shadowsEnabled,
+    shadowMapSize,
+    crowdDensity,
+    crowdUpdateHz,
+    grassBladesEnabled,
+  };
+}
+

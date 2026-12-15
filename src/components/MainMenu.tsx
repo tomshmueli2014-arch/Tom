@@ -11,8 +11,10 @@ import {
   Gem,
   Mic,
   MicOff,
+  Monitor,
   Play,
   RotateCcw,
+  Search,
   Settings,
   Shield,
   ShoppingCart,
@@ -21,6 +23,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  UserCheck,
   UserPlus,
   Users,
   Volume2,
@@ -51,7 +54,13 @@ import {
   syncLaLigaEventState,
 } from '../game/laLigaEvent';
 import { LEGEND_IDS, PACK_POOL_IDS, PLAYERS } from '../game/legends';
-import { UserSettings } from '../game/settingsStore';
+import {
+  CrowdQualitySetting,
+  GrassBladesSetting,
+  ResolutionScaleSetting,
+  ShadowsQualitySetting,
+  UserSettings,
+} from '../game/settingsStore';
 import {
   AIDifficulty,
   CameraMode,
@@ -192,6 +201,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const [section, setSection] = useState<MenuSection>(defaultSection);
   const [packStoreMode, setPackStoreMode] = useState<PackStoreMode>('ultimate');
   const [heroShowcaseId, setHeroShowcaseId] = useState<'vinicius' | LegendId>('vinicius');
+  const [practicePlayerQuery, setPracticePlayerQuery] = useState('');
   const [showControls, setShowControls] = useState(false);
   const [cal, setCal] = useState(() => getCaliforniaDateInfo());
 
@@ -260,7 +270,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       atmosphere,
       difficulty,
       matchDurationSec: modeOverride === 'vs_attack' ? 90 : matchDurationSec,
-      selectedStar,
+      selectedStar: modeOverride === 'practice' ? (settings.practicePlayerId || selectedStar) : selectedStar,
       practiceDrill: drill,
       squadSource: modeOverride === 'practice' ? 'legends' : sq,
       teamSize: resolvedTeamSize,
@@ -740,7 +750,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     Game Settings
                   </h1>
                   <p className="text-xs font-mono-tabular uppercase tracking-wider text-slate-400 mt-1">
-                    Camera View · Difficulty · Match Rules · Controls &amp; Audio
+                    Camera · Difficulty · Resolution &amp; Graphics · Practice Player
                   </p>
                 </div>
               </div>
@@ -833,9 +843,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <p className="text-xs text-slate-400">
                   Controls opponent pressing speed, passing IQ, and goalkeeper dive reactions.
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(
                     [
+                      ['beginner', 'Beginner', 'Easy pace, light pressing & gentle keepers'],
                       ['amateur', 'Amateur', 'Relaxed pressing & forgiving keepers'],
                       ['pro', 'Professional', 'Balanced authentic match pace'],
                       ['worldclass', 'World Class', 'Tight marking & elite reflexes'],
@@ -983,6 +994,101 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Practice Arena Player Selector */}
+                <div className="pt-3 border-t border-white/10 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                      <UserCheck className="w-3.5 h-3.5 text-[#1DF59C]" />
+                      <span>Practice Arena Player</span>
+                    </div>
+                    <div className="relative flex-1 max-w-[200px]">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={practicePlayerQuery}
+                        onChange={(e) => setPracticePlayerQuery(e.target.value)}
+                        placeholder="Filter player..."
+                        className="w-full min-h-[32px] pl-8 pr-2.5 rounded-lg bg-[#0D1E2C] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#1DF59C]"
+                      />
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const currentPractice =
+                      PLAYERS[settings.practicePlayerId] || PLAYERS.messi;
+                    const q = practicePlayerQuery.trim().toLowerCase();
+                    const candidates = Object.values(PLAYERS)
+                      .filter((p) => p.position !== 'GK')
+                      .filter(
+                        (p) =>
+                          !q ||
+                          p.name.toLowerCase().includes(q) ||
+                          p.shirtName.toLowerCase().includes(q) ||
+                          p.clubName.toLowerCase().includes(q) ||
+                          p.position.toLowerCase().includes(q),
+                      )
+                      .sort((a, b) => b.ovr - a.ovr);
+                    return (
+                      <>
+                        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0C2E25] border border-[#1DF59C]/50">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {currentPractice.photoUrl ? (
+                              <img
+                                src={currentPractice.photoUrl}
+                                alt={currentPractice.name}
+                                className="w-9 h-9 rounded-full object-cover object-top border border-[#1DF59C]/60 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-[#1DF59C]/20 flex items-center justify-center font-display font-bold text-xs text-[#1DF59C] shrink-0">
+                                {currentPractice.number}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-display text-sm font-extrabold uppercase text-white truncate">
+                                #{currentPractice.number} {currentPractice.name}
+                              </div>
+                              <div className="text-[11px] font-mono-tabular text-[#1DF59C] truncate">
+                                {currentPractice.position} · OVR {currentPractice.ovr} · PAC {currentPractice.stats.pace} · SHO {currentPractice.stats.shooting}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-[#1DF59C] text-[#03140D] font-mono-tabular text-[10px] font-black uppercase shrink-0">
+                            SELECTED
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-44 overflow-y-auto pr-1">
+                          {candidates.map((p) => {
+                            const active = settings.practicePlayerId === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => onUpdateSettings({ practicePlayerId: p.id })}
+                                className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-2 min-w-0 ${
+                                  active
+                                    ? 'bg-[#0C2E25] border-[#1DF59C] text-white'
+                                    : 'bg-[#0D1E2C] border-white/10 text-slate-200 hover:border-white/25'
+                                }`}
+                              >
+                                <span className="font-mono-tabular text-[11px] font-black text-[#F5D27A] shrink-0">
+                                  {p.ovr}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-bold truncate">{p.shirtName}</div>
+                                  <div className="text-[10px] font-mono-tabular text-slate-400 truncate">
+                                    {p.position} · PAC {p.stats.pace}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
               </section>
 
               {/* Controls, Swipe Spin & Audio */}
@@ -1091,6 +1197,138 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     <Gamepad2 className="w-4 h-4" />
                     <span>{settings.showControlsHint ? 'HUD Hints On' : 'HUD Hints Off'}</span>
                   </button>
+                </div>
+              </section>
+
+              {/* Resolution & Graphics Settings */}
+              <section className="lg:col-span-2 rounded-xl bg-[#091622]/90 border border-white/12 p-5 shadow-xl flex flex-col gap-4">
+                <div className="flex items-center gap-2">
+                  <Monitor className="w-4 h-4 text-[#38BDF8]" />
+                  <h2 className="font-display text-lg font-extrabold uppercase tracking-wide text-white">
+                    Display Resolution &amp; Graphics
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Adjust render sharpness, dynamic shadows, seated crowd density, and 3D pitch grass detail live.
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                      Render Resolution
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['720p', '720p'],
+                          ['1080p', '1080p'],
+                          ['1440p', '1440p'],
+                          ['4k', '4K'],
+                        ] as [ResolutionScaleSetting, string][]
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ resolutionScale: val })}
+                          className={`min-h-[40px] px-1.5 rounded-lg text-xs font-bold font-mono-tabular cursor-pointer transition-colors ${
+                            settings.resolutionScale === val
+                              ? 'bg-[#38BDF8] text-[#041421]'
+                              : 'bg-[#0D1E2C] border border-white/10 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                      Stadium Shadows
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['off', 'Off'],
+                          ['medium', 'Medium'],
+                          ['high', 'High'],
+                        ] as [ShadowsQualitySetting, string][]
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ shadowsQuality: val })}
+                          className={`min-h-[40px] px-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                            settings.shadowsQuality === val
+                              ? 'bg-[#1DF59C] text-[#03140D]'
+                              : 'bg-[#0D1E2C] border border-white/10 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                      Seated Crowd Density
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['off', 'Off'],
+                          ['low', 'Low'],
+                          ['medium', 'Med'],
+                          ['high', 'High'],
+                        ] as [CrowdQualitySetting, string][]
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ crowdQuality: val })}
+                          className={`min-h-[40px] px-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                            settings.crowdQuality === val
+                              ? 'bg-[#1DF59C] text-[#03140D]'
+                              : 'bg-[#0D1E2C] border border-white/10 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                      3D Pitch Grass Blades
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['on', 'Enabled'],
+                          ['off', 'Off'],
+                        ] as [GrassBladesSetting, string][]
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ grassBladesQuality: val })}
+                          className={`min-h-[40px] px-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                            settings.grassBladesQuality === val
+                              ? 'bg-[#1DF59C] text-[#03140D]'
+                              : 'bg-[#0D1E2C] border border-white/10 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </section>
             </div>

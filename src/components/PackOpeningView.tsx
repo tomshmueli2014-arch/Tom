@@ -13,6 +13,8 @@ import {
   Sparkles,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -29,9 +31,9 @@ import {
 } from '../game/clubStore';
 import { PACK_POOL_IDS, PLAYERS } from '../game/legends';
 import { CardTier, PackedCardResult } from '../game/types';
+import { getWalkoutVideoUrlForTier } from '../game/walkoutVideoStore';
 import { ClubCrest, NationFlag } from './ClubFlags';
 import { PlayerCard } from './PlayerCard';
-import { WalkoutAnimStage, WalkoutStage3D } from './WalkoutStage3D';
 
 export type PackStoreMode = 'ultimate' | 'laliga';
 
@@ -53,6 +55,14 @@ export interface PackOpeningViewProps {
   onBackToPlay: () => void;
   onOpenLaLigaEvent?: () => void;
 }
+
+type WalkoutAnimStage =
+  | 'tunnel_charge'
+  | 'tunnel_burst'
+  | 'tease_nation'
+  | 'tease_pos'
+  | 'tease_club'
+  | 'walkout';
 
 type RevealStage = 'store' | WalkoutAnimStage | 'summary';
 
@@ -100,8 +110,9 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
   const [strobeKey, setStrobeKey] = useState(0);
   const [showMoreModal, setShowMoreModal] = useState(false);
   const [countdownSec, setCountdownSec] = useState(35 * 3600 + 28 * 60 + 13);
-  const [stage3dReady, setStage3dReady] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(false);
   const timelineRafRef = useRef<number>(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     setStoreMode(initialMode);
@@ -139,51 +150,68 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
     return ids.map((id) => PLAYERS[id]).filter(Boolean);
   }, [isLaLiga]);
 
-  // Frame-delta-capped sequence clock so WebGL shader compilation never skips tunnel beats
+  // Sync reveal beats directly to the official FC Mobile Ballon d'Or clip (11.35s video + final hold)
   useEffect(() => {
-    if (stage === 'store' || stage === 'summary' || !stage3dReady || !heroCard) return;
+    if (stage === 'store' || stage === 'summary' || !heroCard) return;
 
-    let simTime = 0;
+    let elapsedHold = 0;
     let lastNow = performance.now();
     let firedBurst = false;
     let firedNation = false;
     let firedPos = false;
     let firedClub = false;
     let firedWalkout = false;
+    let walkoutStartedAt = 0;
     const topTier = heroCard.tier;
+
+    const vid = videoRef.current;
+    if (vid) {
+      vid.currentTime = 0;
+      vid.muted = videoMuted;
+      vid.play().catch(() => {
+        if (videoRef.current) {
+          videoRef.current.muted = true;
+          setVideoMuted(true);
+          videoRef.current.play().catch(() => {});
+        }
+      });
+    }
 
     const step = (now: number) => {
       const dt = Math.min(0.15, Math.max(0.004, (now - lastNow) / 1000));
       lastNow = now;
-      simTime += dt;
+      elapsedHold += dt;
 
-      if (!firedBurst && simTime >= 1.15) {
+      const v = videoRef.current;
+      const t = v && !v.paused && v.currentTime > 0 ? v.currentTime : elapsedHold;
+
+      if (!firedBurst && t >= 1.85) {
         firedBurst = true;
         setStage('tunnel_burst');
         setStrobeKey((k) => k + 1);
-        onPlayPackPyroBlast?.();
-      } else if (!firedNation && simTime >= 2.25) {
+      } else if (!firedNation && t >= 4.25) {
         firedNation = true;
         setStage('tease_nation');
         setStrobeKey((k) => k + 1);
         onPlayPackPyroBlast?.();
-      } else if (!firedPos && simTime >= 3.25) {
+      } else if (!firedPos && t >= 6.10) {
         firedPos = true;
         setStage('tease_pos');
         setStrobeKey((k) => k + 1);
         onPlayPackLaserSweep?.();
-      } else if (!firedClub && simTime >= 4.25) {
+      } else if (!firedClub && t >= 7.35) {
         firedClub = true;
         setStage('tease_club');
         setStrobeKey((k) => k + 1);
         onPlayPackPyroBlast?.();
-      } else if (!firedWalkout && simTime >= 5.25) {
+      } else if (!firedWalkout && (t >= 10.30 || (v && v.ended))) {
         firedWalkout = true;
+        walkoutStartedAt = elapsedHold;
         setStage('walkout');
         setStrobeKey((k) => k + 1);
         onPlayPackWalkoutExplosion?.();
         onPlayPackRevealAudio(topTier);
-      } else if (simTime >= 12.25) {
+      } else if (firedWalkout && elapsedHold - walkoutStartedAt >= 5.2) {
         setStage('summary');
         return;
       }
@@ -193,7 +221,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
 
     timelineRafRef.current = requestAnimationFrame(step);
     return () => stopTimeline();
-  }, [stage3dReady, heroCard]);
+  }, [heroCard]);
 
   const startOpening = (count: 1 | 10) => {
     const cards = onOpenDraft(count, storeMode);
@@ -201,7 +229,6 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
     stopTimeline();
     setLastDraftCount(count);
     setPackedCards(cards);
-    setStage3dReady(false);
     setStage('tunnel_charge');
     setStrobeKey((k) => k + 1);
     onPlayPackLaserSweep?.();
@@ -209,11 +236,17 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
 
   const skipToSummary = () => {
     stopTimeline();
-    setStage3dReady(false);
+    if (videoRef.current) {
+      videoRef.current.pause();
+    }
     setStage('summary');
   };
 
   const isATier = heroCard?.tier === 'icon';
+  const isBTier = heroCard?.tier === 'hero';
+  const walkoutVideoSrc = heroCard
+    ? getWalkoutVideoUrlForTier(heroCard.tier)
+    : getWalkoutVideoUrlForTier('gold');
   const tierTheme = isATier
     ? {
         flare: 'from-[#FFE28A]/70 via-[#F5D27A]/35 to-transparent',
@@ -221,24 +254,24 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
         text: 'text-[#FFE28A]',
         accent: '#F5D27A',
         glow: 'rgba(245,210,122,0.75)',
-        bookTitle: isLaLiga ? 'LA LIGA · POOL A WALKOUT' : 'GOLDEN LIGHT · POOL A ICON',
+        bookTitle: isLaLiga ? 'LA LIGA · POOL A GOLD' : 'GOLDEN SHINE · POOL A ICON',
       }
-    : heroCard?.tier === 'hero'
+    : isBTier
     ? {
-        flare: 'from-[#FF4D8D]/60 via-[#38BDF8]/30 to-transparent',
-        ring: 'border-[#FF4D8D]',
-        text: 'text-[#FF6BA3]',
-        accent: '#FF4D8D',
-        glow: 'rgba(255,77,141,0.55)',
-        bookTitle: 'NEON TUNNEL · POOL B HERO',
+        flare: 'from-[#FF3B5C]/70 via-[#DC2626]/35 to-transparent',
+        ring: 'border-[#FF3B5C]',
+        text: 'text-[#FF6B81]',
+        accent: '#FF3B5C',
+        glow: 'rgba(255,59,92,0.68)',
+        bookTitle: isLaLiga ? 'LA LIGA · POOL B RED' : 'CRIMSON SHINE · POOL B HERO',
       }
     : {
-        flare: 'from-[#00E072]/50 via-[#38BDF8]/25 to-transparent',
-        ring: 'border-[#00E072]',
-        text: 'text-[#00E072]',
-        accent: '#00E072',
-        glow: 'rgba(0,224,114,0.5)',
-        bookTitle: 'EMERALD FLARE · DRAFT SIGNING',
+        flare: 'from-[#FFFFFF]/55 via-[#CBD5E1]/25 to-transparent',
+        ring: 'border-[#E2E8F0]',
+        text: 'text-[#F8FAFC]',
+        accent: '#E2E8F0',
+        glow: 'rgba(226,232,240,0.55)',
+        bookTitle: 'SILVER SHINE · DRAFT SIGNING',
       };
 
   return (
@@ -559,36 +592,48 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
       )}
 
       {/* =================================================================== */}
-      {/* 3D STADIUM TUNNEL & BALLON D'OR WALKOUT ARENA (Pool A / Pool B)      */}
+      {/* OFFICIAL FC MOBILE BALLON D'OR VIDEO WALKOUT + DYNAMIC OVERLAYS     */}
       {/* =================================================================== */}
       {stage !== 'store' && stage !== 'summary' && heroCard && (
         <div className="relative flex-1 min-h-[460px] rounded-2xl bg-[#05070C] border-2 border-white/20 overflow-hidden flex items-center justify-center shadow-[inset_0_0_90px_rgba(0,0,0,0.95)]">
-          {/* Continuous Three.js 3D Tunnel + Ballon d'Or Trophy + Star Walkout Celebration */}
-          <div className="absolute inset-0 z-0">
-            <WalkoutStage3D
-              tier={heroCard.tier}
-              profile={heroCard.player}
-              stage={stage}
-              isBallonDor={heroCard.tier === 'icon' || isLaLiga}
-              onFirstFrame={() => setStage3dReady(true)}
-            />
-          </div>
+          {/* Official FC Mobile Ballon d'Or Walkout Video (Gold A-tier / Red B-tier / White C-tier book shine, Messi/CAM removed) */}
+          <video
+            ref={videoRef}
+            key={`${heroCard.player.id}-${heroCard.tier}`}
+            src={walkoutVideoSrc}
+            autoPlay
+            playsInline
+            muted={videoMuted}
+            className="absolute inset-0 z-0 w-full h-full object-cover"
+          />
 
-          {/* Crisp Strobe Flash Overlay (zero backdrop-blur) */}
+          {/* Subtle Stage Vignette for Dynamic Flag / Position / Club / Card Readability */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 z-10 transition-opacity duration-200 ${
+              stage === 'tease_nation' || stage === 'tease_pos' || stage === 'tease_club'
+                ? 'bg-[radial-gradient(circle_at_48%_50%,rgba(10,8,4,0.72)_0%,rgba(10,8,4,0.36)_34%,rgba(4,4,6,0.35)_100%)]'
+                : stage === 'walkout'
+                ? 'bg-[radial-gradient(circle_at_50%_54%,rgba(8,6,3,0.72)_0%,rgba(10,8,4,0.45)_38%,rgba(4,4,6,0.32)_100%)]'
+                : 'bg-[radial-gradient(circle_at_50%_50%,transparent_55%,rgba(4,4,6,0.28)_100%)]'
+            }`}
+          />
+
+          {/* Crisp Strobe Flash Overlay */}
           <motion.div
             key={`strobe-${strobeKey}`}
             initial={{ opacity: 0 }}
             animate={{
               opacity:
                 stage === 'walkout'
-                  ? [0.9, 0, 0.7, 0, 0.45, 0]
+                  ? [0.75, 0, 0.4, 0]
                   : stage === 'tunnel_burst'
-                  ? [0.85, 0.15, 0.5, 0]
-                  : [0.45, 0],
+                  ? [0.65, 0.08, 0]
+                  : [0.25, 0],
             }}
-            transition={{ duration: stage === 'walkout' ? 0.5 : 0.3, ease: 'linear' }}
+            transition={{ duration: stage === 'walkout' ? 0.45 : 0.25, ease: 'linear' }}
             className={`pointer-events-none absolute inset-0 z-30 ${
-              isATier ? 'bg-[#FFE28A]' : 'bg-white'
+              isATier ? 'bg-[#FFE28A]' : isBTier ? 'bg-[#FF3B5C]' : 'bg-white'
             }`}
           />
 
@@ -622,126 +667,103 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
             </div>
           )}
 
-          {/* Top Branding & Skip Controls (no backdrop-blur over WebGL) */}
-          <div className="absolute top-4 left-5 z-30 flex items-center gap-2">
+          {/* Top Branding & Audio / Skip Controls (also cleanly covers top-right clip pill) */}
+          <div className="absolute top-3 left-4 right-3 z-30 flex items-center justify-between gap-2">
             <span
               className={`px-3 py-1 rounded border font-mono-tabular text-xs font-black tracking-widest uppercase shadow-md ${
                 isATier
-                  ? 'bg-[#1D1406]/90 border-[#F5D27A]/70 text-[#FFE28A]'
-                  : heroCard.tier === 'hero'
-                  ? 'bg-[#200A1B]/90 border-[#FF4D8D]/70 text-[#FF85B8]'
-                  : 'bg-[#071812]/90 border-[#00E072]/70 text-[#00E072]'
+                  ? 'bg-[#1D1406]/92 border-[#F5D27A]/70 text-[#FFE28A]'
+                  : isBTier
+                  ? 'bg-[#26090F]/92 border-[#FF3B5C]/75 text-[#FF8599]'
+                  : 'bg-[#0C121D]/92 border-[#E2E8F0]/60 text-[#F8FAFC]'
               }`}
             >
-              {isLaLiga ? 'LA LIGA DRAFT' : 'LEGENDS DRAFT'} · {tierTheme.bookTitle} ({lastDraftCount}x)
+              {isLaLiga ? 'LA LIGA DRAFT' : 'BALLON D’OR WALKOUT'} · {tierTheme.bookTitle} ({lastDraftCount}x)
             </span>
-          </div>
 
-          <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={skipToSummary}
-              className="min-h-[38px] px-4 py-1.5 rounded-lg bg-[#0D131F]/95 border border-white/25 text-xs font-bold uppercase tracking-wider text-white hover:border-[#00E072] cursor-pointer shadow-lg"
-            >
-              Skip Walkout →
-            </button>
-            <button
-              type="button"
-              onClick={onBackToPlay}
-              title="Back to Home"
-              aria-label="Back to Home"
-              className="w-9 h-9 rounded-lg bg-[#0D131F]/95 border border-white/25 text-white hover:border-white/55 flex items-center justify-center cursor-pointer shadow-lg"
-            >
-              <Home className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* 3D STAGE HUD OVERLAY BEATS */}
-          <AnimatePresence>
-            {/* BEAT 1: TUNNEL CHARGE & BALLON D'OR / NEON DOOR SEAL */}
-            {(stage === 'tunnel_charge' || stage === 'tunnel_burst') && (
-              <motion.div
-                key={stage}
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 1.06 }}
-                transition={{ duration: 0.2 }}
-                className="pointer-events-none relative z-20 mt-44 sm:mt-52 flex flex-col items-center text-center px-4"
+            <div className="flex items-center gap-2 bg-[#07080D]/90 p-1 rounded-xl border border-white/15 shadow-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextMuted = !videoMuted;
+                  setVideoMuted(nextMuted);
+                  if (videoRef.current) videoRef.current.muted = nextMuted;
+                }}
+                aria-label={videoMuted ? 'Unmute Video' : 'Mute Video'}
+                className="w-9 h-9 rounded-lg bg-[#0D131F] border border-white/25 text-white hover:border-white/55 flex items-center justify-center cursor-pointer"
               >
-                <div
-                  className={`px-5 py-2 rounded-lg border-2 bg-[#070A12]/88 shadow-2xl ${
-                    isATier
-                      ? 'border-[#F5D27A] text-[#FFE28A]'
-                      : heroCard.tier === 'hero'
-                      ? 'border-[#FF4D8D] text-[#FF85B8]'
-                      : 'border-[#00E072] text-[#00E072]'
-                  }`}
-                >
-                  <div className="font-display text-2xl sm:text-4xl font-black uppercase tracking-widest leading-none">
-                    {stage === 'tunnel_charge'
-                      ? isATier
-                        ? "BALLON D'OR GOLDEN TUNNEL"
-                        : heroCard.tier === 'hero'
-                        ? 'NEON HERO TUNNEL CHARGING'
-                        : 'STADIUM TUNNEL OPENING'
-                      : isATier
-                      ? '★ POOL A ICON UNLOCKED ★'
-                      : heroCard.tier === 'hero'
-                      ? '★ POOL B HERO FLARE ★'
-                      : '★ GOLD WALKOUT FLARE ★'}
-                  </div>
-                </div>
-              </motion.div>
-            )}
+                {videoMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
 
-            {/* BEAT 2: NATION FLAG REVEAL */}
+              <button
+                type="button"
+                onClick={skipToSummary}
+                className="min-h-[36px] px-4 py-1.5 rounded-lg bg-[#0D131F] border border-white/25 text-xs font-bold uppercase tracking-wider text-white hover:border-[#00E072] cursor-pointer"
+              >
+                Skip Walkout →
+              </button>
+              <button
+                type="button"
+                onClick={onBackToPlay}
+                title="Back to Home"
+                aria-label="Back to Home"
+                className="w-9 h-9 rounded-lg bg-[#0D131F] border border-white/25 text-white hover:border-white/55 flex items-center justify-center cursor-pointer"
+              >
+                <Home className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* DYNAMIC PLAYER-MATCHED OVERLAYS REPLACING THE FLAG, POSITION, CLUB & CARD IN THE VIDEO */}
+          <AnimatePresence>
+            {/* BEAT 2: PULLED PLAYER'S NATION FLAG OVER THE TROPHY */}
             {stage === 'tease_nation' && (
               <motion.div
                 key="nation"
-                initial={{ y: 36, scale: 0.85, opacity: 0 }}
-                animate={{ y: 0, scale: 1, opacity: 1 }}
-                exit={{ y: -25, opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                className="pointer-events-none relative z-20 flex flex-col items-center text-center"
+                initial={{ scale: 0.78, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.9, opacity: 0 }}
+                transition={{ duration: 0.22 }}
+                className="pointer-events-none relative z-20 px-9 py-6 rounded-full bg-[radial-gradient(circle,rgba(18,13,5,0.96)_58%,rgba(18,13,5,0.8)_82%,transparent_100%)] flex flex-col items-center text-center"
               >
                 <div
-                  className={`px-3 py-1 rounded bg-black/75 border border-white/15 text-xs sm:text-sm font-mono-tabular uppercase tracking-[0.3em] ${tierTheme.text} font-black`}
+                  className={`px-3 py-0.5 rounded bg-black/75 border border-[#F5D27A]/40 text-xs font-mono-tabular uppercase tracking-[0.28em] ${tierTheme.text} font-black`}
                 >
-                  {isATier ? 'POOL A · GOLDEN ICON' : heroCard.tier === 'hero' ? 'POOL B · HERO' : 'DRAFT SIGNING'}
+                  {isATier ? 'BALLON D’OR · NATION' : heroCard.tier === 'hero' ? 'POOL B · NATION' : 'SIGNING · NATION'}
                 </div>
-                <div className="mt-4">
+                <div className="mt-3">
                   <NationFlag
                     nationality={heroCard.player.nationality}
                     size="lg"
-                    className="shadow-[0_0_45px_rgba(255,255,255,0.55)] ring-4 ring-white/50"
+                    className="shadow-[0_0_45px_rgba(255,215,120,0.6)] ring-4 ring-[#F5D27A]/70"
                   />
                 </div>
-                <div className="font-display text-5xl sm:text-7xl font-black uppercase tracking-tight text-white mt-4 leading-none drop-shadow-[0_6px_24px_rgba(0,0,0,0.95)]">
+                <div className="font-display text-5xl sm:text-6xl font-black uppercase tracking-tight text-white mt-3 leading-none drop-shadow-[0_6px_24px_rgba(0,0,0,0.95)]">
                   {heroCard.player.nationality}
                 </div>
               </motion.div>
             )}
 
-            {/* BEAT 3: POSITION + HUGE OVR */}
+            {/* BEAT 3: PULLED PLAYER'S POSITION & OVR OVER THE TROPHY */}
             {stage === 'tease_pos' && (
               <motion.div
                 key="pos"
-                initial={{ scale: 1.32, opacity: 0 }}
+                initial={{ scale: 1.25, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.85, opacity: 0 }}
+                exit={{ scale: 0.88, opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="pointer-events-none relative z-20 text-center"
+                className="pointer-events-none relative z-20 px-14 py-8 rounded-full bg-[radial-gradient(circle,rgba(18,13,5,0.96)_58%,rgba(18,13,5,0.8)_82%,transparent_100%)] text-center"
               >
-                <div className="px-4 py-1 rounded bg-black/70 inline-block text-xs sm:text-sm font-mono-tabular uppercase tracking-[0.28em] text-slate-200 font-bold">
+                <div className="px-4 py-0.5 rounded bg-black/75 inline-block text-xs sm:text-sm font-mono-tabular uppercase tracking-[0.28em] text-slate-200 font-bold">
                   {heroCard.player.nationality.toUpperCase()}
                 </div>
                 <div
-                  className={`font-display text-8xl sm:text-[138px] font-black leading-none mt-2 ${
+                  className={`font-display text-8xl sm:text-[138px] font-black leading-none mt-1 ${
                     isATier
                       ? 'text-[#FFE28A] drop-shadow-[0_0_45px_rgba(245,210,122,0.9)]'
-                      : heroCard.tier === 'hero'
-                      ? 'text-[#FF6BA3] drop-shadow-[0_0_40px_rgba(255,77,141,0.85)]'
-                      : 'text-[#00E072] drop-shadow-[0_0_40px_rgba(0,224,114,0.8)]'
+                      : isBTier
+                      ? 'text-[#FF4D6A] drop-shadow-[0_0_40px_rgba(255,59,92,0.88)]'
+                      : 'text-[#F8FAFC] drop-shadow-[0_0_40px_rgba(255,255,255,0.75)]'
                   }`}
                 >
                   {heroCard.player.position}
@@ -752,44 +774,74 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
               </motion.div>
             )}
 
-            {/* BEAT 4: CLUB CREST */}
+            {/* BEAT 4: PULLED PLAYER'S CLUB CREST OVER THE TROPHY */}
             {stage === 'tease_club' && (
               <motion.div
                 key="club"
-                initial={{ scale: 0.78, y: 28, opacity: 0 }}
-                animate={{ scale: 1, y: 0, opacity: 1 }}
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                className="pointer-events-none relative z-20 flex flex-col items-center text-center"
+                transition={{ duration: 0.22 }}
+                className="pointer-events-none relative z-20 px-12 py-8 rounded-full bg-[radial-gradient(circle,rgba(18,13,5,0.96)_58%,rgba(18,13,5,0.8)_82%,transparent_100%)] flex flex-col items-center text-center"
               >
-                <div className="px-4 py-1 rounded bg-black/75 text-xs sm:text-sm font-mono-tabular uppercase tracking-[0.28em] text-slate-200 font-bold">
-                  {heroCard.player.position} · {heroCard.player.ovr} OVR · CLUB CREST
+                <div className="px-4 py-0.5 rounded bg-black/75 text-xs sm:text-sm font-mono-tabular uppercase tracking-[0.28em] text-slate-200 font-bold">
+                  {heroCard.player.position} · {heroCard.player.ovr} OVR · CLUB
                 </div>
-                <div className="mt-4">
+                <div className="mt-3">
                   <ClubCrest
                     clubName={heroCard.player.clubName}
                     tier={heroCard.tier}
                     size="lg"
                   />
                 </div>
-                <div className="font-display text-4xl sm:text-6xl font-black uppercase tracking-tight text-white mt-4 leading-none drop-shadow-[0_6px_25px_rgba(0,0,0,0.95)]">
+                <div className="font-display text-4xl sm:text-6xl font-black uppercase tracking-tight text-white mt-3 leading-none drop-shadow-[0_6px_25px_rgba(0,0,0,0.95)]">
                   {heroCard.player.clubName}
                 </div>
               </motion.div>
             )}
 
-            {/* BEAT 5: 3D PLAYER WALKOUT & CELEBRATION ON LEFT + CARD ON RIGHT */}
+            {/* BEAT 5: PULLED PLAYER PORTRAIT + NAME + CARD REPLACING THE STAGE CARD */}
             {stage === 'walkout' && (
               <motion.div
                 key="walkout"
-                initial={{ x: 42, scale: 0.9, opacity: 0 }}
-                animate={{ x: 0, scale: 1, opacity: 1 }}
-                transition={{ duration: 0.28, ease: 'easeOut' }}
-                className="relative z-20 w-full h-full flex items-center justify-end pr-6 sm:pr-14 pt-8"
+                initial={{ scale: 0.88, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.3, ease: 'easeOut' }}
+                className="relative z-20 w-full h-full flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-10 px-5 sm:px-10 pt-14 pb-4"
               >
-                <div className="flex flex-col items-center gap-2">
+                {/* Pulled Player Cutout & Nameplate */}
+                <div className="flex flex-col items-center sm:items-end text-center sm:text-right max-w-sm">
+                  {heroCard.player.photoUrl && (
+                    <motion.img
+                      initial={{ y: 28, opacity: 0 }}
+                      animate={{ y: 0, opacity: 1 }}
+                      transition={{ duration: 0.32, ease: 'easeOut' }}
+                      src={heroCard.player.photoUrl}
+                      alt={heroCard.player.name}
+                      className="h-44 sm:h-64 w-auto object-contain drop-shadow-[0_18px_36px_rgba(0,0,0,0.95)]"
+                    />
+                  )}
+                  <div className="mt-2 px-5 py-2.5 rounded-xl bg-[#090704]/95 border-2 border-[#F5D27A]/75 shadow-[0_16px_45px_rgba(0,0,0,0.95)]">
+                    <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 text-xs font-mono-tabular font-black uppercase tracking-widest text-[#FFE28A]">
+                      <span>{heroCard.player.ovr} OVR</span>
+                      <span>·</span>
+                      <span>{heroCard.player.position}</span>
+                      <span>·</span>
+                      <span>{heroCard.player.nationality}</span>
+                    </div>
+                    <div className="font-display text-3xl sm:text-5xl font-black uppercase tracking-tight text-white leading-none mt-1">
+                      #{heroCard.player.number} {heroCard.player.name}
+                    </div>
+                    <div className="text-xs font-mono-tabular uppercase tracking-widest text-slate-300 mt-1">
+                      {heroCard.player.clubName}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Centered Pedestal Replacement Card + Continue */}
+                <div className="flex flex-col items-center gap-2 shrink-0 px-5 py-3 rounded-2xl bg-[#080603]/92 border border-[#F5D27A]/50 shadow-[0_24px_70px_rgba(0,0,0,0.98)]">
                   <div
-                    className={`px-3.5 py-1 rounded bg-black/85 border border-white/20 text-xs sm:text-sm font-mono-tabular uppercase tracking-[0.24em] ${tierTheme.text} font-black`}
+                    className={`px-3.5 py-1 rounded bg-black/88 border border-white/25 text-xs font-mono-tabular uppercase tracking-[0.24em] ${tierTheme.text} font-black`}
                   >
                     {heroCard.draftBadge
                       ? `★ ${heroCard.draftBadge} ★`
@@ -797,7 +849,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                       ? '★ NEW CLUB WALKOUT! ★'
                       : '★ WALKOUT SIGNING ★'}
                   </div>
-                  <div className="relative shadow-[0_24px_65px_rgba(0,0,0,0.95)]">
+                  <div className="relative">
                     <PlayerCard
                       player={heroCard.player}
                       size="lg"
@@ -809,7 +861,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                   <button
                     type="button"
                     onClick={skipToSummary}
-                    className="mt-1 px-4 py-1.5 rounded-lg bg-[#00E072] hover:bg-[#19f487] text-[#05120B] font-display text-sm font-black uppercase tracking-wider cursor-pointer shadow-lg"
+                    className="mt-1 px-6 py-2 rounded-lg bg-[#00E072] hover:bg-[#19f487] text-[#05120B] font-display text-sm font-black uppercase tracking-wider cursor-pointer shadow-lg"
                   >
                     Continue →
                   </button>

@@ -493,23 +493,12 @@ export class AssetLoader {
         }
       });
 
-      const foundSkinned = skinned as THREE.SkinnedMesh | null;
-      const foundMesh = fallbackMesh as THREE.Mesh | null;
-      const targetMesh: THREE.Mesh | null = foundSkinned ?? foundMesh;
-      if (!targetMesh) return null;
+      const relaxObj = gltf.scene.getObjectByName('Seated_Relaxed') as THREE.Mesh | undefined;
+      const cheerObj = gltf.scene.getObjectByName('Seated_Cheering') as THREE.Mesh | undefined;
 
-      let map: THREE.Texture | null = null;
-      const mat = Array.isArray(targetMesh.material)
-        ? targetMesh.material[0]
-        : targetMesh.material;
-      if (mat && (mat as THREE.MeshStandardMaterial).map) {
-        map = (mat as THREE.MeshStandardMaterial).map!;
-        map.colorSpace = THREE.SRGBColorSpace;
-      }
-
-      const bakeMeshGeometry = (): THREE.BufferGeometry => {
+      const bakeSingleMesh = (mesh: THREE.Mesh, isPreSeated: boolean): THREE.BufferGeometry => {
         gltf.scene.updateMatrixWorld(true);
-        const src = targetMesh.geometry;
+        const src = mesh.geometry;
         const posAttr = src.attributes.position as THREE.BufferAttribute;
         const baked = new THREE.BufferGeometry();
         if (src.index) baked.setIndex(src.index.clone());
@@ -517,19 +506,22 @@ export class AssetLoader {
 
         const outPos = new Float32Array(posAttr.count * 3);
         const v = new THREE.Vector3();
-        if (foundSkinned) {
-          foundSkinned.skeleton.update();
+        const skinnedMesh = (mesh as THREE.SkinnedMesh).isSkinnedMesh
+          ? (mesh as THREE.SkinnedMesh)
+          : null;
+        if (skinnedMesh) {
+          skinnedMesh.skeleton.update();
           for (let i = 0; i < posAttr.count; i++) {
             v.fromBufferAttribute(posAttr, i);
-            foundSkinned.applyBoneTransform(i, v);
-            v.applyMatrix4(foundSkinned.matrixWorld);
+            skinnedMesh.applyBoneTransform(i, v);
+            v.applyMatrix4(skinnedMesh.matrixWorld);
             outPos[i * 3] = v.x;
             outPos[i * 3 + 1] = v.y;
             outPos[i * 3 + 2] = v.z;
           }
         } else {
           for (let i = 0; i < posAttr.count; i++) {
-            v.fromBufferAttribute(posAttr, i).applyMatrix4(targetMesh.matrixWorld);
+            v.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
             outPos[i * 3] = v.x;
             outPos[i * 3 + 1] = v.y;
             outPos[i * 3 + 2] = v.z;
@@ -538,7 +530,7 @@ export class AssetLoader {
         baked.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
         baked.computeBoundingBox();
         const box = baked.boundingBox;
-        if (box) {
+        if (box && !isPreSeated) {
           const cx = (box.min.x + box.max.x) * 0.5;
           const cz = (box.min.z + box.max.z) * 0.5;
           const h = Math.max(0.05, box.max.y - box.min.y);
@@ -551,15 +543,31 @@ export class AssetLoader {
         return baked;
       };
 
-      // Pose A: standing / ready spectator straight from GLB pose
-      const standingGeo = bakeMeshGeometry();
+      const targetMesh: THREE.Mesh | null = relaxObj ?? skinned ?? fallbackMesh;
+      if (!targetMesh) return null;
 
-      // Pose B: raise both shoulder joints upward into a realistic cheering pose
+      let map: THREE.Texture | null = null;
+      const mat = Array.isArray(targetMesh.material)
+        ? targetMesh.material[0]
+        : targetMesh.material;
+      if (mat && (mat as THREE.MeshStandardMaterial).map) {
+        map = (mat as THREE.MeshStandardMaterial).map!;
+        map.colorSpace = THREE.SRGBColorSpace;
+      }
+
+      if (relaxObj && cheerObj) {
+        const standingGeo = bakeSingleMesh(relaxObj, true);
+        const cheeringGeo = bakeSingleMesh(cheerObj, true);
+        return { standingGeo, cheeringGeo, map };
+      }
+
+      // Fallback rigged GLB path: pose legs/arms into seated position
+      const standingGeo = bakeSingleMesh(targetMesh, false);
       const armR = gltf.scene.getObjectByName('Skeleton_arm_joint_R');
       const armL = gltf.scene.getObjectByName('Skeleton_arm_joint_L__4_');
       if (armR) armR.rotateZ(-1.35);
       if (armL) armL.rotateZ(1.35);
-      const cheeringGeo = bakeMeshGeometry();
+      const cheeringGeo = bakeSingleMesh(targetMesh, false);
 
       return { standingGeo, cheeringGeo, map };
     } catch {

@@ -5,7 +5,7 @@ export type PlayerId = string;
 export type GameMode = 'menu' | 'kickoff' | 'practice' | 'procam' | 'vs_attack';
 export type CameraMode = 'broadcast' | 'stadium' | 'pro' | 'dynamic';
 export type StadiumAtmosphere = 'midday' | 'sunset' | 'night';
-export type AIDifficulty = 'amateur' | 'pro' | 'worldclass';
+export type AIDifficulty = 'beginner' | 'amateur' | 'pro' | 'worldclass';
 export type PracticeDrill =
   | 'freekick'
   | 'penalty'
@@ -247,7 +247,7 @@ export interface MatchConfig {
   atmosphere: StadiumAtmosphere;
   difficulty: AIDifficulty;
   matchDurationSec: number;
-  selectedStar: LegendId;
+  selectedStar: PlayerId;
   practiceDrill: PracticeDrill;
   teamSize?: 3 | 11;
   homeFormation?: Formation11Id;

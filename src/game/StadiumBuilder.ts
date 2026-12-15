@@ -239,8 +239,11 @@ export class StadiumBuilder {
           `#ifdef USE_COLOR_ALPHA
             diffuseColor *= vColor;
           #elif defined( USE_COLOR )
-            float shirtMask = smoothstep(0.72, 0.84, vCrowdLocalY) * (1.0 - smoothstep(1.30, 1.38, vCrowdLocalY));
-            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.0), vColor.rgb, 0.82), shirtMask);
+            float shirtMask = smoothstep(0.06, 0.16, vCrowdLocalY) * (1.0 - smoothstep(0.54, 0.62, vCrowdLocalY));
+            float pantMask = 1.0 - smoothstep(0.02, 0.10, vCrowdLocalY);
+            vec3 tinted = mix(vec3(1.0), mix(vec3(0.95), vColor.rgb * 1.18, 0.88), shirtMask);
+            tinted = mix(tinted, vec3(0.18, 0.21, 0.27), pantMask * 0.72);
+            diffuseColor.rgb *= tinted;
           #endif`,
         );
     };
@@ -522,6 +525,43 @@ export class StadiumBuilder {
     this.uploadedStadiumGroup.add(wrap);
     // Hide boxy concrete fallback stands now that real 3D web stadium stands & roof surround the pitch
     this.fallbackStandsGroup.visible = false;
+
+    // Snap seated crowd directly onto the physical PES stadium concrete stand steps
+    this.snapCrowdToStadiumBowl(wrap);
+  }
+
+  private snapCrowdToStadiumBowl(bowlRoot: THREE.Object3D): void {
+    if (this.crowdCount <= 0) return;
+    bowlRoot.updateMatrixWorld(true);
+    const tierMeshes: THREE.Mesh[] = [];
+    bowlRoot.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh && m.visible && /cncr001|cncr002/i.test(m.name)) {
+        tierMeshes.push(m);
+      }
+    });
+    if (tierMeshes.length === 0) return;
+
+    const ray = new THREE.Raycaster();
+    const origin = new THREE.Vector3();
+    const down = new THREE.Vector3(0, -1, 0);
+    for (let i = 0; i < this.crowdCount; i++) {
+      origin.set(this.crowdBaseX[i], 32, this.crowdBaseZ[i]);
+      ray.set(origin, down);
+      const hits = ray.intersectObjects(tierMeshes, false);
+      if (hits.length > 0) {
+        // Pick lowest reasonable lower-tier bench surface (<13.5m) first so roof beams don't block
+        let benchY = hits[0].point.y;
+        for (let h = 0; h < hits.length; h++) {
+          if (hits[h].point.y >= 1.2 && hits[h].point.y <= 13.5) {
+            benchY = hits[h].point.y;
+            break;
+          }
+        }
+        this.crowdBaseY[i] = benchY + 0.02;
+      }
+    }
+    this.updateCrowdTransforms(this.crowdExcitement);
   }
 
   private drawTurfComposite(
@@ -533,38 +573,38 @@ export class StadiumBuilder {
     const H = canvas.height;
 
     if (grassPhoto && grassPhoto.naturalWidth > 0) {
-      // Tile high-res Poly Haven organic grass photograph at fine blade scale
+      // Tile authentic PES pitch turf photograph cleanly at crisp field scale
       const pattern = ctx.createPattern(grassPhoto, 'repeat');
       if (pattern) {
         ctx.save();
-        ctx.scale(0.24, 0.24);
+        ctx.scale(0.28, 0.28);
         ctx.fillStyle = pattern;
-        ctx.fillRect(0, 0, W / 0.24, H / 0.24);
+        ctx.fillRect(0, 0, W / 0.28, H / 0.28);
         ctx.restore();
       } else {
         ctx.fillStyle = '#256c32';
         ctx.fillRect(0, 0, W, H);
       }
-      // Deep emerald FC stadium ryegrass balance
-      ctx.fillStyle = 'rgba(8, 62, 18, 0.36)';
+      // Subtle sunlit stadium grass pop while preserving authentic PES blade detail
+      ctx.fillStyle = 'rgba(26, 94, 38, 0.08)';
       ctx.fillRect(0, 0, W, H);
     } else {
       ctx.fillStyle = '#185c22';
       ctx.fillRect(0, 0, W, H);
     }
 
-    // Subtle organic meadow variation (large patches of richer/lighter turf)
+    // Subtle organic pitch variation (gentle tonal shifts across pitch)
     let seed = 1337;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 48; i++) {
       const px = rand() * W;
       const py = rand() * H;
-      const pr = 90 + rand() * 210;
+      const pr = 95 + rand() * 200;
       const g = ctx.createRadialGradient(px, py, 8, px, py, pr);
-      g.addColorStop(0, i % 2 === 0 ? 'rgba(54, 138, 42, 0.08)' : 'rgba(6, 44, 14, 0.13)');
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(72, 166, 62, 0.055)' : 'rgba(6, 40, 14, 0.075)');
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2);
@@ -574,7 +614,7 @@ export class StadiumBuilder {
     const stripes = 18;
     const stripeH = H / stripes;
     for (let i = 0; i < stripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(4, 34, 10, 0.27)' : 'rgba(78, 178, 56, 0.08)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(4, 28, 10, 0.14)' : 'rgba(116, 214, 88, 0.065)';
       ctx.fillRect(0, i * stripeH, W, stripeH + 1);
     }
 
@@ -582,21 +622,21 @@ export class StadiumBuilder {
     const vStripes = 12;
     const vW = W / vStripes;
     for (let i = 0; i < vStripes; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 0, 0, 0.025)' : 'rgba(255, 255, 255, 0.022)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 0, 0, 0.015)' : 'rgba(255, 255, 255, 0.015)';
       ctx.fillRect(i * vW, 0, vW + 1, H);
     }
 
-    // Dense micro grass blade stipple (short directional grass tufts in texture)
-    for (let i = 0; i < 42000; i++) {
+    // Fine directional mow glint over PES grass
+    for (let i = 0; i < 16000; i++) {
       const x = rand() * W;
       const y = rand() * H;
       ctx.fillStyle =
         i % 3 === 0
-          ? 'rgba(198, 240, 148, 0.045)'
+          ? 'rgba(198, 240, 148, 0.025)'
           : i % 3 === 1
-          ? 'rgba(12, 34, 14, 0.055)'
-          : 'rgba(92, 148, 62, 0.035)';
-      ctx.fillRect(x, y, 1.8, 4.5);
+          ? 'rgba(12, 34, 14, 0.030)'
+          : 'rgba(92, 148, 62, 0.022)';
+      ctx.fillRect(x, y, 1.5, 3.6);
     }
 
     // Pitch geometry metrics in 2048px space (aligned with turfWidth = WIDTH+8.5, turfLength = LENGTH+12.0)
@@ -1063,41 +1103,45 @@ export class StadiumBuilder {
   }
 
   private buildAnimatedCrowd(): void {
-    const seatsPerRowSide = this.pitch.LENGTH > 100 ? 52 : 44;
-    const seatsPerRowEnd = this.pitch.LENGTH > 100 ? 36 : 30;
-    const rows = 7;
+    const seatsPerRowSide = this.pitch.LENGTH > 100 ? 60 : 52;
+    const seatsPerRowEnd = this.pitch.LENGTH > 100 ? 44 : 38;
+    const rows = 9;
     const totalSeats = (seatsPerRowSide * 2 + seatsPerRowEnd * 2) * rows;
 
-    // 1. Seated / standing human legs + shoes
-    const legL = new THREE.CylinderGeometry(0.068, 0.056, 0.72, 7);
-    legL.translate(-0.085, 0.36, 0.02);
-    const legR = new THREE.CylinderGeometry(0.068, 0.056, 0.72, 7);
-    legR.translate(0.085, 0.36, 0.02);
-    const hipBridge = new THREE.BoxGeometry(0.28, 0.14, 0.17);
-    hipBridge.translate(0, 0.70, 0.01);
-    const legsGeo = BufferGeometryUtils.mergeGeometries([legL, legR, hipBridge], false);
-    legL.dispose(); legR.dispose(); hipBridge.dispose();
+    // 1. Seated fallback legs (hips at y=0, thighs forward +Z, shins/feet down onto step)
+    const thighL = new THREE.BoxGeometry(0.11, 0.11, 0.34);
+    thighL.translate(-0.085, 0.05, 0.14);
+    const thighR = new THREE.BoxGeometry(0.11, 0.11, 0.34);
+    thighR.translate(0.085, 0.05, 0.14);
+    const shinL = new THREE.CylinderGeometry(0.055, 0.048, 0.42, 7);
+    shinL.translate(-0.085, -0.18, 0.28);
+    const shinR = new THREE.CylinderGeometry(0.055, 0.048, 0.42, 7);
+    shinR.translate(0.085, -0.18, 0.28);
+    const hipBridge = new THREE.BoxGeometry(0.28, 0.12, 0.20);
+    hipBridge.translate(0, 0.06, 0.0);
+    const legsGeo = BufferGeometryUtils.mergeGeometries([thighL, thighR, shinL, shinR, hipBridge], false);
+    thighL.dispose(); thighR.dispose(); shinL.dispose(); shinR.dispose(); hipBridge.dispose();
 
-    // 2. Sculpted human torso + broad shoulders + collar
-    const chest = new THREE.CylinderGeometry(0.175, 0.142, 0.56, 10);
+    // 2. Seated sculpted human torso + broad shoulders + collar (origin at hip y=0)
+    const chest = new THREE.CylinderGeometry(0.175, 0.142, 0.52, 10);
     chest.scale(1.22, 1.0, 0.72);
-    chest.translate(0, 1.02, 0);
-    const shoulderCapL = new THREE.SphereGeometry(0.085, 8, 6);
-    shoulderCapL.translate(-0.20, 1.24, 0);
-    const shoulderCapR = new THREE.SphereGeometry(0.085, 8, 6);
-    shoulderCapR.translate(0.20, 1.24, 0);
+    chest.translate(0, 0.34, -0.02);
+    const shoulderCapL = new THREE.SphereGeometry(0.082, 8, 6);
+    shoulderCapL.translate(-0.20, 0.56, -0.02);
+    const shoulderCapR = new THREE.SphereGeometry(0.082, 8, 6);
+    shoulderCapR.translate(0.20, 0.56, -0.02);
     const torsoGeo = BufferGeometryUtils.mergeGeometries([chest, shoulderCapL, shoulderCapR], false);
     chest.dispose(); shoulderCapL.dispose(); shoulderCapR.dispose();
 
-    // 3. Sculpted human head + neck + subtle nose bridge
-    const neck = new THREE.CylinderGeometry(0.052, 0.062, 0.13, 8);
-    neck.translate(0, 1.33, 0);
+    // 3. Sculpted human head + neck + subtle nose bridge (seated height)
+    const neck = new THREE.CylinderGeometry(0.050, 0.060, 0.12, 8);
+    neck.translate(0, 0.65, -0.01);
     const cranium = new THREE.SphereGeometry(0.105, 12, 10);
     cranium.scale(0.88, 1.08, 0.96);
-    cranium.translate(0, 1.47, 0.008);
+    cranium.translate(0, 0.79, 0.004);
     const nose = new THREE.ConeGeometry(0.018, 0.042, 5);
     nose.rotateX(Math.PI * 0.42);
-    nose.translate(0, 1.465, 0.106);
+    nose.translate(0, 0.785, 0.102);
     const headGeo = BufferGeometryUtils.mergeGeometries([neck, cranium, nose], false);
     neck.dispose(); cranium.dispose(); nose.dispose();
 
@@ -1105,13 +1149,13 @@ export class StadiumBuilder {
     const hairGeo = new THREE.SphereGeometry(0.111, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
     hairGeo.scale(0.90, 1.02, 1.00);
     hairGeo.rotateX(-0.24);
-    hairGeo.translate(0, 1.488, -0.006);
+    hairGeo.translate(0, 0.808, -0.01);
 
-    // 5. Pivoted arm (origin at shoulder y=0, extending down y=-0.46)
-    const upperArm = new THREE.CylinderGeometry(0.052, 0.042, 0.44, 7);
-    upperArm.translate(0, -0.22, 0);
-    const hand = new THREE.SphereGeometry(0.042, 6, 5);
-    hand.translate(0, -0.45, 0.02);
+    // 5. Pivoted arm (origin at shoulder y=0, extending down y=-0.42)
+    const upperArm = new THREE.CylinderGeometry(0.050, 0.040, 0.40, 7);
+    upperArm.translate(0, -0.20, 0);
+    const hand = new THREE.SphereGeometry(0.040, 6, 5);
+    hand.translate(0, -0.41, 0.03);
     const armGeo = BufferGeometryUtils.mergeGeometries([upperArm, hand], false);
     upperArm.dispose(); hand.dispose();
 
@@ -1205,11 +1249,11 @@ export class StadiumBuilder {
       rotY: number,
     ) => {
       for (let i = 0; i < count; i++) {
-        const px = startX + i * stepX + (rand() - 0.5) * 0.24;
-        const pz = startZ + i * stepZ + (rand() - 0.5) * 0.24;
-        const py = y - 0.28;
-        const s = 0.88 + rand() * 0.22;
-        const yaw = rotY + (rand() - 0.5) * 0.22;
+        const px = startX + i * stepX + (rand() - 0.5) * 0.18;
+        const pz = startZ + i * stepZ + (rand() - 0.5) * 0.18;
+        const py = y;
+        const s = 0.92 + rand() * 0.16;
+        const yaw = rotY + (rand() - 0.5) * 0.18;
 
         this.crowdBaseX[idx] = px;
         this.crowdBaseY[idx] = py;
@@ -1248,15 +1292,22 @@ export class StadiumBuilder {
       }
     };
 
-    const sideStepZ = (this.pitch.LENGTH - 3) / Math.max(1, seatsPerRowSide - 1);
-    const endStepX = (this.pitch.WIDTH - 3) / Math.max(1, seatsPerRowEnd - 1);
+    // Align seated spectator rows cleanly onto PES stadium.glb st001_cncr001 stand tiers
+    const bowlScale = this.pitch.HALF_LENGTH / PITCH.HALF_LENGTH;
+    const sideSpanZ = 98 * bowlScale;
+    const endSpanX = 76 * bowlScale;
+    const sideStepZ = sideSpanZ / Math.max(1, seatsPerRowSide - 1);
+    const endStepX = endSpanX / Math.max(1, seatsPerRowEnd - 1);
     for (let r = 0; r < rows; r++) {
-      const y = 1.85 + r * 1.44;
-      const offset = r * 2.05;
-      addRow(seatsPerRowSide, -(this.pitch.HALF_WIDTH + 7.8 + offset), -(this.pitch.HALF_LENGTH - 1.5), 0, sideStepZ, y, Math.PI / 2);
-      addRow(seatsPerRowSide, this.pitch.HALF_WIDTH + 7.8 + offset, -(this.pitch.HALF_LENGTH - 1.5), 0, sideStepZ, y, -Math.PI / 2);
-      addRow(seatsPerRowEnd, -(this.pitch.HALF_WIDTH - 1.5), -(this.pitch.HALF_LENGTH + 9.0 + offset), endStepX, 0, y, 0);
-      addRow(seatsPerRowEnd, -(this.pitch.HALF_WIDTH - 1.5), this.pitch.HALF_LENGTH + 9.0 + offset, endStepX, 0, y, Math.PI);
+      const tread = (2.15 * r) * bowlScale;
+      const sideX = (50.5 + tread) * bowlScale;
+      const endZ = (71.2 + tread) * bowlScale;
+      const sideY = (2.15 + 0.82 * r) * bowlScale;
+      const endY = (2.00 + 0.82 * r) * bowlScale;
+      addRow(seatsPerRowSide, -sideX, -sideSpanZ * 0.5, 0, sideStepZ, sideY, Math.PI / 2);
+      addRow(seatsPerRowSide, sideX, -sideSpanZ * 0.5, 0, sideStepZ, sideY, -Math.PI / 2);
+      addRow(seatsPerRowEnd, -endSpanX * 0.5, -endZ, endStepX, 0, endY, 0);
+      addRow(seatsPerRowEnd, -endSpanX * 0.5, endZ, endStepX, 0, endY, Math.PI);
     }
 
     this.crowdCount = idx;
@@ -1268,25 +1319,44 @@ export class StadiumBuilder {
   }
 
   private applyCrowdDensityCounts(): void {
-    const density = THREE.MathUtils.clamp(this.crowdDensity, 0.15, 1.0);
+    const density = THREE.MathUtils.clamp(this.crowdDensity, 0, 1.0);
+    const visible = density > 0.01;
     if (this.usingWebCrowd && this.crowdWebStandMesh && this.crowdWebCheerMesh) {
-      this.crowdWebStandMesh.count = Math.max(
-        1,
-        Math.floor(this.crowdWebStandIndices.length * density),
-      );
-      this.crowdWebCheerMesh.count = Math.max(
-        1,
-        Math.floor(this.crowdWebCheerIndices.length * density),
-      );
+      this.crowdWebStandMesh.visible = visible;
+      this.crowdWebCheerMesh.visible = visible;
+      this.crowdWebStandMesh.count = visible
+        ? Math.max(1, Math.floor(this.crowdWebStandIndices.length * density))
+        : 0;
+      this.crowdWebCheerMesh.count = visible
+        ? Math.max(1, Math.floor(this.crowdWebCheerIndices.length * density))
+        : 0;
       return;
     }
-    const activeFallback = Math.max(1, Math.floor(this.crowdCount * density));
-    if (this.crowdLegsMesh) this.crowdLegsMesh.count = activeFallback;
-    if (this.crowdTorsoMesh) this.crowdTorsoMesh.count = activeFallback;
-    if (this.crowdHeadMesh) this.crowdHeadMesh.count = activeFallback;
-    if (this.crowdHairMesh) this.crowdHairMesh.count = activeFallback;
-    if (this.crowdArmLMesh) this.crowdArmLMesh.count = activeFallback;
-    if (this.crowdArmRMesh) this.crowdArmRMesh.count = activeFallback;
+    const activeFallback = visible ? Math.max(1, Math.floor(this.crowdCount * density)) : 0;
+    if (this.crowdLegsMesh) {
+      this.crowdLegsMesh.visible = visible;
+      this.crowdLegsMesh.count = activeFallback;
+    }
+    if (this.crowdTorsoMesh) {
+      this.crowdTorsoMesh.visible = visible;
+      this.crowdTorsoMesh.count = activeFallback;
+    }
+    if (this.crowdHeadMesh) {
+      this.crowdHeadMesh.visible = visible;
+      this.crowdHeadMesh.count = activeFallback;
+    }
+    if (this.crowdHairMesh) {
+      this.crowdHairMesh.visible = visible;
+      this.crowdHairMesh.count = activeFallback;
+    }
+    if (this.crowdArmLMesh) {
+      this.crowdArmLMesh.visible = visible;
+      this.crowdArmLMesh.count = activeFallback;
+    }
+    if (this.crowdArmRMesh) {
+      this.crowdArmRMesh.visible = visible;
+      this.crowdArmRMesh.count = activeFallback;
+    }
   }
 
   public setPerformanceQuality(opts: {
@@ -1294,7 +1364,7 @@ export class StadiumBuilder {
     grassBladesEnabled: boolean;
     crowdUpdateHz: number;
   }): void {
-    this.crowdDensity = THREE.MathUtils.clamp(opts.crowdDensity, 0.15, 1.0);
+    this.crowdDensity = THREE.MathUtils.clamp(opts.crowdDensity, 0, 1.0);
     this.crowdUpdateHz = Math.max(4, opts.crowdUpdateHz);
     this.grassBladesEnabled = opts.grassBladesEnabled;
     if (this.grassTuftMesh) {
@@ -1304,8 +1374,9 @@ export class StadiumBuilder {
   }
 
   private updateCrowdTransforms(excitement: number): void {
-    const bounceAmp = 0.05 + excitement * 0.28;
-    const freq = 2.4 + excitement * 6.2;
+    // Keep seated spectators anchored cleanly on bench steps with subtle seated sway/celebration bounce
+    const bounceAmp = 0.012 + excitement * 0.075;
+    const freq = 2.0 + excitement * 4.8;
     const phaseBase = this.crowdTime * freq;
 
     if (this.usingWebCrowd && this.crowdWebStandMesh && this.crowdWebCheerMesh) {
@@ -1321,8 +1392,8 @@ export class StadiumBuilder {
       const cheerLimit = Math.min(this.crowdWebCheerIndices.length, this.crowdWebCheerMesh.count);
       for (let k = 0; k < cheerLimit; k++) {
         const idx = this.crowdWebCheerIndices[k];
-        const wave = Math.sin(phaseBase * 1.18 + this.crowdPhase[idx] + idx * 0.13);
-        const lift = wave > 0 ? wave * (bounceAmp + 0.05 + excitement * 0.10) : 0;
+        const wave = Math.sin(phaseBase * 1.15 + this.crowdPhase[idx] + idx * 0.13);
+        const lift = wave > 0 ? wave * (bounceAmp * 1.35 + excitement * 0.04) : 0;
         cheerArr[k * 16 + 13] = this.crowdBaseY[idx] + lift;
       }
       this.crowdWebStandMesh.instanceMatrix.needsUpdate = true;
@@ -1353,17 +1424,16 @@ export class StadiumBuilder {
       const sy = Math.sin(ry);
       const baseOff = i * 16;
 
-      if (excitement > 0.14) {
-        legsArr[baseOff + 13] = this.crowdBaseY[i] + lift * 0.25;
-      }
+      // Seated legs stay firmly planted on the bench step
+      legsArr[baseOff + 13] = this.crowdBaseY[i];
 
-      // Upper body & head rise cleanly together
+      // Upper body & head rock gently while remaining seated
       torsoArr[baseOff + 13] = py;
       headArr[baseOff + 13] = py;
       hairArr[baseOff + 13] = py;
 
-      // Arm shoulder world offset: local (±0.21, 1.24, 0) rotated by Y=ry and scaled by s
-      const shY = py + 1.24 * s;
+      // Arm shoulder world offset: local (±0.21, 0.56, -0.02) rotated by Y=ry and scaled by s
+      const shY = py + 0.56 * s;
       const dxL = -0.21 * s;
       const dxR = 0.21 * s;
       const armLX = px + dxL * cy;

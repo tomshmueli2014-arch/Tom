@@ -116,6 +116,27 @@ interface AIDifficultyProfile {
 }
 
 const DIFFICULTY_AI_PROFILES: Record<AIDifficulty, AIDifficultyProfile> = {
+  beginner: {
+    speedMult: 0.64,
+    sprintMult: 0.62,
+    turnAccel: 5.2,
+    markTightness: 0.10,
+    tackleCooldownMult: 2.5,
+    tackleRange: 1.25,
+    tackleRate: 0.55,
+    passTendency: 0.22,
+    throughChance: 0.02,
+    passSpeedScale: 0.78,
+    shootRange: 16.5,
+    shotSpeedMin: 12.5,
+    shotSpeedMax: 16.2,
+    shotPrecision: 0.24,
+    finesseChance: 0.0,
+    skillRate: 0.0,
+    interceptSense: 0.04,
+    pressUnderPressureDist: 2.0,
+    passThinkCooldown: 1.55,
+  },
   amateur: {
     speedMult: 0.78,
     sprintMult: 0.76,
@@ -296,7 +317,7 @@ export class SoccerEngine {
   private atmosphere: StadiumAtmosphere = 'night';
   private difficulty: AIDifficulty = 'pro';
   private practiceDrill: PracticeDrill = 'freeplay';
-  private selectedStar: LegendId = 'messi';
+  private selectedStar: PlayerId = 'messi';
   private activeUserPlayerId: PlayerId = 'messi';
 
   // Four Core Skill Games & Swipe-with-Spin state
@@ -1412,7 +1433,17 @@ export class SoccerEngine {
         config.awayGkId || 'gk_away',
         config.mode !== 'practice',
       );
-      if (config.mode !== 'practice' && config.squadSource === 'club' && config.clubOutfieldIds) {
+      if (config.mode === 'practice') {
+        const chosen: PlayerId =
+          config.selectedStar && (this.customProfiles[config.selectedStar] || PLAYERS[config.selectedStar])
+            ? config.selectedStar
+            : 'messi';
+        const rest = (['messi', 'ronaldo', 'pele'] as PlayerId[]).filter((id) => id !== chosen);
+        activeHomeIds = [chosen, ...rest].slice(0, 3);
+        activeHomeGkId = 'gk_home';
+        this.rebuildHomeSquad(activeHomeIds, activeHomeGkId);
+        this.activeUserPlayerId = chosen;
+      } else if (config.squadSource === 'club' && config.clubOutfieldIds) {
         activeHomeIds = config.clubOutfieldIds;
         activeHomeGkId = config.clubGkId || 'alisson';
         this.rebuildHomeSquad(config.clubOutfieldIds, activeHomeGkId);
@@ -1866,12 +1897,17 @@ export class SoccerEngine {
     this.setCameraMode(next);
   }
 
-  public setPracticeStar(star: LegendId): void {
+  public setPracticeStar(star: PlayerId): void {
     this.selectedStar = star;
     this.activeUserPlayerId = star;
     if (this.mode === 'practice') {
+      const hasOnPitch = this.fieldPlayers.some((fp) => fp.team === 'home' && fp.id === star);
+      if (!hasOnPitch) {
+        const rest = (['messi', 'ronaldo', 'pele'] as PlayerId[]).filter((id) => id !== star);
+        this.rebuildHomeSquad([star, ...rest].slice(0, 3), 'gk_home');
+      }
       this.setupPracticeDrill(this.practiceDrill);
-      this.showTransientEvent(`${PLAYERS[star].name.toUpperCase()} ON PITCH`);
+      this.showTransientEvent(`${this.getProfile(star).name.toUpperCase()} ON PITCH`);
     }
   }
 
@@ -2749,7 +2785,7 @@ export class SoccerEngine {
           let kz = slot ? -slot.kickoffZFrac * pitch.HALF_LENGTH : -10;
           if (isTaker) {
             kx = 0;
-            kz = -1.35;
+            kz = -0.85;
           } else {
             const distFromCenter = Math.hypot(kx, kz);
             const minEdge = pitch.CENTER_CIRCLE_RADIUS + 1.05;
@@ -2760,7 +2796,7 @@ export class SoccerEngine {
           fp.pos.set(
             THREE.MathUtils.clamp(kx, -pitch.HALF_WIDTH + 2.0, pitch.HALF_WIDTH - 2.0),
             0,
-            THREE.MathUtils.clamp(kz, -(pitch.HALF_LENGTH - 5.5), -1.25),
+            THREE.MathUtils.clamp(kz, -(pitch.HALF_LENGTH - 5.5), isTaker ? -0.75 : -1.25),
           );
           fp.yaw = 0;
         }
@@ -2800,7 +2836,7 @@ export class SoccerEngine {
         ];
     const awaySpotList: [number, number][] = [
       [-11.0, -8.2],
-      [0, -3.5],
+      [0, kickingTeam === 'away' ? -0.95 : -3.5],
       [11.0, -8.2],
     ];
 
@@ -2858,7 +2894,9 @@ export class SoccerEngine {
   private scheduleNextVsAttackOppScore(isInitial = false): void {
     const base =
       this.vsAttackOpponentInfo?.oppScoreIntervalSec ??
-      (this.difficulty === 'amateur'
+      (this.difficulty === 'beginner'
+        ? 18.5
+        : this.difficulty === 'amateur'
         ? 14.5
         : this.difficulty === 'worldclass'
         ? 8.2
@@ -3920,7 +3958,10 @@ export class SoccerEngine {
 
   public applyPerformanceProfile(profile: DevicePerformanceProfile): void {
     this.perfProfile = profile;
-    const targetDpr = Math.min(window.devicePixelRatio || 1, profile.maxPixelRatio);
+    const nativeDpr = window.devicePixelRatio || 1;
+    const targetDpr = profile.forcePixelRatio
+      ? profile.maxPixelRatio
+      : Math.min(nativeDpr, profile.maxPixelRatio);
     this.currentPixelRatio = targetDpr;
     this.renderer.setPixelRatio(targetDpr);
 
@@ -3950,7 +3991,10 @@ export class SoccerEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, this.perfProfile.maxPixelRatio);
+    const nativeDpr = window.devicePixelRatio || 1;
+    this.currentPixelRatio = this.perfProfile.forcePixelRatio
+      ? this.perfProfile.maxPixelRatio
+      : Math.min(nativeDpr, this.perfProfile.maxPixelRatio);
     this.renderer.setPixelRatio(this.currentPixelRatio);
     this.renderer.render(this.scene, this.camera);
   };
@@ -4379,6 +4423,7 @@ export class SoccerEngine {
       prof.stats.shooting,
       dispersedTarget,
       isChip,
+      prof.ovr,
     );
     const goalTargetX = dispersedTarget.x;
     const goalTargetY = dispersedTarget.y;
@@ -4399,12 +4444,13 @@ export class SoccerEngine {
       THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + dir.z * 0.30, 0.72),
     );
 
+    const ovrFactor = THREE.MathUtils.clamp((prof.ovr - 75) / 45, -0.35, 1.0);
     // Punchy FC Mobile shot velocity (chip uses softer lofted speed to drop over keeper)
     const speed = isChip
       ? THREE.MathUtils.clamp(14.5 + power * 5.2 + longRange * 4.5, 14.5, 22.5)
-      : (24.8 + power * 15.6) *
+      : (24.5 + power * 15.6) *
         (finesse ? 0.95 : 1.08) *
-        (0.95 + 0.08 * shootFactor) *
+        (0.92 + 0.09 * shootFactor + ovrFactor * 0.065) *
         (1 - longRange * 0.10);
     const vel = dir.multiplyScalar(speed);
 
@@ -4541,7 +4587,15 @@ export class SoccerEngine {
           if (proj > 0.6 && proj < dist - 0.6) {
             const perp = Math.abs(relX * toMate.z - relZ * toMate.x);
             if (perp < 1.55) {
-              lanePenalty += isUserPass ? 0.45 : this.difficulty === 'worldclass' ? 2.6 : this.difficulty === 'pro' ? 1.8 : 0.6;
+              lanePenalty += isUserPass
+                ? 0.45
+                : this.difficulty === 'worldclass'
+                ? 2.6
+                : this.difficulty === 'pro'
+                ? 1.8
+                : this.difficulty === 'amateur'
+                ? 0.6
+                : 0.25;
             }
           }
         }
@@ -4601,12 +4655,18 @@ export class SoccerEngine {
       THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + dir.z * 0.28, 0.76),
     );
 
+    const passProf = this.getProfile(fp.id);
+    const passOvrNorm = THREE.MathUtils.clamp((passProf.ovr - 75) / 45, -0.35, 1.0);
+    const passStatFactor = THREE.MathUtils.clamp(passProf.stats.passing / 92, 0.68, 1.15);
     const baseSpeed = isThrough
       ? THREE.MathUtils.clamp(Math.sqrt(112 + 22.0 * dist), 17.8, 31.0)
       : isLob
       ? THREE.MathUtils.clamp(Math.sqrt(104 + 21.0 * dist), 17.2, 29.0)
       : THREE.MathUtils.clamp(Math.sqrt(128 + 27.0 * dist), 19.2, 33.5);
-    const speed = aiDiff ? baseSpeed * aiDiff.passSpeedScale : baseSpeed;
+    const speed =
+      baseSpeed *
+      (aiDiff ? aiDiff.passSpeedScale : 1.0) *
+      (0.92 + 0.06 * passStatFactor + passOvrNorm * 0.045);
     const vel = dir.multiplyScalar(speed);
     if (isLob) {
       vel.y = THREE.MathUtils.clamp(3.35 + dist * 0.088, 3.55, 6.4);
@@ -4767,7 +4827,7 @@ export class SoccerEngine {
 
     if (gp.switchJustPressed) {
       if (this.mode === 'practice') {
-        const idx = LEGEND_IDS.indexOf(this.selectedStar);
+        const idx = LEGEND_IDS.indexOf(this.selectedStar as LegendId);
         this.setPracticeStar(LEGEND_IDS[(idx + 1) % LEGEND_IDS.length]);
       } else {
         this.switchActiveUserPlayer();
@@ -6581,13 +6641,15 @@ export class SoccerEngine {
     if (this.physics.lastTouchTeam === 'home') this.stats.homePossessionFrames++;
     else this.stats.awayPossessionFrames++;
 
-    // Identify closest away AI chaser (zero allocations)
+    // Identify closest away AI chaser & whether an away player is actually controlling the ball
     let awayPresserId: PlayerId | undefined;
     let minAwayDistSq = Infinity;
+    let awayHasCarrier = false;
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const p = this.fieldPlayers[i];
       if (p.team === 'away' && !p.sentOff && p.rig.joints.root.visible) {
         const dSq = p.pos.distanceToSquared(ballPos);
+        if (dSq < 1.48 * 1.48) awayHasCarrier = true;
         if (dSq < minAwayDistSq) {
           minAwayDistSq = dSq;
           awayPresserId = p.id;
@@ -6607,9 +6669,12 @@ export class SoccerEngine {
       if (fp.aiActionCooldown > 0) fp.aiActionCooldown = Math.max(0, fp.aiActionCooldown - dt);
 
       const prof = this.getProfile(fp.id);
-      const paceScale = 0.90 + (prof.stats.pace / 100) * 0.22;
-      const maxWalkSpeed = 6.6 * paceScale;
-      const maxSprintSpeed = 9.5 * paceScale;
+      const paceNorm = THREE.MathUtils.clamp((prof.stats.pace - 50) / 49, 0, 1);
+      const ovrNorm = THREE.MathUtils.clamp((prof.ovr - 75) / 45, -0.35, 1.0);
+      const walkPaceScale = 0.80 + paceNorm * 0.30;
+      const sprintPaceScale = 0.76 + paceNorm * 0.42 + Math.max(0, ovrNorm) * 0.03;
+      const maxWalkSpeed = 6.6 * walkPaceScale;
+      const maxSprintSpeed = 9.5 * sprintPaceScale;
 
       if (fp.tackleTimer > 0) {
         fp.tackleTimer = Math.max(0, fp.tackleTimer - dt);
@@ -6960,13 +7025,25 @@ export class SoccerEngine {
   ): void {
     const pitch = this.activePitch;
     const ballPos = this.physics.ballPos;
+    const cardProf = this.getProfile(fp.id);
+    const ovrNorm = THREE.MathUtils.clamp((cardProf.ovr - 75) / 45, -0.35, 1.0);
+    const ovrBoost = 0.94 + ovrNorm * 0.12;
     const prof = DIFFICULTY_AI_PROFILES[this.difficulty];
-    const aiWalk = walkSpeed * prof.speedMult;
-    const aiSprint = sprintSpeed * prof.sprintMult;
+    const aiWalk = walkSpeed * prof.speedMult * ovrBoost;
+    const aiSprint = sprintSpeed * prof.sprintMult * ovrBoost;
+
+    let awayHasCarrier = false;
+    for (let i = 0; i < this.fieldPlayers.length; i++) {
+      const m = this.fieldPlayers[i];
+      if (m.team === 'away' && !m.sentOff && m.rig.joints.root.visible && m.pos.distanceToSquared(ballPos) < 1.48 * 1.48) {
+        awayHasCarrier = true;
+        break;
+      }
+    }
 
     const awayTeamHasBall = this.physics.lastTouchTeam === 'away';
     const fpDistSqToBall = fp.pos.distanceToSquared(ballPos);
-    const awayHasBall = awayTeamHasBall && fpDistSqToBall < 1.35 * 1.35;
+    const awayHasBall = awayTeamHasBall && fpDistSqToBall < 1.48 * 1.48;
 
     if (awayHasBall && !isBallHeldByGK && fp.kickCooldown <= 0) {
       if (this.mode === 'vs_attack') {
@@ -7010,18 +7087,19 @@ export class SoccerEngine {
             break;
           }
         }
+        const effectivePrecision = THREE.MathUtils.clamp(prof.shotPrecision + ovrNorm * 0.14, 0.12, 0.99);
         const openCornerSign = homeGkX >= 0.12 ? -1 : homeGkX <= -0.12 ? 1 : fp.pos.x >= 0 ? -1 : 1;
         const idealCornerX = openCornerSign * (pitch.GOAL_HALF_WIDTH - 0.56);
-        const scatterX = (Math.random() - 0.5) * (1.0 - prof.shotPrecision) * 4.4;
-        const randomCenterBias = Math.random() > prof.shotPrecision ? (Math.random() - 0.5) * 2.2 : idealCornerX;
+        const scatterX = (Math.random() - 0.5) * (1.0 - effectivePrecision) * 4.4;
+        const randomCenterBias = Math.random() > effectivePrecision ? (Math.random() - 0.5) * 2.2 : idealCornerX;
         const aimX = THREE.MathUtils.clamp(
-          THREE.MathUtils.lerp(randomCenterBias, idealCornerX, prof.shotPrecision) + scatterX,
+          THREE.MathUtils.lerp(randomCenterBias, idealCornerX, effectivePrecision) + scatterX,
           -pitch.GOAL_HALF_WIDTH + 0.32,
           pitch.GOAL_HALF_WIDTH - 0.32,
         );
         const topOrLow = this.difficulty === 'worldclass' && distToHomeGoal > 14 ? 1.55 : 0.72 + Math.random() * 0.92;
         const aimY = THREE.MathUtils.clamp(
-          topOrLow + (Math.random() - 0.5) * (1.0 - prof.shotPrecision) * 0.9,
+          topOrLow + (Math.random() - 0.5) * (1.0 - effectivePrecision) * 0.9,
           0.35,
           pitch.GOAL_HEIGHT - 0.34,
         );
@@ -7029,14 +7107,14 @@ export class SoccerEngine {
         const dir = this._v1.set(aimX - ballPos.x, aimY - ballPos.y, pitch.HALF_LENGTH - ballPos.z);
         const dist = dir.length();
         dir.normalize();
-        const shotSpeed = prof.shotSpeedMin + Math.random() * (prof.shotSpeedMax - prof.shotSpeedMin);
+        const shotSpeed = (prof.shotSpeedMin + Math.random() * (prof.shotSpeedMax - prof.shotSpeedMin)) * (0.94 + ovrNorm * 0.08);
         const vel = dir.multiplyScalar(shotSpeed);
         const flightTime = dist / shotSpeed;
         vel.y += 0.5 * pitch.GRAVITY * flightTime * 0.56;
 
         const useFinesse = Math.random() < prof.finesseChance;
         const curveSign = useFinesse ? (aimX > ballPos.x ? 1 : -1) : 0;
-        const spinY = useFinesse ? -curveSign * (5.5 + prof.shotPrecision * 4.2) : (Math.random() - 0.5) * 2.5;
+        const spinY = useFinesse ? -curveSign * (5.5 + effectivePrecision * 4.2) : (Math.random() - 0.5) * 2.5;
         if (useFinesse) {
           vel.x -= curveSign * Math.min(2.6, dist * 0.085);
         }
@@ -7127,8 +7205,12 @@ export class SoccerEngine {
       const targetZ = Math.min(pitch.HALF_LENGTH - 8.5, fp.pos.z + 11.5);
       const dribbleMax = closestDefDist > 4.2 ? aiSprint : aiWalk * 1.06;
       this.steerPlayerToward(fp, targetX, targetZ, aiWalk, dribbleMax, dt, prof.turnAccel);
-    } else if (awayTeamHasBall && this.mode !== 'vs_attack') {
-      // 4) Off-ball Away Teammates When Away Has Possession
+    } else if (
+      awayTeamHasBall &&
+      this.mode !== 'vs_attack' &&
+      (awayHasCarrier || !isPresser || (this.incomingPassReceiverId === fp.id && this.incomingPassTimer > 0))
+    ) {
+      // 4) Off-ball Away Teammates When Away Has Possession (presser still runs onto uncollected kickoffs/loose balls!)
       if (this.incomingPassReceiverId === fp.id && this.incomingPassTimer > 0) {
         const meetX = THREE.MathUtils.clamp(ballPos.x + this.physics.ballVel.x * 0.14, -pitch.HALF_WIDTH + 1.5, pitch.HALF_WIDTH - 1.5);
         const meetZ = THREE.MathUtils.clamp(ballPos.z + this.physics.ballVel.z * 0.14, -pitch.HALF_LENGTH + 2.0, pitch.HALF_LENGTH - 2.0);
@@ -7166,7 +7248,12 @@ export class SoccerEngine {
         if (Math.abs(supportX - carrierPos.x) < 6.8) {
           supportX = THREE.MathUtils.clamp(carrierPos.x + spreadDir * 9.5, -pitch.HALF_WIDTH + 2.4, pitch.HALF_WIDTH - 2.4);
         }
-        const aheadPush = this.difficulty === 'amateur' ? 5.5 : isLeadRunner ? 14.5 : 3.5;
+        const aheadPush =
+          this.difficulty === 'beginner' || this.difficulty === 'amateur'
+            ? 5.5
+            : isLeadRunner
+            ? 14.5
+            : 3.5;
         const supportZ = THREE.MathUtils.clamp(
           carrierPos.z + aheadPush,
           -pitch.HALF_LENGTH + 7.5,
@@ -7253,9 +7340,9 @@ export class SoccerEngine {
 
       let guardX: number;
       let guardZ: number;
-      if (!hasDeeperMate || this.difficulty === 'amateur' || !bestThreat) {
+      if (!hasDeeperMate || this.difficulty === 'beginner' || this.difficulty === 'amateur' || !bestThreat) {
         guardX = THREE.MathUtils.clamp(fp.laneX * 0.55 + ballPos.x * 0.45, -pitch.HALF_WIDTH + 2.5, pitch.HALF_WIDTH - 2.5);
-        const depthOffset = this.difficulty === 'amateur' ? 9.5 : 8.2;
+        const depthOffset = this.difficulty === 'beginner' ? 11.0 : this.difficulty === 'amateur' ? 9.5 : 8.2;
         guardZ = THREE.MathUtils.clamp(
           Math.min(ballPos.z - depthOffset, mostDangerousHomeZ - 2.4),
           -pitch.HALF_LENGTH + 5.0,
@@ -7395,8 +7482,10 @@ export class SoccerEngine {
       this.incomingPassIsThrough = false;
     }
 
-    // Close-control first-touch trapping & stride foot pocket (strictly velocity-capped so ball never flies away)
-    const dribRating = THREE.MathUtils.clamp(this.getProfile(fp.id).stats.dribbling / 100, 0.58, 1.0);
+    // Close-control first-touch trapping & stride foot pocket scaled by player dribbling & OVR
+    const fpProf = this.getProfile(fp.id);
+    const fpOvrNorm = THREE.MathUtils.clamp((fpProf.ovr - 75) / 45, -0.35, 1.0);
+    const dribRating = THREE.MathUtils.clamp(fpProf.stats.dribbling / 100 + fpOvrNorm * 0.08, 0.45, 1.06);
     const moveSpeed = Math.hypot(fp.vel.x, fp.vel.z);
 
     // Immediately cushion fast incoming balls on first touch
@@ -7404,7 +7493,7 @@ export class SoccerEngine {
     const relVz = this.physics.ballVel.z - fp.vel.z;
     const relSpeed = Math.hypot(relVx, relVz);
     if (relSpeed > 2.0) {
-      const trapRetain = (1 - dribRating) * 0.11;
+      const trapRetain = THREE.MathUtils.clamp((1.05 - dribRating) * 0.14, 0.015, 0.19);
       this.physics.ballVel.x = fp.vel.x + relVx * trapRetain;
       this.physics.ballVel.z = fp.vel.z + relVz * trapRetain;
       this.physics.ballVel.y = Math.min(this.physics.ballVel.y * 0.12, 0);

@@ -2043,9 +2043,10 @@ export const CareerModeView: React.FC<CareerModeViewProps> = ({
                 <label className="text-xs font-mono-tabular uppercase tracking-wider text-slate-400">
                   AI Match Difficulty
                 </label>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {(
                     [
+                      ['beginner', 'Beginner'],
                       ['amateur', 'Amateur'],
                       ['pro', 'Professional'],
                       ['worldclass', 'World Class'],

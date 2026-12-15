@@ -326,7 +326,7 @@ export interface CareerState {
   standings: LeagueStandingRow[];
   transferOffers: TransferOffer[];
   socialFeed: SocialPost[];
-  difficultySetting: 'amateur' | 'pro' | 'worldclass';
+  difficultySetting: 'beginner' | 'amateur' | 'pro' | 'worldclass';
   matchDurationSec: 120 | 180 | 240;
   stats: CareerStats;
 }

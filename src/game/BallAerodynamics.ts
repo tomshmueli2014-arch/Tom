@@ -105,11 +105,13 @@ export function applyShotDistanceDispersion(
   shootingStat: number,
   out: { x: number; y: number },
   isChip = false,
+  ovr = 90,
 ): void {
   const d = Math.max(3, distMeters);
   const longD = Math.max(0, d - 12);
   const veryLongD = Math.max(0, d - 30);
-  const skillFactor = THREE.MathUtils.clamp(1.10 - (shootingStat - 72) * 0.007, 0.84, 1.22);
+  const ovrBonus = THREE.MathUtils.clamp((ovr - 85) * 0.0055, -0.14, 0.20);
+  const skillFactor = THREE.MathUtils.clamp(1.12 - (shootingStat - 72) * 0.0075 - ovrBonus, 0.72, 1.32);
   const powerError = 1.0 + Math.max(0, power - 0.85) * 1.25;
   const chipFactor = isChip ? 0.88 : 1.0;
 

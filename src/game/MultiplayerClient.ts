@@ -155,7 +155,7 @@ export class MultiplayerClient {
     squad: FriendSquadSetup,
     matchDurationSec: number,
     atmosphere: 'midday' | 'sunset' | 'night',
-    difficulty: 'amateur' | 'pro' | 'worldclass',
+    difficulty: 'beginner' | 'amateur' | 'pro' | 'worldclass',
   ): Promise<void> {
     await this.ensureConnected();
     this.send({
@@ -183,7 +183,7 @@ export class MultiplayerClient {
   public updateSettings(settings: {
     matchDurationSec?: number;
     atmosphere?: 'midday' | 'sunset' | 'night';
-    difficulty?: 'amateur' | 'pro' | 'worldclass';
+    difficulty?: 'beginner' | 'amateur' | 'pro' | 'worldclass';
   }): void {
     this.send({ type: 'room:update_settings', ...settings });
   }

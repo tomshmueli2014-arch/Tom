@@ -20,7 +20,7 @@ interface InternalRoom {
   status: 'waiting' | 'ready' | 'playing' | 'fulltime';
   matchDurationSec: number;
   atmosphere: 'midday' | 'sunset' | 'night';
-  difficulty: 'amateur' | 'pro' | 'worldclass';
+  difficulty: 'beginner' | 'amateur' | 'pro' | 'worldclass';
   home: FriendRoomMember;
   away: FriendRoomMember | null;
   homeWs: WebSocket | null;
@@ -96,8 +96,8 @@ function sanitizeAtmo(raw: unknown): 'midday' | 'sunset' | 'night' {
   return 'night';
 }
 
-function sanitizeDiff(raw: unknown): 'amateur' | 'pro' | 'worldclass' {
-  if (raw === 'amateur' || raw === 'pro' || raw === 'worldclass') return raw;
+function sanitizeDiff(raw: unknown): 'beginner' | 'amateur' | 'pro' | 'worldclass' {
+  if (raw === 'beginner' || raw === 'amateur' || raw === 'pro' || raw === 'worldclass') return raw;
   return 'pro';
 }
 

@@ -21,7 +21,7 @@ export interface FriendRoomSnapshot {
   status: 'waiting' | 'ready' | 'playing' | 'fulltime';
   matchDurationSec: number;
   atmosphere: 'midday' | 'sunset' | 'night';
-  difficulty: 'amateur' | 'pro' | 'worldclass';
+  difficulty: 'beginner' | 'amateur' | 'pro' | 'worldclass';
   home: FriendRoomMember;
   away: FriendRoomMember | null;
 }
@@ -145,7 +145,7 @@ export type ClientToServerMsg =
       squad: FriendSquadSetup;
       matchDurationSec: number;
       atmosphere: 'midday' | 'sunset' | 'night';
-      difficulty: 'amateur' | 'pro' | 'worldclass';
+      difficulty: 'beginner' | 'amateur' | 'pro' | 'worldclass';
     }
   | {
       type: 'room:join';
@@ -160,7 +160,7 @@ export type ClientToServerMsg =
       type: 'room:update_settings';
       matchDurationSec?: number;
       atmosphere?: 'midday' | 'sunset' | 'night';
-      difficulty?: 'amateur' | 'pro' | 'worldclass';
+      difficulty?: 'beginner' | 'amateur' | 'pro' | 'worldclass';
     }
   | {
       type: 'room:ready';

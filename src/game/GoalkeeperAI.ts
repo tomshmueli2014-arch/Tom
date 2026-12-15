@@ -156,33 +156,43 @@ export class GoalkeeperController {
   }
 
   private getDifficultyTuning() {
-    // Authentic human shot-stopping calibrated across 5m-55m distances:
-    // clinical close finishes score 75-92%, mid-range 25-55%, and top-corner long screamers 1-15%.
-    const ovrBoost = THREE.MathUtils.clamp(((this.rig.profile.ovr || 90) - 90) * 0.005, 0, 0.16);
+    // Authentic human shot-stopping calibrated across 5m-55m distances,
+    // scaled noticeably by goalkeeper OVR (75..125) and difficulty tier.
+    const ovr = this.rig.profile.ovr || 90;
+    const ovrNorm = THREE.MathUtils.clamp((ovr - 75) / 45, -0.35, 1.0);
+    if (this.difficulty === 'beginner') {
+      return {
+        moveSpeed: Math.max(2.3, 2.75 + ovrNorm * 0.95),
+        diveHoriz: Math.max(2.2, 2.65 + ovrNorm * 1.15),
+        diveVert: Math.max(1.9, 2.25 + ovrNorm * 0.7),
+        reactionDelay: THREE.MathUtils.clamp(0.42 - ovrNorm * 0.08, 0.28, 0.50),
+        reachPad: Math.max(0.08, 0.11 + ovrNorm * 0.06),
+      };
+    }
     if (this.difficulty === 'amateur') {
       return {
-        moveSpeed: 3.6 + ovrBoost * 0.7,
-        diveHoriz: 3.55 + ovrBoost * 0.8,
-        diveVert: 3.0 + ovrBoost * 0.5,
-        reactionDelay: 0.28,
-        reachPad: 0.17 + ovrBoost * 0.05,
+        moveSpeed: Math.max(2.9, 3.35 + ovrNorm * 1.15),
+        diveHoriz: Math.max(2.8, 3.25 + ovrNorm * 1.35),
+        diveVert: Math.max(2.4, 2.80 + ovrNorm * 0.8),
+        reactionDelay: THREE.MathUtils.clamp(0.30 - ovrNorm * 0.06, 0.19, 0.36),
+        reachPad: Math.max(0.11, 0.15 + ovrNorm * 0.075),
       };
     }
     if (this.difficulty === 'worldclass') {
       return {
-        moveSpeed: 4.8 + ovrBoost * 0.8,
-        diveHoriz: 4.85 + ovrBoost * 0.9,
-        diveVert: 3.95 + ovrBoost * 0.6,
-        reactionDelay: 0.175,
-        reachPad: 0.24 + ovrBoost * 0.06,
+        moveSpeed: Math.max(4.0, 4.35 + ovrNorm * 1.45),
+        diveHoriz: Math.max(4.0, 4.45 + ovrNorm * 1.65),
+        diveVert: Math.max(3.2, 3.65 + ovrNorm * 0.95),
+        reactionDelay: THREE.MathUtils.clamp(0.195 - ovrNorm * 0.065, 0.085, 0.23),
+        reachPad: Math.max(0.16, 0.20 + ovrNorm * 0.09),
       };
     }
     return {
-      moveSpeed: 4.2 + ovrBoost * 0.75,
-      diveHoriz: 4.15 + ovrBoost * 0.85,
-      diveVert: 3.45 + ovrBoost * 0.55,
-      reactionDelay: 0.215,
-      reachPad: 0.20 + ovrBoost * 0.06,
+      moveSpeed: Math.max(3.5, 3.85 + ovrNorm * 1.35),
+      diveHoriz: Math.max(3.4, 3.85 + ovrNorm * 1.50),
+      diveVert: Math.max(2.8, 3.20 + ovrNorm * 0.88),
+      reactionDelay: THREE.MathUtils.clamp(0.24 - ovrNorm * 0.065, 0.12, 0.28),
+      reachPad: Math.max(0.13, 0.175 + ovrNorm * 0.085),
     };
   }
 
@@ -678,8 +688,11 @@ export class GoalkeeperController {
 
     if (!movingTowardGoal && incomingSpeed > 5.0) return 'none';
 
-    // Immediate crisp ball-hold in gloved hands on clean catch (also allows rushing GK to scoop loose balls)
-    if ((incomingSpeed < 12.2 && !isDiving) || incomingSpeed < 8.5) {
+    // Immediate crisp ball-hold in gloved hands scaled by GK OVR (elite keepers catch hotter strikes cleanly)
+    const ovrNorm = THREE.MathUtils.clamp(((this.rig.profile.ovr || 90) - 75) / 45, -0.35, 1.0);
+    const standingCatchMax = 11.4 + ovrNorm * 4.8;
+    const divingCatchMax = 7.6 + Math.max(0, ovrNorm) * 3.4;
+    if ((incomingSpeed < standingCatchMax && !isDiving) || incomingSpeed < divingCatchMax) {
       this.state = 'HOLDING';
       this.holdTimer = this.side === 'home' && this.manualControl ? 6.5 : 0.95;
       this.manualRush = false;

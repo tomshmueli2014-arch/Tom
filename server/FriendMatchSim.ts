@@ -1238,7 +1238,9 @@ export class FriendMatchSim {
 
   private updateGoalkeepers(dt: number): void {
     const tuning =
-      this.difficulty === 'amateur'
+      this.difficulty === 'beginner'
+        ? { moveSpeed: 3.1, diveHoriz: 3.6, diveVert: 2.8, reactionDelay: 0.34 }
+        : this.difficulty === 'amateur'
         ? { moveSpeed: 4.6, diveHoriz: 5.8, diveVert: 4.1, reactionDelay: 0.14 }
         : this.difficulty === 'worldclass'
         ? { moveSpeed: 6.8, diveHoriz: 9.0, diveVert: 5.8, reactionDelay: 0.036 }
