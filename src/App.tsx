@@ -1186,7 +1186,7 @@ export default function App() {
       {/* Pre-Loading SL SPORTS "It's in the Game" Intro + Messi Loading Screen */}
       {showIntro && (
         <IntroSplashScreen
-          initiallyMuted={muted}
+          initiallyMuted={false}
           onComplete={() => setShowIntro(false)}
         />
       )}
