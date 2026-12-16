@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated player identity for cloud saves and cross-day persistence.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Player display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Verified account email (strictly owner-private)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Account avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "createdAt", "updatedAt"]
+    },
+    "PlayerSaveSlot": {
+      "title": "Player Save Slot",
+      "description": "Structured save document storing club, career, division rivals, settings, or daily checkpoint state.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["club", "career", "division", "settings", "daily_snapshot"],
+          "description": "Category of save data stored in this slot."
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "California date key YYYY-MM-DD when last saved."
+        },
+        "selectedStar": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Currently selected star legend identifier."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Native structured Firestore map holding the typed state for this save category."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerId", "kind", "dateKey", "payload", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-private player identity root document."
+    },
+    "/users/{userId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/PlayerSaveSlot" },
+      "description": "Per-user cloud autosave slots (club, career, division, settings, daily_YYYY-MM-DD)."
+    }
+  }
+}

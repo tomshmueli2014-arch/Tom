@@ -5,17 +5,21 @@ import {
   Calendar,
   Camera,
   ChevronRight,
+  Cloud,
   Coins,
   Crosshair,
+  Download,
   Gamepad2,
   Gem,
   Gift,
+  LogOut,
   Mic,
   MicOff,
   Monitor,
   Palette,
   Play,
   RotateCcw,
+  Save,
   Search,
   Settings,
   Shield,
@@ -25,6 +29,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  Upload,
   UserCheck,
   UserPlus,
   Users,
@@ -159,6 +164,21 @@ interface MainMenuProps {
   settings: UserSettings;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onResetSettings: () => void;
+  cloudUser?: {
+    uid: string;
+    displayName: string | null;
+    email: string | null;
+    photoURL: string | null;
+  } | null;
+  cloudBusy?: boolean;
+  cloudNotice?: string | null;
+  lastSavedAtMs?: number;
+  dailyBackupDates?: string[];
+  onSignInGoogle?: () => Promise<void>;
+  onSignOutGoogle?: () => Promise<void>;
+  onSaveNow?: () => Promise<void>;
+  onExportBackup?: () => void;
+  onImportBackup?: (file: File) => Promise<void>;
 }
 
 export type MenuSection =
@@ -218,6 +238,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   settings,
   onUpdateSettings,
   onResetSettings,
+  cloudUser,
+  cloudBusy = false,
+  cloudNotice = null,
+  lastSavedAtMs,
+  dailyBackupDates = [],
+  onSignInGoogle,
+  onSignOutGoogle,
+  onSaveNow,
+  onExportBackup,
+  onImportBackup,
 }) => {
   const [cal, setCal] = useState(() => getCaliforniaDateInfo());
   const liveEvent = getLiveEventConfig(cal.dateKey);
@@ -764,6 +794,25 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </button>
           )}
 
+          {/* Cloud Save / Google Account Shortcut */}
+          <button
+            type="button"
+            onClick={() => setSection('settings')}
+            title={
+              cloudUser
+                ? `Cloud Save Active (${cloudUser.displayName || cloudUser.email || 'Google'})`
+                : 'Cloud Save & Daily Backup (Sign in with Google in Settings)'
+            }
+            aria-label="Cloud Save Settings"
+            className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+              cloudUser
+                ? 'bg-[#0C2E24] border-[#1DF59C]/45 text-[#1DF59C]'
+                : 'bg-[#0B1B28] border-white/12 text-slate-300 hover:text-white hover:border-[#38BDF8]/50'
+            }`}
+          >
+            <Cloud className="w-4 h-4" />
+          </button>
+
           {/* Utility Icons */}
           <button
             type="button"
@@ -948,6 +997,134 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              </section>
+
+              {/* Cloud Save & Daily Autosave */}
+              <section className="lg:col-span-2 rounded-xl bg-[#091622]/90 border border-[#1DF59C]/25 p-5 shadow-xl flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Cloud className="w-4 h-4 text-[#1DF59C]" />
+                    <h2 className="font-display text-lg font-extrabold uppercase tracking-wide text-white">
+                      Cloud Save &amp; Daily Autosave
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-mono-tabular uppercase text-[#1DF59C]">
+                    {club.ownedIds.length} Players · {dailyBackupDates.length || 1} Daily Snapshot
+                    {(dailyBackupDates.length || 1) === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Every player unlocked, Gem, Draft Voucher, Rank Up, Box reward, Career save, and Division progress autosaves continuously to local &amp; daily browser backups
+                  {lastSavedAtMs
+                    ? ` (last saved ${new Date(lastSavedAtMs).toLocaleTimeString([], {
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}).`
+                    : '.'}{' '}
+                  Sign in with Google to also sync your club in the cloud across days and sessions.
+                </p>
+
+                {cloudNotice && (
+                  <div className="px-3 py-2 rounded-lg bg-[#0D2B24] border border-[#1DF59C]/40 text-xs font-semibold text-[#6EE7B7]">
+                    {cloudNotice}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  {cloudUser ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {cloudUser.photoURL && (
+                        <img
+                          src={cloudUser.photoURL}
+                          alt={cloudUser.displayName || 'Google Account'}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-full border border-[#1DF59C]/50 shrink-0"
+                        />
+                      )}
+                      <div>
+                        <div className="font-display text-sm font-extrabold uppercase text-white leading-tight">
+                          {cloudUser.displayName || 'Signed In Player'}
+                        </div>
+                        <div className="text-[11px] font-mono-tabular text-slate-400">
+                          {cloudUser.email}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    onSignInGoogle && (
+                      <button
+                        type="button"
+                        disabled={cloudBusy}
+                        onClick={() => {
+                          void onSignInGoogle();
+                        }}
+                        className="min-h-[42px] px-4 py-2 rounded-lg bg-[#1DF59C] hover:bg-[#34FFAB] disabled:opacity-60 text-[#03140D] font-display text-sm font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Cloud className="w-4 h-4" />
+                        <span>{cloudBusy ? 'Connecting...' : 'Sign In with Google to Cloud Save'}</span>
+                      </button>
+                    )
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onSaveNow && (
+                      <button
+                        type="button"
+                        disabled={cloudBusy}
+                        onClick={() => {
+                          void onSaveNow();
+                        }}
+                        className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#0D293D] hover:bg-[#133A56] disabled:opacity-60 border border-[#38BDF8]/40 text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5 text-[#38BDF8]" />
+                        <span>{cloudBusy ? 'Saving...' : 'Save Now'}</span>
+                      </button>
+                    )}
+
+                    {onExportBackup && (
+                      <button
+                        type="button"
+                        onClick={onExportBackup}
+                        className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#0D1E2C] hover:bg-[#142D42] border border-white/15 text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#F5D27A]" />
+                        <span>Download Backup</span>
+                      </button>
+                    )}
+
+                    {onImportBackup && (
+                      <label className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#0D1E2C] hover:bg-[#142D42] border border-white/15 text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#1DF59C]" />
+                        <span>Restore File</span>
+                        <input
+                          type="file"
+                          accept="application/json,.json"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void onImportBackup(f);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+
+                    {cloudUser && onSignOutGoogle && (
+                      <button
+                        type="button"
+                        disabled={cloudBusy}
+                        onClick={() => {
+                          void onSignOutGoogle();
+                        }}
+                        className="min-h-[38px] px-3 py-2 rounded-lg bg-[#0D1E2C] hover:bg-rose-950/60 border border-white/15 hover:border-rose-400/50 text-xs font-bold uppercase tracking-wider text-slate-300 hover:text-rose-200 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
 

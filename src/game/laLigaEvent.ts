@@ -1,4 +1,4 @@
-import { getCaliforniaDateInfo } from './clubStore';
+import { getCaliforniaDateInfo, saveClubState } from './clubStore';
 import { ClubState, LaLigaEventState, PlayerId, PracticeDrill } from './types';
 
 export type LaLigaChallengeKind = 'claim' | 'skill' | 'match';
@@ -332,6 +332,7 @@ export function completeLaLigaChallenge(
     rankUpPoints: (club.rankUpPoints ?? 0) + rankUpPointsEarned,
     laLigaEvent: nextEvent,
   };
+  saveClubState(nextState);
 
   return {
     nextState,
@@ -371,6 +372,7 @@ export function claimLaLigaMilestone(
     rankUpPoints: (club.rankUpPoints ?? 0) + def.rewardRankUpPoints,
     laLigaEvent: nextEvent,
   };
+  saveClubState(nextState);
 
   return {
     nextState,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { AnimatePresence } from 'motion/react';
 import { CareerModeView } from './components/CareerModeView';
 import { FriendMatchModal } from './components/FriendMatchModal';
@@ -11,6 +12,19 @@ import { PackStoreMode } from './components/PackOpeningView';
 import { PlayerCreatorModal } from './components/PlayerCreatorModal';
 import { UpdateShortcutAction, UpdateSplashScreen } from './components/UpdateSplashScreen';
 import { VsAttackLobbyView } from './components/VsAttackLobbyView';
+import { auth, signInWithGoogleCloud, signOutCloud } from './firebase';
+import {
+  cloudAutosave,
+  FullLocalBundle,
+  loadDailyAutosaveMeta,
+  loadSelectedStar,
+  mergeCareerStates,
+  mergeClubStates,
+  mergeDivisionStates,
+  mirrorBundleToIndexedDb,
+  recoverMissingLocalFromIndexedDb,
+  saveSelectedStar,
+} from './game/autosaveStore';
 import {
   buildCareerMatchPayload,
   buildCareerPlayerProfile,
@@ -23,6 +37,7 @@ import {
   resetCareerState,
   resolveCareerDilemma,
   runCareerTrainingDrill,
+  saveCareerState,
   setTargetTransferClub,
   simulateCareerMatch,
   SquadRole,
@@ -43,6 +58,7 @@ import {
   DragSourceTarget11,
   ensureLineup11,
   ensureSubs11,
+  getCaliforniaDateInfo,
   getPlayerRank,
   getRankedPlayerProfile,
   loadClubState,
@@ -66,6 +82,7 @@ import {
   DivisionRivalsState,
   loadDivisionState,
   MatchmakingOpponent,
+  saveDivisionState,
   syncDivisionTimers,
   triggerSeasonalSoftReset,
   VsAttackOutcomeSummary,
@@ -209,7 +226,188 @@ export default function App() {
   const [settings, setSettings] = useState<UserSettings>(() => loadUserSettings());
   const settingsRef = useRef<UserSettings>(settings);
   settingsRef.current = settings;
-  const [selectedStar, setSelectedStar] = useState<LegendId>('messi');
+  const [selectedStar, setSelectedStar] = useState<LegendId>(() => loadSelectedStar());
+
+  const clubRef = useRef<ClubState>(club);
+  clubRef.current = club;
+  const careerRef = useRef<CareerState>(career);
+  careerRef.current = career;
+  const divisionRef = useRef<DivisionRivalsState>(divisionState);
+  divisionRef.current = divisionState;
+  const selectedStarRef = useRef<LegendId>(selectedStar);
+  selectedStarRef.current = selectedStar;
+
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const cloudUserRef = useRef<User | null>(null);
+  cloudUserRef.current = cloudUser;
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
+  const [autosaveMeta, setAutosaveMeta] = useState(() => loadDailyAutosaveMeta());
+
+  const idbReadyRef = useRef(false);
+
+  const getCurrentBundle = useCallback(
+    (): FullLocalBundle => ({
+      club: clubRef.current,
+      career: careerRef.current,
+      divisionState: divisionRef.current,
+      settings: settingsRef.current,
+      selectedStar: selectedStarRef.current,
+    }),
+    [],
+  );
+
+  // Restore from redundant IndexedDB mirror on startup before enabling mirror writes
+  useEffect(() => {
+    let active = true;
+    void recoverMissingLocalFromIndexedDb().then((recovered) => {
+      if (!active) return;
+      idbReadyRef.current = true;
+      if (!recovered) {
+        void mirrorBundleToIndexedDb(getCurrentBundle()).then(setAutosaveMeta);
+        return;
+      }
+      const nextBundle: FullLocalBundle = {
+        club: recovered.club ? mergeClubStates(clubRef.current, recovered.club) : clubRef.current,
+        career: recovered.career
+          ? mergeCareerStates(careerRef.current, recovered.career)
+          : careerRef.current,
+        divisionState: recovered.divisionState
+          ? mergeDivisionStates(divisionRef.current, recovered.divisionState)
+          : divisionRef.current,
+        settings: recovered.settings || settingsRef.current,
+        selectedStar: recovered.selectedStar || selectedStarRef.current,
+      };
+      if (recovered.club) setClub(nextBundle.club);
+      if (recovered.career) setCareer(nextBundle.career);
+      if (recovered.divisionState) setDivisionState(nextBundle.divisionState);
+      if (recovered.settings) setSettings(nextBundle.settings);
+      if (recovered.selectedStar) {
+        setSelectedStar(nextBundle.selectedStar);
+        engineRef.current?.setSelectedShowcaseStar(nextBundle.selectedStar);
+      }
+      void mirrorBundleToIndexedDb(nextBundle).then(setAutosaveMeta);
+    });
+    return () => {
+      active = false;
+    };
+  }, [getCurrentBundle]);
+
+  // Firebase Auth listener: automatic lossless merge + cross-day cloud sync
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setCloudUser(user);
+      cloudUserRef.current = user;
+      if (!user) {
+        cloudAutosave.resetSession();
+        return;
+      }
+      setCloudBusy(true);
+      try {
+        const res = await cloudAutosave.bootstrapAndMergeForUser(user, getCurrentBundle());
+        setClub(res.merged.club);
+        setCareer(res.merged.career);
+        setDivisionState(res.merged.divisionState);
+        setSettings(res.merged.settings);
+        setSelectedStar(res.merged.selectedStar);
+        applyAppTheme(res.merged.settings.theme);
+        engineRef.current?.setSelectedShowcaseStar(res.merged.selectedStar);
+        engineRef.current?.setClubPreviewKit(res.merged.club.teamKitId || 'club_cobalt');
+        setAutosaveMeta(loadDailyAutosaveMeta());
+        if (res.restoredFromCloud) {
+          setCloudNotice('Cloud progress restored & merged.');
+        }
+      } catch (err) {
+        console.error('Cloud save sync error:', err);
+      } finally {
+        setCloudBusy(false);
+      }
+    });
+    return unsubscribe;
+  }, [getCurrentBundle]);
+
+  // Reactive always-on localStorage + IndexedDB + Cloud debounced autosave per domain
+  useEffect(() => {
+    if (!idbReadyRef.current) return;
+    saveClubState(club);
+    saveSelectedStar(selectedStar);
+    const bundle = {
+      club,
+      career: careerRef.current,
+      divisionState: divisionRef.current,
+      settings: settingsRef.current,
+      selectedStar,
+    };
+    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    cloudAutosave.scheduleSave(cloudUserRef.current, 'club', bundle);
+  }, [club, selectedStar]);
+
+  useEffect(() => {
+    if (!idbReadyRef.current) return;
+    saveCareerState(career);
+    const bundle = {
+      club: clubRef.current,
+      career,
+      divisionState: divisionRef.current,
+      settings: settingsRef.current,
+      selectedStar: selectedStarRef.current,
+    };
+    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    cloudAutosave.scheduleSave(cloudUserRef.current, 'career', bundle);
+  }, [career]);
+
+  useEffect(() => {
+    if (!idbReadyRef.current) return;
+    saveDivisionState(divisionState);
+    const bundle = {
+      club: clubRef.current,
+      career: careerRef.current,
+      divisionState,
+      settings: settingsRef.current,
+      selectedStar: selectedStarRef.current,
+    };
+    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    cloudAutosave.scheduleSave(cloudUserRef.current, 'division', bundle);
+  }, [divisionState]);
+
+  useEffect(() => {
+    if (!idbReadyRef.current) return;
+    saveUserSettings(settings);
+    const bundle = {
+      club: clubRef.current,
+      career: careerRef.current,
+      divisionState: divisionRef.current,
+      settings,
+      selectedStar: selectedStarRef.current,
+    };
+    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    cloudAutosave.scheduleSave(cloudUserRef.current, 'settings', bundle);
+  }, [settings]);
+
+  // Lifecycle synchronous flush on tab hide / close so no progress is ever lost
+  useEffect(() => {
+    const flushSync = () => {
+      if (!idbReadyRef.current) return;
+      const bundle = getCurrentBundle();
+      saveClubState(bundle.club);
+      saveCareerState(bundle.career);
+      saveDivisionState(bundle.divisionState);
+      saveUserSettings(bundle.settings);
+      saveSelectedStar(bundle.selectedStar);
+      void cloudAutosave.flushAllNow(cloudUserRef.current, bundle, false);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushSync();
+    };
+    window.addEventListener('pagehide', flushSync);
+    window.addEventListener('beforeunload', flushSync);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushSync);
+      window.removeEventListener('beforeunload', flushSync);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [getCurrentBundle]);
 
   const handleLoadingComplete = useCallback((profile: DevicePerformanceProfile) => {
     setBasePerfProfile(profile);
@@ -261,11 +459,19 @@ export default function App() {
         }
         return res.nextState;
       });
+      // Daily checkpoint roll-over if midnight PT passes while open
+      const cal = getCaliforniaDateInfo();
+      const meta = loadDailyAutosaveMeta();
+      if (meta.lastSavedDateKey !== cal.dateKey) {
+        void cloudAutosave
+          .flushAllNow(cloudUserRef.current, getCurrentBundle(), true)
+          .then(() => setAutosaveMeta(loadDailyAutosaveMeta()));
+      }
     };
     runSync();
     const id = window.setInterval(runSync, 30000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [getCurrentBundle]);
 
   const [initialInviteCode, setInitialInviteCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -640,6 +846,119 @@ export default function App() {
     engineRef.current?.setCommentaryEnabled(fresh.commentaryEnabled);
     engineRef.current?.setSwipeCurveSensitivity(fresh.swipeCurveSensitivity);
   }, []);
+
+  const handleSignInGoogle = useCallback(async () => {
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      await signInWithGoogleCloud();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('popup-closed-by-user')) {
+        setCloudNotice('Could not complete Google sign-in. Local & daily backups stay active.');
+      }
+      setCloudBusy(false);
+    }
+  }, []);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    setCloudBusy(true);
+    try {
+      await cloudAutosave.flushAllNow(cloudUserRef.current, getCurrentBundle(), true);
+      await signOutCloud();
+      setCloudNotice('Signed out. Local & daily backups remain active.');
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [getCurrentBundle]);
+
+  const handleSaveNow = useCallback(async () => {
+    setCloudBusy(true);
+    setCloudNotice(null);
+    try {
+      await cloudAutosave.flushAllNow(cloudUserRef.current, getCurrentBundle(), true);
+      setAutosaveMeta(loadDailyAutosaveMeta());
+      setCloudNotice(
+        cloudUserRef.current
+          ? 'Saved to Cloud & Daily Backup.'
+          : 'Saved locally & to Daily Backup.',
+      );
+    } catch (err) {
+      console.error('Manual save error:', err);
+      setCloudNotice('Saved locally; cloud sync will retry automatically.');
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [getCurrentBundle]);
+
+  const handleExportSaveFile = useCallback(() => {
+    const bundle = getCurrentBundle();
+    const cal = getCaliforniaDateInfo();
+    const payload = JSON.stringify({ ...bundle, exportedDateKey: cal.dateKey }, null, 2);
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sl27-save-${cal.dateKey}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setCloudNotice('Backup file downloaded.');
+  }, [getCurrentBundle]);
+
+  const handleImportSaveFile = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as Partial<FullLocalBundle>;
+        if (!parsed || typeof parsed !== 'object') {
+          setCloudNotice('Invalid backup file.');
+          return;
+        }
+        const mergedClub = parsed.club
+          ? mergeClubStates(clubRef.current, parsed.club)
+          : clubRef.current;
+        const mergedCareer = parsed.career
+          ? mergeCareerStates(careerRef.current, parsed.career)
+          : careerRef.current;
+        const mergedDivision = parsed.divisionState
+          ? mergeDivisionStates(divisionRef.current, parsed.divisionState)
+          : divisionRef.current;
+        const nextSettings = parsed.settings
+          ? { ...DEFAULT_USER_SETTINGS, ...settingsRef.current, ...parsed.settings }
+          : settingsRef.current;
+        const nextStar =
+          parsed.selectedStar === 'messi' ||
+          parsed.selectedStar === 'ronaldo' ||
+          parsed.selectedStar === 'pele'
+            ? parsed.selectedStar
+            : selectedStarRef.current;
+
+        setClub(mergedClub);
+        setCareer(mergedCareer);
+        setDivisionState(mergedDivision);
+        setSettings(nextSettings);
+        setSelectedStar(nextStar);
+        applyAppTheme(nextSettings.theme);
+
+        await cloudAutosave.flushAllNow(
+          cloudUserRef.current,
+          {
+            club: mergedClub,
+            career: mergedCareer,
+            divisionState: mergedDivision,
+            settings: nextSettings,
+            selectedStar: nextStar,
+          },
+          true,
+        );
+        setAutosaveMeta(loadDailyAutosaveMeta());
+        setCloudNotice('Backup restored & merged cleanly.');
+      } catch {
+        setCloudNotice('Could not read that backup file.');
+      }
+    },
+    [],
+  );
 
   const handleChangeAtmosphere = (atmo: StadiumAtmosphere) => {
     handleUpdateSettings({ atmosphere: atmo });
@@ -1167,6 +1486,25 @@ export default function App() {
             onOpenVsAttackLobby={() => setInVsAttackLobby(true)}
             onOpenUpdates={() => setShowUpdateSplash(true)}
             defaultSection={menuDefaultSection}
+            cloudUser={
+              cloudUser
+                ? {
+                    uid: cloudUser.uid,
+                    displayName: cloudUser.displayName,
+                    email: cloudUser.email,
+                    photoURL: cloudUser.photoURL,
+                  }
+                : null
+            }
+            cloudBusy={cloudBusy}
+            cloudNotice={cloudNotice}
+            lastSavedAtMs={autosaveMeta.lastCloudSyncAtMs || autosaveMeta.lastSavedAtMs}
+            dailyBackupDates={autosaveMeta.dailyBackupDateKeys}
+            onSignInGoogle={handleSignInGoogle}
+            onSignOutGoogle={handleSignOutGoogle}
+            onSaveNow={handleSaveNow}
+            onExportBackup={handleExportSaveFile}
+            onImportBackup={handleImportSaveFile}
           />
         )
       ) : (
