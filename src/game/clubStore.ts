@@ -453,6 +453,7 @@ export function createInitialClubState(): ClubState {
   return {
     gems: 6000, // Start with 6,000 gems (2 packs ready to open right away!)
     shards: 0,
+    draftVouchers: 0,
     rankUpPoints: 350, // Starter Rank Up Points so users can test FC Mobile Ranking right away
     playerRanks: {},
     poolBPity: POOL_B_GUARANTEE_MAX,
@@ -469,6 +470,10 @@ export function createInitialClubState(): ClubState {
       completedChallengeIds: [],
       claimedMilestoneIds: [],
       totalChallengesCleared: 0,
+    },
+    boxState: {
+      pullsCount: 0,
+      claimedRewardIds: [],
     },
     activeLineup: {
       forward: 'hojlund',
@@ -595,6 +600,10 @@ export function loadClubState(): ClubState {
       gems: typeof parsed.gems === 'number' && parsed.gems >= 0 ? Math.floor(parsed.gems) : fallback.gems,
       shards:
         typeof parsed.shards === 'number' && parsed.shards >= 0 ? Math.floor(parsed.shards) : 0,
+      draftVouchers:
+        typeof parsed.draftVouchers === 'number' && parsed.draftVouchers >= 0
+          ? Math.floor(parsed.draftVouchers)
+          : 0,
       rankUpPoints:
         typeof parsed.rankUpPoints === 'number' && parsed.rankUpPoints >= 0
           ? Math.floor(parsed.rankUpPoints)
@@ -616,6 +625,19 @@ export function loadClubState(): ClubState {
       claimedLoginDays,
       claimedLoginDateKeys,
       laLigaEvent: hydratedEvent,
+      boxState: {
+        pullsCount:
+          typeof parsed.boxState?.pullsCount === 'number' && parsed.boxState.pullsCount >= 0
+            ? Math.floor(parsed.boxState.pullsCount)
+            : 0,
+        claimedRewardIds: Array.isArray(parsed.boxState?.claimedRewardIds)
+          ? parsed.boxState.claimedRewardIds.filter((x): x is string => typeof x === 'string')
+          : [],
+        lastRewardId:
+          typeof parsed.boxState?.lastRewardId === 'string'
+            ? parsed.boxState.lastRewardId
+            : undefined,
+      },
       activeLineup: {
         forward: validOr(lineup.forward, owned[0] || fallback.activeLineup.forward),
         winger: validOr(lineup.winger, owned[1] || fallback.activeLineup.winger),
@@ -1115,11 +1137,13 @@ function rollTier(): CardTier {
 }
 
 function pickCardFromTier(tier: CardTier, excludeIds: Set<PlayerId>): PlayerProfile {
+  const isPromoVariant = (p: PlayerProfile) =>
+    p.id.endsWith('_laliga') || p.id.endsWith('_legends') || p.id === 'pele_124';
   const allTier = PACK_POOL_IDS.map((id) => PLAYERS[id]).filter(
-    (p) => p.tier === tier && !p.id.endsWith('_laliga') && !excludeIds.has(p.id),
+    (p) => p.tier === tier && !isPromoVariant(p) && !excludeIds.has(p.id),
   );
   const fallbackPool = PACK_POOL_IDS.map((id) => PLAYERS[id]).filter(
-    (p) => p.tier === tier && !p.id.endsWith('_laliga'),
+    (p) => p.tier === tier && !isPromoVariant(p),
   );
   const candidates = allTier.length > 0 ? allTier : fallbackPool;
 
@@ -1156,31 +1180,79 @@ const LALIGA_POOL_B_IDS: PlayerId[] = [
   'rodrygo_laliga',
 ];
 
+const LEGENDS_POOL_A_IDS: PlayerId[] = [
+  'henry_legends',
+  'maldini_legends',
+  'messi_legends',
+  'ronaldo_legends',
+  'modric_legends',
+  'kane_legends',
+  'neymar_legends',
+  'courtois_legends',
+];
+const LEGENDS_POOL_B_IDS: PlayerId[] = [
+  'lewandowski_legends',
+  'rodri_legends',
+  'mbappe',
+  'haaland',
+  'vinicius',
+  'bellingham',
+];
+
 export function openDraftPack(
   state: ClubState,
   count: 1 | 10,
-  mode: 'ultimate' | 'ballondor' | 'laliga',
+  mode: 'ultimate' | 'ballondor' | 'laliga' | 'legends',
+  useVouchers = false,
 ): {
   nextState: ClubState;
   cards: PackedCardResult[];
+  usedVouchers: number;
 } | null {
-  const isEventDraft = mode === 'ballondor' || mode === 'laliga';
+  const isEventDraft = mode === 'ballondor' || mode === 'laliga' || mode === 'legends';
   const unitCost = isEventDraft ? BALLONDOR_DRAFT_COST_GEMS : PACK_COST_GEMS;
-  const totalCost =
+  const totalGemCost =
     count === 10
       ? isEventDraft
         ? BALLONDOR_DRAFT_10_COST_GEMS
         : PACK_10_COST_GEMS
       : unitCost;
 
-  if (state.gems < totalCost) return null;
+  const availVouchers = state.draftVouchers ?? 0;
+  const vouchersToSpend = useVouchers ? count : 0;
+  const gemsToSpend = useVouchers ? 0 : totalGemCost;
 
-  const eventPoolA = mode === 'laliga' ? LALIGA_POOL_A_IDS : BALLONDOR_A_TIER_IDS;
-  const eventPoolB = mode === 'laliga' ? LALIGA_POOL_B_IDS : BALLONDOR_B_TIER_IDS;
-  const eventARate = mode === 'laliga' ? LALIGA_A_DROP_RATE : BALLONDOR_A_DROP_RATE;
-  const eventBRate = mode === 'laliga' ? LALIGA_B_DROP_RATE : BALLONDOR_B_DROP_RATE;
-  const eventABadge = mode === 'laliga' ? 'LA LIGA ICON STAR' : "BALLON D'OR A-TIER";
-  const eventBBadge = mode === 'laliga' ? 'LA LIGA FEATURED' : "BALLON D'OR NOMINEE";
+  if (useVouchers && availVouchers < count) return null;
+  if (!useVouchers && state.gems < gemsToSpend) return null;
+
+  const eventPoolA =
+    mode === 'laliga'
+      ? LALIGA_POOL_A_IDS
+      : mode === 'legends'
+      ? LEGENDS_POOL_A_IDS
+      : BALLONDOR_A_TIER_IDS;
+  const eventPoolB =
+    mode === 'laliga'
+      ? LALIGA_POOL_B_IDS
+      : mode === 'legends'
+      ? LEGENDS_POOL_B_IDS
+      : BALLONDOR_B_TIER_IDS;
+  const eventARate =
+    mode === 'legends' ? 0.012 : mode === 'laliga' ? LALIGA_A_DROP_RATE : BALLONDOR_A_DROP_RATE;
+  const eventBRate =
+    mode === 'legends' ? 0.13 : mode === 'laliga' ? LALIGA_B_DROP_RATE : BALLONDOR_B_DROP_RATE;
+  const eventABadge =
+    mode === 'laliga'
+      ? 'LA LIGA ICON STAR'
+      : mode === 'legends'
+      ? 'LEGENDS PES ICON'
+      : "BALLON D'OR A-TIER";
+  const eventBBadge =
+    mode === 'laliga'
+      ? 'LA LIGA FEATURED'
+      : mode === 'legends'
+      ? 'LEGENDS FEATURED'
+      : "BALLON D'OR NOMINEE";
 
   const cards: PackedCardResult[] = [];
   let bonusGems = 0;
@@ -1312,7 +1384,8 @@ export function openDraftPack(
 
   const nextState: ClubState = {
     ...state,
-    gems: state.gems - totalCost + bonusGems,
+    gems: state.gems - gemsToSpend + bonusGems,
+    draftVouchers: Math.max(0, availVouchers - vouchersToSpend),
     poolBPity,
     poolAPity,
     ownedIds: Array.from(ownedSet),
@@ -1321,7 +1394,7 @@ export function openDraftPack(
   };
   saveClubState(nextState);
 
-  return { nextState, cards };
+  return { nextState, cards, usedVouchers: vouchersToSpend };
 }
 
 export function openUltimatePack(state: ClubState): {
@@ -1336,4 +1409,342 @@ export function openBallonDorDraft(state: ClubState): {
   cards: PackedCardResult[];
 } | null {
   return openDraftPack(state, 1, 'ballondor');
+}
+
+// =========================================================================
+// FC MOBILE STORE (DRAFT VOUCHERS, RANK UP POINTS, FEATURED PLAYERS)
+// =========================================================================
+
+export interface StoreBundleOffer {
+  id: string;
+  category: 'voucher' | 'rup';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  amount: number;
+  costGems: number;
+}
+
+export interface StorePlayerOffer {
+  playerId: PlayerId;
+  costGems: number;
+  badge?: string;
+}
+
+export const STORE_BUNDLE_OFFERS: readonly StoreBundleOffer[] = [
+  {
+    id: 'voucher_1',
+    category: 'voucher',
+    title: '1x Draft Voucher',
+    subtitle: 'Redeem instantly for 1 Draft without spending Gems later',
+    badge: 'SAVE 27%',
+    amount: 1,
+    costGems: 2200,
+  },
+  {
+    id: 'voucher_5',
+    category: 'voucher',
+    title: '5x Draft Vouchers',
+    subtitle: 'Popular 5-pack pass — 2,000 Gems per draft',
+    badge: 'POPULAR',
+    amount: 5,
+    costGems: 10000,
+  },
+  {
+    id: 'voucher_10',
+    category: 'voucher',
+    title: '10x Draft Vouchers',
+    subtitle: 'Full 10x Multi-Draft Pass at massive discount',
+    badge: 'BEST VALUE',
+    amount: 10,
+    costGems: 18500,
+  },
+  {
+    id: 'rup_250',
+    category: 'rup',
+    title: '250 Rank Up Points',
+    subtitle: 'Upgrade starters to Green & Blue ranks fast',
+    amount: 250,
+    costGems: 1200,
+  },
+  {
+    id: 'rup_750',
+    category: 'rup',
+    title: '750 Rank Up Points',
+    subtitle: 'Enough RUP for Purple Tier Rank 3 promotion',
+    badge: 'HOT DEAL',
+    amount: 750,
+    costGems: 3200,
+  },
+  {
+    id: 'rup_2000',
+    category: 'rup',
+    title: '2,000 Rank Up Points',
+    subtitle: 'Pro bundle for Red & Gold Max Rank upgrades',
+    badge: 'MAX RANK',
+    amount: 2000,
+    costGems: 7500,
+  },
+];
+
+export const STORE_PLAYER_OFFERS: readonly StorePlayerOffer[] = [
+  { playerId: 'lewandowski', costGems: 4500, badge: 'CLINICAL #9' },
+  { playerId: 'courtois', costGems: 5200, badge: 'PES 3D GK' },
+  { playerId: 'vinicius', costGems: 5500, badge: 'WING WIZARD' },
+  { playerId: 'bellingham', costGems: 5500, badge: 'ALL-ROUNDER' },
+  { playerId: 'henry', costGems: 6500, badge: 'PES 3D ICON' },
+  { playerId: 'maldini', costGems: 6500, badge: 'PES 3D DEF' },
+  { playerId: 'mbappe', costGems: 6800, badge: '99 PACE' },
+  { playerId: 'zidane', costGems: 9500, badge: '122 ICON' },
+  { playerId: 'modric_legends', costGems: 11500, badge: 'LEGENDS 123' },
+  { playerId: 'henry_legends', costGems: 14500, badge: 'LEGENDS 124' },
+];
+
+export function buyStoreBundle(
+  state: ClubState,
+  offerId: string,
+): { nextState: ClubState; offer: StoreBundleOffer } | null {
+  const offer = STORE_BUNDLE_OFFERS.find((o) => o.id === offerId);
+  if (!offer || state.gems < offer.costGems) return null;
+
+  const nextState: ClubState = {
+    ...state,
+    gems: state.gems - offer.costGems,
+    draftVouchers:
+      offer.category === 'voucher'
+        ? (state.draftVouchers ?? 0) + offer.amount
+        : state.draftVouchers ?? 0,
+    rankUpPoints:
+      offer.category === 'rup'
+        ? (state.rankUpPoints ?? 0) + offer.amount
+        : state.rankUpPoints ?? 0,
+  };
+  saveClubState(nextState);
+  return { nextState, offer };
+}
+
+export function buyStorePlayerWithGems(
+  state: ClubState,
+  playerId: PlayerId,
+): { nextState: ClubState; player: PlayerProfile; costGems: number } | null {
+  const offer = STORE_PLAYER_OFFERS.find((o) => o.playerId === playerId);
+  const player = PLAYERS[playerId];
+  if (!offer || !player) return null;
+  if (state.ownedIds.includes(playerId)) return null;
+  if (state.gems < offer.costGems) return null;
+
+  const nextState: ClubState = {
+    ...state,
+    gems: state.gems - offer.costGems,
+    ownedIds: [...state.ownedIds, playerId],
+  };
+  saveClubState(nextState);
+  return { nextState, player, costGems: offer.costGems };
+}
+
+// =========================================================================
+// FC MOBILE BOX EVENT (PELÉ 124 BOX · NON-REPEATING GUARANTEED ELIMINATION)
+// =========================================================================
+
+export interface PeleBoxRewardDef {
+  id: string;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  kind: 'vouchers' | 'rup' | 'player_pack' | 'pele';
+  amount?: number;
+  baseWeight: number;
+  isGrandPrize?: boolean;
+}
+
+export const PELE_BOX_REWARDS: readonly PeleBoxRewardDef[] = [
+  {
+    id: 'box_vouchers_5',
+    label: '5x Draft Vouchers',
+    shortLabel: '5 DRAFTS',
+    subtitle: 'Instant 5-Draft Pass redeemable anytime',
+    kind: 'vouchers',
+    amount: 5,
+    baseWeight: 28,
+  },
+  {
+    id: 'box_rup_1200',
+    label: '1,200 Rank Up Points',
+    shortLabel: '1,200 RUP',
+    subtitle: 'Power up players across Red & Gold ranks',
+    kind: 'rup',
+    amount: 1200,
+    baseWeight: 35,
+  },
+  {
+    id: 'box_vouchers_20',
+    label: '20x Draft Vouchers',
+    shortLabel: '20 DRAFTS',
+    subtitle: 'Massive 20-Draft bundle for Legends & Stars',
+    kind: 'vouchers',
+    amount: 20,
+    baseWeight: 12,
+  },
+  {
+    id: 'box_pack_120_124',
+    label: '120–124 Player Pack',
+    shortLabel: '120–124 PLAYER',
+    subtitle: 'Guaranteed 120–124 OVR Icon or Top Star',
+    kind: 'player_pack',
+    baseWeight: 16.995,
+  },
+  {
+    id: 'box_vouchers_25',
+    label: '25x Draft Vouchers',
+    shortLabel: '25 DRAFTS',
+    subtitle: 'Quarter-century mega Draft Vault pass',
+    kind: 'vouchers',
+    amount: 25,
+    baseWeight: 8,
+  },
+  {
+    id: 'box_pele_124',
+    label: 'Pelé 124 ICON',
+    shortLabel: 'PELÉ 124',
+    subtitle: 'Grand Prize · Exclusive 124 OVR O Rei Icon',
+    kind: 'pele',
+    baseWeight: 0.005,
+    isGrandPrize: true,
+  },
+];
+
+export function getBoxNextCostGems(pullsCount: number): number {
+  if (pullsCount <= 0) return 0; // First try FREE!
+  if (pullsCount === 1) return 2000;
+  if (pullsCount === 2) return 5000;
+  return 5000 * Math.pow(2, pullsCount - 2);
+}
+
+export interface PeleBoxRewardWithOdds extends PeleBoxRewardDef {
+  claimed: boolean;
+  liveChancePct: number;
+}
+
+export function getPeleBoxRewardsWithOdds(state: ClubState): PeleBoxRewardWithOdds[] {
+  const claimedSet = new Set(state.boxState?.claimedRewardIds ?? []);
+  const unclaimed = PELE_BOX_REWARDS.filter((r) => !claimedSet.has(r.id));
+
+  if (unclaimed.length === 0) {
+    return PELE_BOX_REWARDS.map((r) => ({ ...r, claimed: true, liveChancePct: 0 }));
+  }
+
+  if (unclaimed.length === 1) {
+    const lastId = unclaimed[0].id;
+    return PELE_BOX_REWARDS.map((r) => ({
+      ...r,
+      claimed: claimedSet.has(r.id),
+      liveChancePct: r.id === lastId ? 100 : 0,
+    }));
+  }
+
+  const peleUnclaimed = unclaimed.some((r) => r.id === 'box_pele_124');
+  const pelePct = peleUnclaimed ? 0.005 : 0;
+  const nonPele = unclaimed.filter((r) => r.id !== 'box_pele_124');
+  const nonPeleWeightSum = nonPele.reduce((sum, r) => sum + r.baseWeight, 0);
+  const remainingPct = 100 - pelePct;
+
+  return PELE_BOX_REWARDS.map((r) => {
+    const claimed = claimedSet.has(r.id);
+    if (claimed) return { ...r, claimed: true, liveChancePct: 0 };
+    if (r.id === 'box_pele_124') return { ...r, claimed: false, liveChancePct: pelePct };
+    const pct =
+      nonPeleWeightSum > 0
+        ? (r.baseWeight / nonPeleWeightSum) * remainingPct
+        : remainingPct / Math.max(1, nonPele.length);
+    return { ...r, claimed: false, liveChancePct: pct };
+  });
+}
+
+export interface OpenPeleBoxResult {
+  nextState: ClubState;
+  reward: PeleBoxRewardDef;
+  wonPlayer?: PlayerProfile;
+  isNewPlayer?: boolean;
+  duplicateGems?: number;
+  costGems: number;
+}
+
+export function openPeleBox(state: ClubState): OpenPeleBoxResult | null {
+  const box = state.boxState ?? { pullsCount: 0, claimedRewardIds: [] };
+  const oddsList = getPeleBoxRewardsWithOdds(state).filter((r) => !r.claimed);
+  if (oddsList.length === 0) return null;
+
+  const costGems = getBoxNextCostGems(box.pullsCount);
+  if (state.gems < costGems) return null;
+
+  // Weighted roll using live percentages (guarantees Pelé is 0.005% until last item = 100%)
+  const roll = Math.random() * 100;
+  let accum = 0;
+  let picked = oddsList[oddsList.length - 1];
+  for (const item of oddsList) {
+    accum += item.liveChancePct;
+    if (roll <= accum) {
+      picked = item;
+      break;
+    }
+  }
+
+  let nextGems = state.gems - costGems;
+  let nextVouchers = state.draftVouchers ?? 0;
+  let nextRup = state.rankUpPoints ?? 0;
+  const nextOwned = [...state.ownedIds];
+  let wonPlayer: PlayerProfile | undefined;
+  let isNewPlayer = false;
+  let duplicateGems = 0;
+
+  if (picked.kind === 'vouchers') {
+    nextVouchers += picked.amount ?? 5;
+  } else if (picked.kind === 'rup') {
+    nextRup += picked.amount ?? 1200;
+  } else if (picked.kind === 'pele') {
+    wonPlayer = PLAYERS.pele_124 || PLAYERS.pele;
+    isNewPlayer = !nextOwned.includes(wonPlayer.id);
+    if (isNewPlayer) {
+      nextOwned.push(wonPlayer.id);
+    } else {
+      duplicateGems = 5000;
+      nextGems += duplicateGems;
+    }
+  } else if (picked.kind === 'player_pack') {
+    const highPool = PACK_POOL_IDS.map((id) => PLAYERS[id]).filter(
+      (p) => p.ovr >= 120 && p.ovr <= 124 && p.id !== 'pele_124',
+    );
+    wonPlayer = highPool[Math.floor(Math.random() * highPool.length)] || PLAYERS.mbappe;
+    isNewPlayer = !nextOwned.includes(wonPlayer.id);
+    if (isNewPlayer) {
+      nextOwned.push(wonPlayer.id);
+    } else {
+      duplicateGems = wonPlayer.ovr >= 122 ? 3500 : 1800;
+      nextGems += duplicateGems;
+    }
+  }
+
+  const nextClaimed = [...box.claimedRewardIds, picked.id];
+  const nextState: ClubState = {
+    ...state,
+    gems: nextGems,
+    draftVouchers: nextVouchers,
+    rankUpPoints: nextRup,
+    ownedIds: nextOwned,
+    boxState: {
+      pullsCount: box.pullsCount + 1,
+      claimedRewardIds: nextClaimed,
+      lastRewardId: picked.id,
+    },
+  };
+  saveClubState(nextState);
+
+  return {
+    nextState,
+    reward: picked,
+    wonPlayer,
+    isNewPlayer,
+    duplicateGems,
+    costGems,
+  };
 }

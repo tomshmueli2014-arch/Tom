@@ -16,6 +16,19 @@ html {
   }
 }
 
+:root {
+  --app-bg: #07090e;
+  --app-surface: #0f1623;
+  --app-surface-alt: #152033;
+  --app-accent: #c8ff29;
+  --app-accent-fg: #07090e;
+  --app-secondary: #00e072;
+  --app-border: rgba(255, 255, 255, 0.12);
+  --app-text: #f8fafc;
+  --app-muted: #94a3b8;
+  --app-glow: rgba(200, 255, 41, 0.22);
+}
+
 html,
 body,
 #root {
@@ -24,7 +37,8 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: #07090e;
+  background-color: var(--app-bg, #07090e);
+  color: var(--app-text, #f8fafc);
   font-family: var(--font-sans);
 }
 

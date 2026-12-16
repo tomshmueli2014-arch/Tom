@@ -5451,18 +5451,25 @@ export class SoccerEngine {
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
 
-    // Pick closest active outfield player on awarded team as set-piece taker
+    const isGoalKick = kind === 'goal_kick';
+    const gkTaker = isGoalKick ? this.goalkeepers.find((g) => g.side === team) : undefined;
+
+    // Pick closest active outfield player on awarded team as set-piece taker (except Goal Kick -> GK)
     const teamPlayers = this.fieldPlayers.filter((p) => p.team === team && !p.sentOff);
     teamPlayers.sort(
       (a, b) =>
         Math.hypot(a.pos.x - spotX, a.pos.z - spotZ) -
         Math.hypot(b.pos.x - spotX, b.pos.z - spotZ),
     );
-    const taker = teamPlayers[0];
-    if (!taker) return;
+    const outfieldTaker = !gkTaker ? teamPlayers[0] : undefined;
+    if (!gkTaker && !outfieldTaker) return;
+    const takerId = gkTaker ? `gk_${gkTaker.side}` : outfieldTaker!.id;
 
     if (team === 'home') {
-      this.activeUserPlayerId = taker.id;
+      const focusOutfield = outfieldTaker ?? teamPlayers[0];
+      if (focusOutfield) {
+        this.activeUserPlayerId = focusOutfield.id;
+      }
       this.fieldPlayers.forEach((p) =>
         p.rig.setActiveIndicator(p.team === 'home' && !p.sentOff && p.id === this.activeUserPlayerId),
       );
@@ -5471,7 +5478,7 @@ export class SoccerEngine {
     const pitch = this.activePitch;
     const ballY = kind === 'throw_in' ? 1.55 : pitch.BALL_RADIUS;
     this.physics.resetBall(spotX, ballY, spotZ);
-    this.physics.lastTouchPlayerId = taker.id;
+    this.physics.lastTouchPlayerId = takerId;
     this.physics.lastTouchTeam = team;
 
     const targetGoalZ = team === 'home' ? -pitch.HALF_LENGTH : pitch.HALF_LENGTH;
@@ -5495,24 +5502,26 @@ export class SoccerEngine {
         : 1;
     const baseYaw = Math.atan2(inwardX, inwardZ);
 
-    taker.vel.set(0, 0, 0);
-    taker.tackleTimer = 0;
-    taker.kickCooldown = 0;
-    taker.rig.joints.root.visible = true;
-    if (kind === 'throw_in') {
-      taker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ);
-    } else if (kind === 'corner') {
-      taker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ + Math.sign(spotZ) * 0.45);
-    } else if (kind === 'penalty') {
-      taker.pos.set(spotX, 0, spotZ + (team === 'home' ? 1.35 : -1.35));
-    } else {
-      taker.pos.set(spotX, 0, spotZ + (team === 'home' ? 0.85 : -0.85));
+    if (outfieldTaker) {
+      outfieldTaker.vel.set(0, 0, 0);
+      outfieldTaker.tackleTimer = 0;
+      outfieldTaker.kickCooldown = 0;
+      outfieldTaker.rig.joints.root.visible = true;
+      if (kind === 'throw_in') {
+        outfieldTaker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ);
+      } else if (kind === 'corner') {
+        outfieldTaker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ + Math.sign(spotZ) * 0.45);
+      } else if (kind === 'penalty') {
+        outfieldTaker.pos.set(spotX, 0, spotZ + (team === 'home' ? 1.35 : -1.35));
+      } else {
+        outfieldTaker.pos.set(spotX, 0, spotZ + (team === 'home' ? 0.85 : -0.85));
+      }
+      outfieldTaker.yaw = baseYaw;
+      outfieldTaker.prevPos.copy(outfieldTaker.pos);
+      outfieldTaker.prevYaw = outfieldTaker.yaw;
+      outfieldTaker.rig.joints.root.position.copy(outfieldTaker.pos);
+      outfieldTaker.rig.joints.root.rotation.y = outfieldTaker.yaw;
     }
-    taker.yaw = baseYaw;
-    taker.prevPos.copy(taker.pos);
-    taker.prevYaw = taker.yaw;
-    taker.rig.joints.root.position.copy(taker.pos);
-    taker.rig.joints.root.rotation.y = taker.yaw;
 
     // Position teammates & defenders according to set-piece rules
     let mateIdx = 0;
@@ -5529,7 +5538,7 @@ export class SoccerEngine {
         p.rig.joints.root.visible = false;
         continue;
       }
-      if (!p.rig.joints.root.visible || p.id === taker.id) continue;
+      if (!p.rig.joints.root.visible || (outfieldTaker && p.id === outfieldTaker.id)) continue;
       p.vel.set(0, 0, 0);
       p.tackleTimer = 0;
       p.kickCooldown = 0;
@@ -5571,14 +5580,19 @@ export class SoccerEngine {
           const fkOffsets = [-9.0, 9.0, -3.5];
           p.pos.set(fkOffsets[mateIdx % fkOffsets.length], 0, fwdZ);
         } else {
-          const fwdZ = THREE.MathUtils.clamp(spotZ + (team === 'home' ? -15.0 : 15.0), -pitch.HALF_LENGTH + 8, pitch.HALF_LENGTH - 8);
-          const gkOffsets = [-9.5, 9.5, 0];
+          // Goal kick: send all outfield teammates upfield into receiving lanes
+          const fwdZ = THREE.MathUtils.clamp(
+            spotZ + (team === 'home' ? -15.5 - Math.floor(mateIdx / 3) * 6.0 : 15.5 + Math.floor(mateIdx / 3) * 6.0),
+            -pitch.HALF_LENGTH + 8,
+            pitch.HALF_LENGTH - 8,
+          );
+          const gkOffsets = [-11.0, 11.0, 0];
           p.pos.set(gkOffsets[mateIdx % gkOffsets.length], 0, fwdZ);
         }
         p.yaw = Math.atan2(spotX - p.pos.x, spotZ - p.pos.z);
         mateIdx++;
       } else {
-        const minWallDist = kind === 'free_kick' ? 8.2 : 5.8;
+        const minWallDist = kind === 'free_kick' ? 8.2 : isGoalKick ? 11.5 : 5.8;
         const dx = p.pos.x - spotX;
         const dz = p.pos.z - spotZ;
         const d = Math.hypot(dx, dz);
@@ -5596,10 +5610,17 @@ export class SoccerEngine {
       p.rig.joints.root.rotation.y = p.yaw;
     }
 
-    // Reset keepers; on Penalty place defending GK squarely on goal line facing kicker
+    // Reset keepers; on Penalty place defending GK on goal line; on Goal Kick place kicking GK behind the ball
     this.goalkeepers.forEach((gk) => {
       gk.reset();
-      if (kind === 'penalty' && gk.side !== team) {
+      if (gkTaker && gk.side === gkTaker.side) {
+        gk.pos.set(spotX, 0, spotZ + (team === 'home' ? 0.95 : -0.95));
+        gk.prevPos.copy(gk.pos);
+        gk.facingYaw = baseYaw;
+        gk.prevFacingYaw = baseYaw;
+        gk.rig.joints.root.position.copy(gk.pos);
+        gk.rig.joints.root.rotation.y = baseYaw;
+      } else if (kind === 'penalty' && gk.side !== team) {
         const lineZ = gk.side === 'away' ? -pitch.HALF_LENGTH + 0.35 : pitch.HALF_LENGTH - 0.35;
         gk.pos.set(0, 0, lineZ);
         gk.prevPos.copy(gk.pos);
@@ -5613,7 +5634,7 @@ export class SoccerEngine {
     this.setPiece = {
       kind,
       team,
-      takerId: taker.id,
+      takerId,
       spotX,
       spotZ,
       aiTimer: team === 'away' ? 0.92 : 6.5,
@@ -5649,8 +5670,14 @@ export class SoccerEngine {
     sp.elapsed += dt;
     sp.aiTimer -= dt;
 
-    const taker = this.fieldPlayers.find((p) => p.id === sp.takerId && !p.sentOff);
-    if (!taker) {
+    const isGkTaker = sp.takerId.startsWith('gk_');
+    const gkTaker = isGkTaker
+      ? this.goalkeepers.find((g) => `gk_${g.side}` === sp.takerId)
+      : undefined;
+    const outfieldTaker = !isGkTaker
+      ? this.fieldPlayers.find((p) => p.id === sp.takerId && !p.sentOff)
+      : undefined;
+    if (!gkTaker && !outfieldTaker) {
       this.setPiece = null;
       return;
     }
@@ -5660,7 +5687,11 @@ export class SoccerEngine {
       const input = this.getInputMoveDir();
       if (Math.hypot(input.x, input.y) > 0.14) {
         const aimYaw = Math.atan2(input.x, input.y);
-        taker.yaw = this.dampAngle(taker.yaw, aimYaw, 10, dt);
+        if (gkTaker) {
+          gkTaker.facingYaw = this.dampAngle(gkTaker.facingYaw, aimYaw, 10, dt);
+        } else if (outfieldTaker) {
+          outfieldTaker.yaw = this.dampAngle(outfieldTaker.yaw, aimYaw, 10, dt);
+        }
       }
     }
 
@@ -5682,7 +5713,13 @@ export class SoccerEngine {
     }
     this.goalkeepers.forEach((gk) => {
       gk.snapshotPrev();
-      gk.syncVisual(1, dt);
+      if (gkTaker && gk === gkTaker) {
+        gk.rig.joints.root.position.copy(gk.pos);
+        gk.rig.joints.root.rotation.y = gk.facingYaw;
+        gk.rig.updateAnimation(dt, 0, 'idle');
+      } else {
+        gk.syncVisual(1, dt);
+      }
     });
 
     if (sp.aiTimer <= 0) {
@@ -5697,14 +5734,20 @@ export class SoccerEngine {
     if (!sp) return;
     this.setPiece = null;
 
-    const taker = this.fieldPlayers.find((p) => p.id === sp.takerId && !p.sentOff);
-    if (!taker) return;
+    const isGkTaker = sp.takerId.startsWith('gk_');
+    const gkTaker = isGkTaker
+      ? this.goalkeepers.find((g) => `gk_${g.side}` === sp.takerId)
+      : undefined;
+    const outfieldTaker = !isGkTaker
+      ? this.fieldPlayers.find((p) => p.id === sp.takerId && !p.sentOff)
+      : undefined;
+    if (!gkTaker && !outfieldTaker) return;
 
     const targetGoalZ = sp.team === 'home' ? -this.activePitch.HALF_LENGTH : this.activePitch.HALF_LENGTH;
     const distToGoal = Math.hypot(-sp.spotX, targetGoalZ - sp.spotZ);
 
     // Direct shot on goal for Penalties & attacking-third Whipped Free Kicks
-    if (sp.kind === 'penalty' || (sp.kind === 'free_kick' && mode === 'whip' && distToGoal < 30)) {
+    if (outfieldTaker && (sp.kind === 'penalty' || (sp.kind === 'free_kick' && mode === 'whip' && distToGoal < 30))) {
       const input = sp.team === 'home' ? this.getInputMoveDir() : null;
       const aimX =
         input && Math.abs(input.x) > 0.12
@@ -5715,11 +5758,11 @@ export class SoccerEngine {
       const dGoal = Math.max(4.0, shotDir.length());
       shotDir.normalize();
 
-      taker.yaw = Math.atan2(shotDir.x, shotDir.z);
-      taker.prevYaw = taker.yaw;
-      taker.rig.joints.root.rotation.y = taker.yaw;
-      taker.kickCooldown = 0.45;
-      taker.rig.triggerKick(true);
+      outfieldTaker.yaw = Math.atan2(shotDir.x, shotDir.z);
+      outfieldTaker.prevYaw = outfieldTaker.yaw;
+      outfieldTaker.rig.joints.root.rotation.y = outfieldTaker.yaw;
+      outfieldTaker.kickCooldown = 0.45;
+      outfieldTaker.rig.triggerKick(true);
 
       const speed = sp.kind === 'penalty' ? (mode === 'whip' ? 28.0 : 24.5) : 25.0;
       const vel = shotDir.multiplyScalar(speed);
@@ -5728,7 +5771,7 @@ export class SoccerEngine {
       const spin = this._shotSpin.set(vel.z * 0.2, sp.kind === 'free_kick' ? curlSign * 14.5 : curlSign * 3.5, -vel.x * 0.2);
 
       this.physics.ballPos.set(sp.spotX, this.activePitch.BALL_RADIUS, sp.spotZ);
-      this.physics.kickBall(vel, spin, taker.id, sp.team, true);
+      this.physics.kickBall(vel, spin, outfieldTaker.id, sp.team, true);
       this.audio.playKick(0.85);
       if (sp.team === 'home') {
         this.stats.homeShots++;
@@ -5740,17 +5783,19 @@ export class SoccerEngine {
       return;
     }
 
+    const takerPos = gkTaker ? gkTaker.pos : outfieldTaker!.pos;
+    const takerYaw = gkTaker ? gkTaker.facingYaw : outfieldTaker!.yaw;
     const mates = this.fieldPlayers.filter(
-      (p) => p.team === sp.team && p.id !== taker.id && !p.sentOff && p.rig.joints.root.visible,
+      (p) => p.team === sp.team && (!outfieldTaker || p.id !== outfieldTaker.id) && !p.sentOff && p.rig.joints.root.visible,
     );
-    const fwdX = Math.sin(taker.yaw);
-    const fwdZ = Math.cos(taker.yaw);
+    const fwdX = Math.sin(takerYaw);
+    const fwdZ = Math.cos(takerYaw);
 
     // Choose best aimed teammate
     let targetMate = mates[0] || null;
     let bestScore = -999;
     for (const m of mates) {
-      const toM = this._v2.subVectors(m.pos, taker.pos);
+      const toM = this._v2.subVectors(m.pos, takerPos);
       const d = Math.max(0.5, toM.length());
       toM.divideScalar(d);
       const score = fwdX * toM.x + fwdZ * toM.z - d * 0.02;
@@ -5774,47 +5819,59 @@ export class SoccerEngine {
     const dist = Math.max(2.5, dir.length());
     dir.normalize();
 
-    taker.yaw = Math.atan2(dir.x, dir.z);
-    taker.prevYaw = taker.yaw;
-    taker.rig.joints.root.rotation.y = taker.yaw;
-    taker.kickCooldown = 0.45;
+    const restartYaw = Math.atan2(dir.x, dir.z);
+    if (gkTaker) {
+      gkTaker.facingYaw = restartYaw;
+      gkTaker.prevFacingYaw = restartYaw;
+      gkTaker.rig.joints.root.rotation.y = restartYaw;
+      gkTaker.saveCooldown = 0.45;
+    } else if (outfieldTaker) {
+      outfieldTaker.yaw = restartYaw;
+      outfieldTaker.prevYaw = restartYaw;
+      outfieldTaker.rig.joints.root.rotation.y = restartYaw;
+      outfieldTaker.kickCooldown = 0.45;
+    }
 
     let speed = THREE.MathUtils.clamp(dist * 0.95, 9.5, 16.5);
     let vy = 1.6;
     const spin = this._shotSpin.set(0, 0, 0);
 
-    if (sp.kind === 'throw_in') {
-      taker.rig.triggerThrow();
+    if (sp.kind === 'throw_in' && outfieldTaker) {
+      outfieldTaker.rig.triggerThrow();
       speed = THREE.MathUtils.clamp(dist * 0.92, 8.8, 13.5);
       vy = 3.5;
       this.physics.ballPos.set(sp.spotX, 1.65, sp.spotZ);
       this.audio.playKick(0.28);
-    } else if (sp.kind === 'corner') {
-      taker.rig.triggerKick(mode === 'whip');
+    } else if (sp.kind === 'corner' && outfieldTaker) {
+      outfieldTaker.rig.triggerKick(mode === 'whip');
       speed = mode === 'whip' ? 15.8 : 13.8;
       vy = mode === 'through' || mode === 'whip' ? 5.6 : 3.2;
       const curlSign = sp.spotX >= 0 ? -1 : 1;
       spin.set(dir.z * 2.5, curlSign * 11.5, -dir.x * 2.5);
       this.physics.ballPos.set(sp.spotX, PITCH.BALL_RADIUS, sp.spotZ);
       this.audio.playKick(0.68);
-    } else if (sp.kind === 'free_kick') {
-      taker.rig.triggerKick(false);
+    } else if (sp.kind === 'free_kick' && outfieldTaker) {
+      outfieldTaker.rig.triggerKick(false);
       speed = THREE.MathUtils.clamp(Math.sqrt(42 + 12.2 * dist), 11.5, 22.0);
       vy = mode === 'through' ? 3.2 : 0.4;
       this.physics.ballPos.set(sp.spotX, PITCH.BALL_RADIUS, sp.spotZ);
       this.audio.playKick(0.45);
     } else {
-      // Goal kick
-      taker.rig.triggerKick(false);
-      speed = THREE.MathUtils.clamp(dist * 0.85, 13.5, 18.5);
-      vy = 4.5;
+      // Goal kick taken by the Goalkeeper
+      if (gkTaker) {
+        gkTaker.rig.triggerKick(mode === 'whip' || mode === 'through');
+      } else {
+        outfieldTaker?.rig.triggerKick(false);
+      }
+      speed = THREE.MathUtils.clamp(dist * (mode === 'whip' ? 0.95 : 0.85), 14.0, 22.0);
+      vy = mode === 'whip' || mode === 'through' ? 5.8 : 4.5;
       this.physics.ballPos.set(sp.spotX, PITCH.BALL_RADIUS, sp.spotZ);
-      this.audio.playKick(0.62);
+      this.audio.playKick(0.66);
     }
 
     const vel = dir.multiplyScalar(speed);
     vel.y = vy;
-    this.physics.kickBall(vel, spin, taker.id, sp.team, false);
+    this.physics.kickBall(vel, spin, sp.takerId, sp.team, false);
 
     if (sp.team === 'home' && targetMate) {
       this.activeUserPlayerId = targetMate.id;
@@ -6279,7 +6336,8 @@ export class SoccerEngine {
           }
         } else {
           const gk = this.goalkeepers.find((g) => g.side === (ev.slot === 6 ? 'home' : 'away'));
-          gk?.rig.triggerThrow();
+          if (ev.kind === 'throw') gk?.rig.triggerThrow();
+          else gk?.rig.triggerKick(true);
         }
         break;
       }

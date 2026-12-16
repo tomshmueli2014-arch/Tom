@@ -29,28 +29,36 @@ import {
   PACK_COST_GEMS,
   WIN_REWARD_GEMS,
 } from '../game/clubStore';
+import { getActiveLiveEventId } from '../game/laLigaEvent';
 import { PACK_POOL_IDS, PLAYERS } from '../game/legends';
 import { CardTier, PackedCardResult } from '../game/types';
 import { getWalkoutVideoUrlForTier } from '../game/walkoutVideoStore';
 import { ClubCrest, NationFlag } from './ClubFlags';
+import { DraftVoucherCard, DraftVoucherIcon } from './DraftVoucherBadge';
 import { PlayerCard } from './PlayerCard';
 
-export type PackStoreMode = 'ultimate' | 'laliga';
+export type PackStoreMode = 'ultimate' | 'laliga' | 'legends';
 
 export interface PackOpeningViewProps {
   gems: number;
   shards: number;
+  draftVouchers?: number;
   poolBPity: number;
   poolAPity: number;
   packsOpened: number;
   initialMode?: PackStoreMode;
-  onOpenDraft: (count: 1 | 10, mode: PackStoreMode) => PackedCardResult[] | null;
+  onOpenDraft: (
+    count: 1 | 10,
+    mode: PackStoreMode,
+    useVouchers?: boolean,
+  ) => PackedCardResult[] | null;
   onPlayPackRevealAudio: (tier: CardTier) => void;
   onPlayPackLaserSweep?: () => void;
   onPlayPackPyroBlast?: () => void;
   onPlayPackWalkoutExplosion?: () => void;
   onGoToClub: () => void;
   onOpenSignings: () => void;
+  onOpenStore?: () => void;
   onAutoBuildSquad: () => void;
   onBackToPlay: () => void;
   onOpenLaLigaEvent?: () => void;
@@ -88,6 +96,7 @@ function formatCountdown(totalSec: number): string {
 export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
   gems,
   shards,
+  draftVouchers = 0,
   poolBPity,
   poolAPity,
   packsOpened,
@@ -99,6 +108,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
   onPlayPackWalkoutExplosion,
   onGoToClub,
   onOpenSignings,
+  onOpenStore,
   onAutoBuildSquad,
   onBackToPlay,
   onOpenLaLigaEvent,
@@ -109,10 +119,15 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
   const [lastDraftCount, setLastDraftCount] = useState<1 | 10>(1);
   const [strobeKey, setStrobeKey] = useState(0);
   const [showMoreModal, setShowMoreModal] = useState(false);
+  const [confirmGemDraft, setConfirmGemDraft] = useState<{
+    count: 1 | 10;
+    gemCost: number;
+  } | null>(null);
   const [countdownSec, setCountdownSec] = useState(35 * 3600 + 28 * 60 + 13);
   const [videoMuted, setVideoMuted] = useState(false);
   const timelineRafRef = useRef<number>(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const liveEventId = getActiveLiveEventId();
 
   useEffect(() => {
     setStoreMode(initialMode);
@@ -137,18 +152,24 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
   }, []);
 
   const isLaLiga = storeMode === 'laliga';
-  const cost1 = isLaLiga ? BALLONDOR_DRAFT_COST_GEMS : PACK_COST_GEMS;
-  const cost10 = isLaLiga ? BALLONDOR_DRAFT_10_COST_GEMS : PACK_10_COST_GEMS;
-  const canAfford1 = gems >= cost1;
-  const canAfford10 = gems >= cost10;
+  const isLegends = storeMode === 'legends';
+  const isEventDraft = isLaLiga || isLegends;
+  const cost1 = isEventDraft ? BALLONDOR_DRAFT_COST_GEMS : PACK_COST_GEMS;
+  const cost10 = isEventDraft ? BALLONDOR_DRAFT_10_COST_GEMS : PACK_10_COST_GEMS;
+  const hasVoucher1 = draftVouchers >= 1;
+  const hasVoucher10 = draftVouchers >= 10;
+  const canAfford1 = hasVoucher1 || gems >= cost1;
+  const canAfford10 = hasVoucher10 || gems >= cost10;
   const heroCard = packedCards[0] ?? null;
 
   const showcasePlayers = useMemo(() => {
-    const ids = isLaLiga
+    const ids = isLegends
+      ? ['henry_legends', 'maldini_legends', 'messi_legends', 'ronaldo_legends']
+      : isLaLiga
       ? ['mbappe_laliga', 'vinicius_laliga', 'bellingham_laliga', 'yamal_laliga']
       : ['ronaldo_bdor', 'messi_bdor', 'pele', 'maradona'];
     return ids.map((id) => PLAYERS[id]).filter(Boolean);
-  }, [isLaLiga]);
+  }, [isLaLiga, isLegends]);
 
   // Sync reveal beats directly to the official FC Mobile Ballon d'Or clip (11.35s video + final hold)
   useEffect(() => {
@@ -223,15 +244,27 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
     return () => stopTimeline();
   }, [heroCard]);
 
-  const startOpening = (count: 1 | 10) => {
-    const cards = onOpenDraft(count, storeMode);
+  const startOpening = (count: 1 | 10, useVouchers = false) => {
+    const cards = onOpenDraft(count, storeMode, useVouchers);
     if (!cards || cards.length === 0) return;
     stopTimeline();
+    setConfirmGemDraft(null);
     setLastDraftCount(count);
     setPackedCards(cards);
     setStage('tunnel_charge');
     setStrobeKey((k) => k + 1);
     onPlayPackLaserSweep?.();
+  };
+
+  const handleRequestDraft = (count: 1 | 10) => {
+    const hasEnoughVouchers = draftVouchers >= count;
+    if (hasEnoughVouchers) {
+      // Has Draft Voucher -> start immediately without confirmation!
+      startOpening(count, true);
+      return;
+    }
+    const gemCost = count === 10 ? cost10 : cost1;
+    setConfirmGemDraft({ count, gemCost });
   };
 
   const skipToSummary = () => {
@@ -254,7 +287,11 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
         text: 'text-[#FFE28A]',
         accent: '#F5D27A',
         glow: 'rgba(245,210,122,0.75)',
-        bookTitle: isLaLiga ? 'LA LIGA · POOL A GOLD' : 'GOLDEN SHINE · POOL A ICON',
+        bookTitle: isLegends
+          ? 'LEGENDS · PES 3D ICON GOLD'
+          : isLaLiga
+          ? 'LA LIGA · POOL A GOLD'
+          : 'GOLDEN SHINE · POOL A ICON',
       }
     : isBTier
     ? {
@@ -263,7 +300,11 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
         text: 'text-[#FF6B81]',
         accent: '#FF3B5C',
         glow: 'rgba(255,59,92,0.68)',
-        bookTitle: isLaLiga ? 'LA LIGA · POOL B RED' : 'CRIMSON SHINE · POOL B HERO',
+        bookTitle: isLegends
+          ? 'LEGENDS · POOL B ICON'
+          : isLaLiga
+          ? 'LA LIGA · POOL B RED'
+          : 'CRIMSON SHINE · POOL B HERO',
       }
     : {
         flare: 'from-[#FFFFFF]/55 via-[#CBD5E1]/25 to-transparent',
@@ -286,7 +327,9 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
         <div
           className="relative flex-1 min-h-0 rounded-2xl overflow-hidden flex flex-col justify-between p-4 sm:p-5 lg:p-6 shadow-2xl border border-white/20"
           style={{
-            background: isLaLiga
+            background: isLegends
+              ? 'linear-gradient(112deg, #1E1306 0%, #52340B 48%, #B45309 100%)'
+              : isLaLiga
               ? 'linear-gradient(112deg, #991B1B 0%, #DC2626 42%, #F59E0B 100%)'
               : 'linear-gradient(112deg, #D8006C 0%, #E11D48 48%, #F97316 100%)',
           }}
@@ -302,7 +345,11 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="font-display text-3xl sm:text-5xl font-black uppercase tracking-tight text-white leading-none drop-shadow-[0_3px_10px_rgba(0,0,0,0.35)]">
-                  {isLaLiga ? 'LA LIGA DRAFT' : 'LEGENDS DRAFT'}
+                  {isLegends
+                    ? 'LEGENDS ICONS DRAFT'
+                    : isLaLiga
+                    ? 'LA LIGA DRAFT'
+                    : "BALLON D'OR DRAFT"}
                 </h1>
                 <button
                   type="button"
@@ -322,16 +369,16 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
               </div>
             </div>
 
-            {/* Right: Mode Toggle + Shards/Gems/Nav Icons */}
+            {/* Right: Mode Toggle + Draft Vouchers + Shards/Gems/Nav Icons */}
             <div className="flex flex-wrap items-center gap-2">
               {/* Event Toggle */}
               <div className="inline-flex items-center p-0.5 rounded-full bg-black/40 border border-white/20">
                 <button
                   type="button"
-                  onClick={() => setStoreMode('ultimate')}
+                  onClick={() => setStoreMode('legends')}
                   className={`px-3 py-1 rounded-full font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
-                    !isLaLiga
-                      ? 'bg-white text-[#9D004C]'
+                    isLegends
+                      ? 'bg-[#F5D27A] text-[#1C1202]'
                       : 'text-white/85 hover:text-white'
                   }`}
                 >
@@ -349,7 +396,31 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                   <Award className="w-3.5 h-3.5" />
                   LA LIGA
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setStoreMode('ultimate')}
+                  className={`px-3 py-1 rounded-full font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
+                    storeMode === 'ultimate'
+                      ? 'bg-white text-[#9D004C]'
+                      : 'text-white/85 hover:text-white'
+                  }`}
+                >
+                  B. d&apos;Or
+                </button>
               </div>
+
+              {/* Draft Vouchers Pill (1:1 FC Mobile Pass) */}
+              <button
+                type="button"
+                onClick={onOpenStore}
+                title="Draft Vouchers · Buy in Store"
+                className="px-2.5 py-1 rounded-full bg-[#042B22] border border-[#10B981]/65 hover:border-[#34D399] flex items-center gap-1.5 cursor-pointer"
+              >
+                <DraftVoucherIcon className="w-5 h-3.5 shrink-0" />
+                <span className="font-mono-tabular text-xs font-black text-[#6EE7B7] tabular-nums">
+                  {draftVouchers}
+                </span>
+              </button>
 
               {/* Gems Pill */}
               <div className="px-2.5 py-1 rounded-full bg-black/45 border border-white/20 flex items-center gap-1.5">
@@ -479,22 +550,22 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setStoreMode((m) => (m === 'ultimate' ? 'laliga' : 'ultimate'))
-                }
-                className="group flex flex-col items-center gap-1 cursor-pointer"
-              >
-                <span className="w-12 h-12 rounded-full bg-[#131822]/90 group-hover:bg-[#FF4B44] group-hover:text-white border-2 border-white/55 flex items-center justify-center text-white shadow-lg transition-colors">
-                  {isLaLiga ? <Sparkles className="w-5 h-5" /> : <ShoppingCart className="w-5 h-5" />}
-                </span>
-                <span className="font-display text-xs font-extrabold uppercase tracking-wider text-white drop-shadow">
-                  {isLaLiga ? 'LEGENDS' : 'LA LIGA'}
-                </span>
-              </button>
+              {onOpenStore && (
+                <button
+                  type="button"
+                  onClick={onOpenStore}
+                  className="group flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <span className="w-12 h-12 rounded-full bg-[#06382B] group-hover:bg-[#10B981] border-2 border-[#10B981] flex items-center justify-center text-white shadow-lg transition-colors">
+                    <ShoppingCart className="w-5 h-5" />
+                  </span>
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wider text-[#A7F3D0] drop-shadow">
+                    BUY VOUCHERS
+                  </span>
+                </button>
+              )}
 
-              {isLaLiga && onOpenLaLigaEvent && (
+              {onOpenLaLigaEvent && (
                 <button
                   type="button"
                   onClick={onOpenLaLigaEvent}
@@ -504,15 +575,15 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                     <Trophy className="w-5 h-5" />
                   </span>
                   <span className="font-display text-xs font-extrabold uppercase tracking-wider text-[#FECACA] drop-shadow">
-                    LIVE EVENT
+                    {liveEventId === 'legends' ? 'LEGENDS TOUR' : 'LIVE EVENT'}
                   </span>
                 </button>
               )}
             </div>
 
-            {/* Bottom-Right Guarantee Trackers + 1 DRAFT / 10 DRAFTS Pill Buttons */}
+            {/* Bottom-Right Guarantee Trackers + 1 DRAFT / 10 DRAFTS Voucher/Gem Buttons */}
             <div className="flex flex-col items-end gap-2 ml-auto">
-              {/* Guarantee Trackers matching screenshot */}
+              {/* Guarantee Trackers */}
               <div className="flex flex-col items-end gap-1">
                 <div className="flex items-center gap-2 text-xs font-bold text-white drop-shadow">
                   <span className="px-2.5 py-0.5 rounded bg-gradient-to-r from-[#9333EA] to-[#C026D3] font-display font-black uppercase tracking-wider text-white shadow">
@@ -535,42 +606,58 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                 </div>
               </div>
 
-              {/* 1 DRAFT & 10 DRAFTS Pill Buttons */}
+              {/* 1 DRAFT & 10 DRAFTS Buttons: Voucher First -> Instant Start, Else Gem Confirmation Prompt */}
               <div className="flex flex-wrap items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  disabled={!canAfford1}
-                  onClick={() => startOpening(1)}
-                  className={`min-h-[46px] px-5 py-2 rounded-full border-2 font-display text-lg font-black uppercase tracking-wider flex items-center gap-3 shadow-xl transition-all ${
-                    canAfford1
-                      ? 'bg-gradient-to-r from-[#FEF9C3] via-[#FDE68A] to-[#D4B465] border-white text-[#1C1404] hover:brightness-105 cursor-pointer'
-                      : 'bg-black/55 border-white/25 text-white/50 cursor-not-allowed'
+                  onClick={() => handleRequestDraft(1)}
+                  className={`min-h-[46px] px-5 py-2 rounded-full border-2 font-display text-lg font-black uppercase tracking-wider flex items-center gap-3 shadow-xl transition-all cursor-pointer ${
+                    hasVoucher1
+                      ? 'bg-gradient-to-r from-[#065F46] via-[#059669] to-[#10B981] border-[#F5D27A] text-white hover:brightness-110'
+                      : canAfford1
+                      ? 'bg-gradient-to-r from-[#FEF9C3] via-[#FDE68A] to-[#D4B465] border-white text-[#1C1404] hover:brightness-105'
+                      : 'bg-black/65 border-white/25 text-white/75 hover:border-white/45'
                   }`}
                 >
                   <span>1 DRAFT</span>
                   <span className="h-5 w-[1px] bg-current opacity-30" />
-                  <span className="flex items-center gap-1 font-mono-tabular text-sm font-black">
-                    <Gem className="w-4 h-4 text-[#E11D48]" />
-                    {cost1.toLocaleString()}
-                  </span>
+                  {hasVoucher1 ? (
+                    <span className="flex items-center gap-1.5 font-mono-tabular text-sm font-black text-[#FFF1B8]">
+                      <DraftVoucherIcon className="w-6 h-4" />
+                      1 VOUCHER
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1 font-mono-tabular text-sm font-black">
+                      <Gem className="w-4 h-4 text-[#E11D48]" />
+                      {cost1.toLocaleString()}
+                    </span>
+                  )}
                 </button>
 
                 <button
                   type="button"
-                  disabled={!canAfford10}
-                  onClick={() => startOpening(10)}
-                  className={`min-h-[46px] px-5 py-2 rounded-full border-2 font-display text-lg font-black uppercase tracking-wider flex items-center gap-3 shadow-xl transition-all ${
-                    canAfford10
-                      ? 'bg-gradient-to-r from-[#FEF9C3] via-[#FDE68A] to-[#D4B465] border-white text-[#1C1404] hover:brightness-105 cursor-pointer'
-                      : 'bg-black/55 border-white/25 text-white/50 cursor-not-allowed'
+                  onClick={() => handleRequestDraft(10)}
+                  className={`min-h-[46px] px-5 py-2 rounded-full border-2 font-display text-lg font-black uppercase tracking-wider flex items-center gap-3 shadow-xl transition-all cursor-pointer ${
+                    hasVoucher10
+                      ? 'bg-gradient-to-r from-[#065F46] via-[#059669] to-[#10B981] border-[#F5D27A] text-white hover:brightness-110'
+                      : canAfford10
+                      ? 'bg-gradient-to-r from-[#FEF9C3] via-[#FDE68A] to-[#D4B465] border-white text-[#1C1404] hover:brightness-105'
+                      : 'bg-black/65 border-white/25 text-white/75 hover:border-white/45'
                   }`}
                 >
                   <span>10 DRAFTS</span>
                   <span className="h-5 w-[1px] bg-current opacity-30" />
-                  <span className="flex items-center gap-1 font-mono-tabular text-sm font-black">
-                    <Gem className="w-4 h-4 text-[#E11D48]" />
-                    {cost10.toLocaleString()}
-                  </span>
+                  {hasVoucher10 ? (
+                    <span className="flex items-center gap-1.5 font-mono-tabular text-sm font-black text-[#FFF1B8]">
+                      <DraftVoucherIcon className="w-6 h-4" />
+                      10 VOUCHERS
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1 font-mono-tabular text-sm font-black">
+                      <Gem className="w-4 h-4 text-[#E11D48]" />
+                      {cost10.toLocaleString()}
+                    </span>
+                  )}
                 </button>
 
                 {!canAfford1 && (
@@ -582,7 +669,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                     className="min-h-[46px] px-4 py-2 rounded-full bg-[#00E072] hover:brightness-110 text-[#05120B] font-display text-base font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-lg"
                   >
                     <Trophy className="w-4 h-4" />
-                    {isLaLiga ? 'Play LA LIGA Daily' : `Win +${WIN_REWARD_GEMS.toLocaleString()}`}
+                    {isLaLiga ? 'Play Event' : `Win +${WIN_REWARD_GEMS.toLocaleString()}`}
                   </button>
                 )}
               </div>
@@ -678,7 +765,12 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                   : 'bg-[#0C121D]/92 border-[#E2E8F0]/60 text-[#F8FAFC]'
               }`}
             >
-              {isLaLiga ? 'LA LIGA DRAFT' : 'BALLON D’OR WALKOUT'} · {tierTheme.bookTitle} ({lastDraftCount}x)
+              {isLegends
+                ? 'LEGENDS ICONS DRAFT'
+                : isLaLiga
+                ? 'LA LIGA DRAFT'
+                : 'BALLON D’OR WALKOUT'}{' '}
+              · {tierTheme.bookTitle} ({lastDraftCount}x)
             </span>
 
             <div className="flex items-center gap-2 bg-[#07080D]/90 p-1 rounded-xl border border-white/15 shadow-lg">
@@ -880,7 +972,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3 shrink-0">
             <div>
               <div className="text-xs font-mono-tabular uppercase tracking-widest text-[#00E072]">
-                {isLaLiga ? 'LA LIGA DRAFT' : 'LEGENDS DRAFT'} · {lastDraftCount}x COMPLETED
+                {isLegends ? 'LEGENDS ICONS DRAFT' : isLaLiga ? 'LA LIGA DRAFT' : "BALLON D'OR DRAFT"} · {lastDraftCount}x COMPLETED
               </div>
               <h2 className="font-display text-3xl font-extrabold uppercase text-white">
                 {packedCards.length} Players Signed
@@ -945,7 +1037,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                 <PlayerCard
                   player={item.player}
                   size={packedCards.length > 3 ? 'sm' : 'md'}
-                  variant={item.draftBadge?.includes('LA LIGA') ? 'laliga' : 'default'}
+                  variant={item.player.cardVariant ?? (isLaLiga ? 'laliga' : isLegends ? 'legends' : 'default')}
                   isNew={item.isNew}
                   duplicateGems={item.duplicateGems}
                 />
@@ -964,29 +1056,115 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
             <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
               <button
                 type="button"
-                disabled={!canAfford1}
-                onClick={() => startOpening(1)}
-                className={`min-h-[46px] px-5 py-2.5 rounded-xl font-display text-lg font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 ${
-                  canAfford1
-                    ? 'bg-[#00E072] hover:bg-[#12f080] text-[#07090E] cursor-pointer'
-                    : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                onClick={() => handleRequestDraft(1)}
+                className={`min-h-[46px] px-5 py-2.5 rounded-xl font-display text-lg font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer ${
+                  hasVoucher1
+                    ? 'bg-[#059669] hover:bg-[#10B981] text-white border border-[#F5D27A]'
+                    : canAfford1
+                    ? 'bg-[#00E072] hover:bg-[#12f080] text-[#07090E]'
+                    : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                <Gem className="w-4 h-4" />
-                1 Draft · {cost1.toLocaleString()}
+                {hasVoucher1 ? (
+                  <>
+                    <DraftVoucherIcon className="w-6 h-4" />
+                    1 Draft · 1 Voucher
+                  </>
+                ) : (
+                  <>
+                    <Gem className="w-4 h-4" />
+                    1 Draft · {cost1.toLocaleString()}
+                  </>
+                )}
               </button>
               <button
                 type="button"
-                disabled={!canAfford10}
-                onClick={() => startOpening(10)}
-                className={`min-h-[46px] px-5 py-2.5 rounded-xl font-display text-lg font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 ${
-                  canAfford10
-                    ? 'bg-gradient-to-r from-[#FDE047] to-[#F59E0B] hover:brightness-105 text-[#1C1202] cursor-pointer'
-                    : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                onClick={() => handleRequestDraft(10)}
+                className={`min-h-[46px] px-5 py-2.5 rounded-xl font-display text-lg font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer ${
+                  hasVoucher10
+                    ? 'bg-[#059669] hover:bg-[#10B981] text-white border border-[#F5D27A]'
+                    : canAfford10
+                    ? 'bg-gradient-to-r from-[#FDE047] to-[#F59E0B] hover:brightness-105 text-[#1C1202]'
+                    : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                <Gem className="w-4 h-4" />
-                10 Drafts · {cost10.toLocaleString()}
+                {hasVoucher10 ? (
+                  <>
+                    <DraftVoucherIcon className="w-6 h-4" />
+                    10 Drafts · 10 Vouchers
+                  </>
+                ) : (
+                  <>
+                    <Gem className="w-4 h-4" />
+                    10 Drafts · {cost10.toLocaleString()}
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* NO DRAFT VOUCHERS -> GEM CONFIRMATION MODAL                         */}
+      {/* =================================================================== */}
+      {confirmGemDraft && (
+        <div className="fixed inset-0 z-50 bg-[#07090E]/88 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0D1726] border-2 border-[#F5D27A]/60 p-5 sm:p-6 text-white shadow-2xl flex flex-col items-center text-center gap-4">
+            <DraftVoucherCard quantity={draftVouchers} size="sm" />
+            <div>
+              <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wide text-white">
+                Use Gems Instead?
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
+                You need <strong className="text-[#6EE7B7]">{confirmGemDraft.count}</strong> Draft{' '}
+                {confirmGemDraft.count === 1 ? 'Voucher' : 'Vouchers'} (you have{' '}
+                <strong className="text-white">{draftVouchers}</strong>). Do you want to use{' '}
+                <strong className="text-[#FDE047]">
+                  {confirmGemDraft.gemCost.toLocaleString()} Gems
+                </strong>{' '}
+                to open {confirmGemDraft.count} {confirmGemDraft.count === 1 ? 'Draft' : 'Drafts'}?
+              </p>
+            </div>
+
+            {gems < confirmGemDraft.gemCost && (
+              <div className="w-full px-3 py-2 rounded-lg bg-rose-500/20 border border-rose-400/50 text-xs font-bold text-rose-200">
+                Not enough Gems ({gems.toLocaleString()} / {confirmGemDraft.gemCost.toLocaleString()}). Play matches or check Daily Login!
+              </div>
+            )}
+
+            <div className="w-full flex flex-col gap-2">
+              {gems >= confirmGemDraft.gemCost && (
+                <button
+                  type="button"
+                  onClick={() => startOpening(confirmGemDraft.count, false)}
+                  className="min-h-[46px] w-full px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FFF1B8] via-[#F5D27A] to-[#D99B26] hover:brightness-105 text-[#1C1202] font-display text-lg font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+                >
+                  <Gem className="w-4 h-4 text-rose-600" />
+                  Yes, Use {confirmGemDraft.gemCost.toLocaleString()} Gems
+                </button>
+              )}
+
+              {onOpenStore && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmGemDraft(null);
+                    onOpenStore();
+                  }}
+                  className="min-h-[42px] w-full px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#10B981] text-white font-display text-base font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  Buy Draft Vouchers in Store
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setConfirmGemDraft(null)}
+                className="min-h-[40px] w-full px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 font-display text-sm font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Cancel
               </button>
             </div>
           </div>
@@ -1002,7 +1180,11 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>
                 <h3 className="font-display text-2xl font-black uppercase tracking-wide">
-                  {isLaLiga ? 'LA LIGA Draft Pool & Odds' : 'Legends Draft Pool & Odds'}
+                  {isLegends
+                    ? 'Legends Icons Draft Pool & Odds'
+                    : isLaLiga
+                    ? 'LA LIGA Draft Pool & Odds'
+                    : "Ballon d'Or Draft Pool & Odds"}
                 </h3>
                 <p className="text-xs font-mono-tabular text-slate-400">
                   Total Drafts Opened: {packsOpened} · Pool Size: {PACK_POOL_IDS.length} Players (114–124 OVR)
@@ -1024,29 +1206,33 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                     POOL A · GOLDEN TUNNEL WALKOUT (122–124 OVR)
                   </div>
                   <div className="text-slate-200 mt-0.5">
-                    {isLaLiga
+                    {isLegends
+                      ? 'PES 3D Icons: Henry (124), Maldini (124), Messi (124), Ronaldo (124), Modrić (123), Kane (123), Neymar (123), Courtois (123)'
+                      : isLaLiga
                       ? 'La Liga Promos: Mbappé (124), Vinícius Jr. (124), Bellingham (123), Lamine Yamal (123), Courtois (122)'
                       : "Pelé (124), Maradona (124), Buffon (124), Messi B.d'Or (124), Ronaldo B.d'Or (124), Yashin (123), Kane B.d'Or (123), Cruyff (122), Zidane (122), Ronaldinho (122)"}
                   </div>
                 </div>
                 <span className="font-mono-tabular text-xl font-black text-[#FFE28A] ml-3">
-                  {((isLaLiga ? LALIGA_A_DROP_RATE : ICON_DROP_RATE) * 100).toFixed(2).replace(/\.00$/, '.0')}%
+                  {((isEventDraft ? LALIGA_A_DROP_RATE : ICON_DROP_RATE) * 100).toFixed(2).replace(/\.00$/, '.0')}%
                 </span>
               </div>
 
               <div className="p-3.5 rounded-xl bg-[#241126] border border-[#C026D3]/50 flex items-center justify-between">
                 <div>
                   <div className="font-display text-lg font-black uppercase text-[#F472B6]">
-                    POOL B · {isLaLiga ? 'LA LIGA PROMO NOMINEES' : 'HERO NOMINEES'} (119–121 OVR)
+                    POOL B · {isLegends ? 'PES 3D LEGENDS & STARS' : isLaLiga ? 'LA LIGA PROMO NOMINEES' : 'HERO NOMINEES'} (119–122 OVR)
                   </div>
                   <div className="text-slate-200 mt-0.5">
-                    {isLaLiga
+                    {isLegends
+                      ? 'Lewandowski Legends (122), Rodri Legends (122), Mbappé (121), Haaland (121), Vinícius Jr (120), Bellingham (120)'
+                      : isLaLiga
                       ? 'Valverde (121), Pedri (121), Raphinha (120), Lewandowski (120), Álvarez (120), Modrić (119), Griezmann (119), Rodrygo (119)'
                       : 'Mbappé (121), Haaland (121), Henry (121), Maldini (121), Bellingham (120), Vinícius Jr (120), Rodri (120), Neymar (119)'}
                   </div>
                 </div>
                 <span className="font-mono-tabular text-xl font-black text-[#F472B6] ml-3">
-                  {((isLaLiga ? LALIGA_B_DROP_RATE : HERO_DROP_RATE) * 100).toFixed(2).replace(/\.00$/, '.0')}%
+                  {((isEventDraft ? LALIGA_B_DROP_RATE : HERO_DROP_RATE) * 100).toFixed(2).replace(/\.00$/, '.0')}%
                 </span>
               </div>
 
@@ -1062,7 +1248,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                 <span className="font-mono-tabular text-xl font-black text-[#00E072] ml-3">
                   {(
                     (1 -
-                      (isLaLiga
+                      (isEventDraft
                         ? LALIGA_A_DROP_RATE + LALIGA_B_DROP_RATE
                         : ICON_DROP_RATE + HERO_DROP_RATE)) *
                     100

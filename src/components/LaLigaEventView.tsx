@@ -20,10 +20,7 @@ import {
 } from 'lucide-react';
 import { getCaliforniaDateInfo, getPlayerRank } from '../game/clubStore';
 import {
-  LALIGA_DAILY_CHALLENGES,
-  LALIGA_EVENT_NAME,
-  LALIGA_EVENT_SEASON_LABEL,
-  LALIGA_FEATURED_STARS,
+  getLiveEventConfig,
   LALIGA_MILESTONES,
   LaLigaChallengeDef,
   syncLaLigaEventState,
@@ -90,6 +87,8 @@ export const LaLigaEventView: React.FC<LaLigaEventViewProps> = ({
   const [resetSec, setResetSec] = useState(() => getSecondsUntilPtMidnight());
   const [toast, setToast] = useState<string | null>(null);
   const cal = getCaliforniaDateInfo();
+  const liveEvent = getLiveEventConfig(cal.dateKey);
+  const isLegends = liveEvent.isLegends;
   const eventState = syncLaLigaEventState(club);
   const completedCount = eventState.completedChallengeIds.length;
 
@@ -140,14 +139,18 @@ export const LaLigaEventView: React.FC<LaLigaEventViewProps> = ({
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-auto flex flex-col bg-[#080B12] text-white overflow-hidden select-none">
-      {/* Iconic Crimson Coral & Slate Obsidian La Liga Backdrop */}
+      {/* Dynamic Backdrop: Crimson Coral (La Liga Today) or Obsidian Champagne Gold (Legends Tomorrow) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(ellipse_at_18%_22%,rgba(255,75,68,0.28),transparent_52%),radial-gradient(ellipse_at_84%_25%,rgba(245,158,11,0.16),transparent_48%),linear-gradient(152deg,#0B070B_0%,#1A0C12_48%,#070A12_100%)]"
+        className={`pointer-events-none fixed inset-0 -z-10 ${
+          isLegends
+            ? 'bg-[radial-gradient(ellipse_at_18%_22%,rgba(245,210,122,0.28),transparent_52%),radial-gradient(ellipse_at_84%_25%,rgba(16,185,129,0.14),transparent_48%),linear-gradient(152deg,#0B0906_0%,#1D1508_48%,#070A12_100%)]'
+            : 'bg-[radial-gradient(ellipse_at_18%_22%,rgba(255,75,68,0.28),transparent_52%),radial-gradient(ellipse_at_84%_25%,rgba(245,158,11,0.16),transparent_48%),linear-gradient(152deg,#0B070B_0%,#1A0C12_48%,#070A12_100%)]'
+        }`}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[linear-gradient(114deg,transparent_28%,rgba(255,75,68,0.06)_28%,rgba(255,75,68,0.06)_36%,transparent_36%,transparent_66%,rgba(255,255,255,0.03)_66%,rgba(255,255,255,0.03)_70%,transparent_70%)]"
+        className="pointer-events-none fixed inset-0 -z-10 bg-[linear-gradient(114deg,transparent_28%,rgba(255,255,255,0.035)_28%,rgba(255,255,255,0.035)_36%,transparent_36%,transparent_66%,rgba(255,255,255,0.03)_66%,rgba(255,255,255,0.03)_70%,transparent_70%)]"
       />
 
       {/* TOP EVENT HEADER */}
@@ -163,22 +166,34 @@ export const LaLigaEventView: React.FC<LaLigaEventViewProps> = ({
           </button>
 
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#FF4B44] to-[#B91C1C] flex items-center justify-center font-display font-black text-base text-white shadow-[0_0_18px_rgba(255,75,68,0.55)]">
-              LL
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center font-display font-black text-base shadow-lg ${
+                isLegends
+                  ? 'bg-gradient-to-br from-[#FDE68A] to-[#B45309] text-[#1C1202]'
+                  : 'bg-gradient-to-br from-[#FF4B44] to-[#B91C1C] text-white'
+              }`}
+            >
+              {isLegends ? 'LG' : 'LL'}
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wide text-white leading-none">
-                  {LALIGA_EVENT_NAME}
+                  {liveEvent.name}
                 </h1>
-                <span className="px-2 py-0.5 rounded bg-[#FF4B44]/20 border border-[#FF4B44]/60 text-[#FF7A75] font-mono-tabular text-[10px] font-black uppercase tracking-widest">
+                <span
+                  className={`px-2 py-0.5 rounded font-mono-tabular text-[10px] font-black uppercase tracking-widest border ${
+                    isLegends
+                      ? 'bg-[#F5D27A]/20 border-[#F5D27A]/60 text-[#FFE28A]'
+                      : 'bg-[#FF4B44]/20 border-[#FF4B44]/60 text-[#FF7A75]'
+                  }`}
+                >
                   LIVE EVENT
                 </span>
               </div>
               <p className="text-[10px] font-mono-tabular uppercase tracking-widest text-slate-300 mt-0.5 flex items-center gap-1.5">
-                <Clock className="w-3 h-3 text-[#FF4B44]" />
+                <Clock className={`w-3 h-3 ${isLegends ? 'text-[#F5D27A]' : 'text-[#FF4B44]'}`} />
                 <span>
-                  {LALIGA_EVENT_SEASON_LABEL} · Resets in {formatResetClock(resetSec)} ({cal.zoneAbbr})
+                  {liveEvent.seasonLabel} · Resets in {formatResetClock(resetSec)} ({cal.zoneAbbr})
                 </span>
               </p>
             </div>
@@ -245,20 +260,34 @@ export const LaLigaEventView: React.FC<LaLigaEventViewProps> = ({
           {/* LEFT 8 COLS: Daily Challenge Path & Milestones */}
           <div className="lg:col-span-8 flex flex-col gap-4">
             {/* Hero Banner + Event Transition Notice */}
-            <section className="relative rounded-2xl overflow-hidden border border-[#FF4B44]/55 bg-gradient-to-r from-[#2D0B14] via-[#1C0D16] to-[#101521] p-4 sm:p-5 shadow-2xl">
+            <section
+              className={`relative rounded-2xl overflow-hidden border p-4 sm:p-5 shadow-2xl ${
+                isLegends
+                  ? 'border-[#F5D27A]/55 bg-gradient-to-r from-[#241806] via-[#171209] to-[#101521]'
+                  : 'border-[#FF4B44]/55 bg-gradient-to-r from-[#2D0B14] via-[#1C0D16] to-[#101521]'
+              }`}
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2 text-[11px] font-mono-tabular font-bold uppercase tracking-widest text-[#FF7A75]">
+                  <div
+                    className={`flex items-center gap-2 text-[11px] font-mono-tabular font-bold uppercase tracking-widest ${
+                      isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
+                    }`}
+                  >
                     <Flame className="w-3.5 h-3.5" />
-                    <span>Ballon d&apos;Or Ended · LA LIGA Live Tour Active</span>
+                    <span>
+                      {isLegends
+                        ? 'La Liga Ended · LEGENDS PES 3D Icons Tour Active'
+                        : 'LA LIGA Live Tour Active · Switches to LEGENDS Tomorrow!'}
+                    </span>
                   </div>
                   <h2 className="font-display text-3xl sm:text-4xl font-black uppercase tracking-tight text-white mt-1 leading-none">
                     DAILY CHALLENGES &amp; <span className="text-[#10B981]">RANK UP POINTS</span>
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-2xl">
-                    Claim today&apos;s free locker drop, beat Free Kick Targets, Penalties &amp;
-                    Slalom Drills, and win the El Clásico 3v3 showcase to earn Rank Up Points,
-                    Gems, and Shards every day.
+                    {isLegends
+                      ? 'Earn daily Rank Up Points, Gems & Shards while chasing upgraded 122–124 PES 3D Legends Icons like Henry, Maldini, Messi, Ronaldo, Modrić, Kane & Courtois.'
+                      : "Claim today's free locker drop, beat Free Kick Targets, Penalties & Slalom Drills, and win the El Clásico 3v3 showcase. Tomorrow the live tour switches to LEGENDS!"}
                   </p>
                 </div>
 
@@ -329,7 +358,7 @@ export const LaLigaEventView: React.FC<LaLigaEventViewProps> = ({
 
             {/* FC Mobile Path of Daily Challenges */}
             <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-              {LALIGA_DAILY_CHALLENGES.map((node) => {
+              {liveEvent.challenges.map((node) => {
                 const done = eventState.completedChallengeIds.includes(node.id);
                 const claimLocked = node.kind === 'claim' && done;
 
@@ -422,29 +451,37 @@ export const LaLigaEventView: React.FC<LaLigaEventViewProps> = ({
             </section>
           </div>
 
-          {/* RIGHT 4 COLS: Featured La Liga Icons & Rank Up Reminder */}
+          {/* RIGHT 4 COLS: Featured Event Icons & Rank Up Reminder */}
           <aside className="lg:col-span-4 flex flex-col gap-4">
             <section className="rounded-2xl border border-white/12 bg-[#0D131F]/92 p-4 flex flex-col gap-3 shadow-xl">
               <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                 <div>
-                  <div className="text-[10px] font-mono-tabular uppercase tracking-widest text-[#FF7A75] font-bold">
-                    LA LIGA HEADLINERS
+                  <div
+                    className={`text-[10px] font-mono-tabular uppercase tracking-widest font-bold ${
+                      isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
+                    }`}
+                  >
+                    {isLegends ? 'PES 3D ICON EDITIONS' : 'LA LIGA HEADLINERS'}
                   </div>
                   <h3 className="font-display text-2xl font-black uppercase text-white leading-none mt-0.5">
-                    FEATURED ICONS
+                    {isLegends ? 'LEGENDS ICONS' : 'FEATURED ICONS'}
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenLaLigaDraft}
-                  className="px-3 py-1.5 rounded-lg bg-[#FF4B44] hover:brightness-110 text-white font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                  className={`px-3 py-1.5 rounded-lg font-display text-xs font-extrabold uppercase tracking-wider cursor-pointer whitespace-nowrap ${
+                    isLegends
+                      ? 'bg-[#F5D27A] hover:brightness-105 text-[#1C1202]'
+                      : 'bg-[#FF4B44] hover:brightness-110 text-white'
+                  }`}
                 >
                   Open Draft →
                 </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-3">
-                {LALIGA_FEATURED_STARS.map((id) => {
+                {liveEvent.featuredStars.map((id) => {
                   const player = PLAYERS[id];
                   if (!player) return null;
                   const rank = getPlayerRank(club, id);
@@ -457,7 +494,7 @@ export const LaLigaEventView: React.FC<LaLigaEventViewProps> = ({
                       <PlayerCard
                         player={player}
                         size="sm"
-                        variant="laliga"
+                        variant={isLegends ? 'legends' : 'laliga'}
                         rank={rank}
                         inLineup={owned}
                       />

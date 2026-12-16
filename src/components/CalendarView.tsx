@@ -16,7 +16,7 @@ import {
   getCaliforniaDateInfo,
   isCalendarTodayClaimed,
 } from '../game/clubStore';
-import { LALIGA_A_TIER_IDS } from '../game/laLigaEvent';
+import { getLiveEventConfig, LEGENDS_SWITCH_DATE_KEY } from '../game/laLigaEvent';
 import { PLAYERS } from '../game/legends';
 import { ClubState } from '../game/types';
 
@@ -55,6 +55,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  const liveEvent = getLiveEventConfig(cal.dateKey);
   const todayReward = DAILY_LOGIN_REWARDS[cal.day - 1] ?? 10000;
   const todayClaimed = isCalendarTodayClaimed(club, cal);
   const selectedReward = DAILY_LOGIN_REWARDS[selectedDay - 1] ?? 3000;
@@ -216,12 +217,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     ) : null}
                   </div>
 
-                  {/* Today's LA LIGA Event badge */}
-                  {isEventDay && (
-                    <div className="my-0.5 px-1 py-0.5 rounded bg-[#FF4B44] text-white font-mono-tabular text-[8px] font-extrabold uppercase tracking-tight leading-tight truncate">
-                      LA LIGA
+                  {/* Live Event Badge (LA LIGA today, LEGENDS starting Dec 16) */}
+                  {isEventDay ? (
+                    <div
+                      className={`my-0.5 px-1 py-0.5 rounded font-mono-tabular text-[8px] font-extrabold uppercase tracking-tight leading-tight truncate ${
+                        liveEvent.isLegends
+                          ? 'bg-[#F5D27A] text-[#1C1202]'
+                          : 'bg-[#FF4B44] text-white'
+                      }`}
+                    >
+                      {liveEvent.name}
                     </div>
-                  )}
+                  ) : dayKey === LEGENDS_SWITCH_DATE_KEY ? (
+                    <div className="my-0.5 px-1 py-0.5 rounded bg-[#F5D27A]/90 text-[#1C1202] font-mono-tabular text-[8px] font-extrabold uppercase tracking-tight leading-tight truncate">
+                      LEGENDS!
+                    </div>
+                  ) : null}
 
                   {/* Daily Login Reward Gems (2,000 - 10,000) */}
                   <div className="flex items-center gap-1 mt-auto">
@@ -278,78 +289,121 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         </section>
 
-        {/* RIGHT: LA LIGA LIVE EVENT (Ballon d'Or Event Ended) */}
-        <section className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-[#2B0C15] via-[#1C0E18] to-[#0E1729] border border-[#FF4B44]/75 p-5 flex flex-col justify-between gap-4 relative overflow-hidden shadow-xl">
+        {/* RIGHT: LIVE EVENT (LA LIGA Today -> LEGENDS Tomorrow) */}
+        <section
+          className={`lg:col-span-5 rounded-2xl border p-5 flex flex-col justify-between gap-4 relative overflow-hidden shadow-xl ${
+            liveEvent.isLegends
+              ? 'bg-gradient-to-br from-[#291B07] via-[#1B1308] to-[#0E1729] border-[#F5D27A]/75'
+              : 'bg-gradient-to-br from-[#2B0C15] via-[#1C0E18] to-[#0E1729] border-[#FF4B44]/75'
+          }`}
+        >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -right-14 -top-14 w-56 h-56 rounded-full bg-[#FF4B44]/30 blur-3xl"
+            className={`pointer-events-none absolute -right-14 -top-14 w-56 h-56 rounded-full blur-3xl ${
+              liveEvent.isLegends ? 'bg-[#F5D27A]/25' : 'bg-[#FF4B44]/30'
+            }`}
           />
 
           <div className="relative">
-            <div className="flex items-center gap-2 text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider text-[#FF7A75]">
+            <div
+              className={`flex items-center gap-2 text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider ${
+                liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
+              }`}
+            >
               <Trophy className="w-4 h-4" />
               <span>
-                Ballon d&apos;Or Ended · New Live Event
+                {liveEvent.isLegends
+                  ? 'NEW LIVE EVENT · PES 3D Icons Active'
+                  : 'Switches to LEGENDS Tomorrow (Dec 16)'}
               </span>
               <span aria-hidden="true">·</span>
               <span className="text-white">California Live</span>
             </div>
 
             <h3 className="font-display text-3xl sm:text-4xl font-extrabold uppercase tracking-tight text-white mt-2 leading-[0.95]">
-              LA LIGA <span className="text-[#FF4B44]">LIVE EVENT</span>
+              {liveEvent.name}{' '}
+              <span className={liveEvent.isLegends ? 'text-[#F5D27A]' : 'text-[#FF4B44]'}>
+                LIVE EVENT
+              </span>
             </h3>
             <p className="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
-              The Ballon d&apos;Or Event has concluded! Jump into today&apos;s{' '}
-              <strong className="text-[#6EE7B7]">LA LIGA Daily Challenges</strong> to earn{' '}
-              <strong className="text-[#FDE047]">Rank Up Points, Gems &amp; Shards</strong> every
-              day.
+              {liveEvent.isLegends ? (
+                <>
+                  The <strong className="text-[#FFE28A]">LEGENDS PES 3D Icons Tour</strong> is live! Earn{' '}
+                  <strong className="text-[#6EE7B7]">Rank Up Points, Gems &amp; Shards</strong> and pack upgraded 122–124 Icon Legends.
+                </>
+              ) : (
+                <>
+                  Play today&apos;s <strong className="text-[#6EE7B7]">LA LIGA Daily Challenges</strong> before the event transforms into{' '}
+                  <strong className="text-[#FDE047]">LEGENDS (PES 3D Icons)</strong> tomorrow!
+                </>
+              )}
             </p>
 
-            {/* LA LIGA Daily Challenges Payout */}
-            <div className="mt-4 p-3.5 rounded-xl bg-gradient-to-r from-[#FF4B44]/30 to-[#10B981]/25 border border-[#FF4B44]/60 flex items-center justify-between">
+            {/* Daily Challenges Payout */}
+            <div className="mt-4 p-3.5 rounded-xl bg-gradient-to-r from-[#FF4B44]/25 to-[#10B981]/25 border border-white/20 flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-mono-tabular uppercase tracking-widest text-[#FECACA] font-bold">
                   Daily Tour Payout
                 </div>
                 <div className="font-display text-2xl font-extrabold uppercase text-white mt-0.5 tabular-nums">
-                  +2,550 RANK PTS / DAY
+                  {liveEvent.isLegends ? '+2,850 RANK PTS / DAY' : '+2,550 RANK PTS / DAY'}
                 </div>
                 <div className="text-[11px] text-slate-200">
-                  Play daily free claims, Free Kick Targets &amp; La Liga 3v3 matches
+                  Play daily free claims, Free Kick Targets &amp; 3v3 showcase matches
                 </div>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-[#FF4B44] flex items-center justify-center text-white shrink-0 shadow-md">
+              <div
+                className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-md ${
+                  liveEvent.isLegends ? 'bg-[#F5D27A] text-[#1C1202]' : 'bg-[#FF4B44] text-white'
+                }`}
+              >
                 <Trophy className="w-6 h-6" />
               </div>
             </div>
 
-            {/* Featured La Liga Headliners */}
+            {/* Featured Headliners */}
             <div className="mt-3 p-3.5 rounded-xl bg-white/10 border border-white/20">
-              <div className="flex items-center justify-between text-[11px] font-mono-tabular uppercase tracking-wider text-[#FF7A75] mb-2.5 font-bold">
+              <div
+                className={`flex items-center justify-between text-[11px] font-mono-tabular uppercase tracking-wider mb-2.5 font-bold ${
+                  liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
+                }`}
+              >
                 <span className="flex items-center gap-1">
                   <Award className="w-3.5 h-3.5" />
-                  La Liga Featured Icons
+                  {liveEvent.isLegends ? 'PES 3D Legends Icons' : 'La Liga Featured Icons'}
                 </span>
                 <span className="text-white">Live Boosts</span>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {LALIGA_A_TIER_IDS.slice(0, 3).map((id) => {
+                {liveEvent.aTierIds.slice(0, 3).map((id) => {
                   const p = PLAYERS[id];
+                  if (!p) return null;
                   return (
                     <div
                       key={id}
-                      className="rounded-xl bg-gradient-to-b from-[#2A0E17] to-[#111827] border border-[#FF4B44]/60 p-2 flex flex-col items-center text-center shadow-sm"
+                      className={`rounded-xl border p-2 flex flex-col items-center text-center shadow-sm ${
+                        liveEvent.isLegends
+                          ? 'bg-gradient-to-b from-[#2A1D08] to-[#111827] border-[#F5D27A]/60'
+                          : 'bg-gradient-to-b from-[#2A0E17] to-[#111827] border-[#FF4B44]/60'
+                      }`}
                     >
                       <img
                         src={p.photoUrl}
                         alt={p.name}
                         referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-full object-cover object-top border-2 border-[#FF4B44]"
+                        className={`w-12 h-12 rounded-full object-cover object-top border-2 ${
+                          liveEvent.isLegends ? 'border-[#F5D27A]' : 'border-[#FF4B44]'
+                        }`}
                       />
                       <div className="font-display text-sm font-extrabold uppercase text-white mt-1.5 leading-tight truncate w-full">
                         {p.shirtName}
                       </div>
-                      <div className="text-[10px] font-mono-tabular font-extrabold text-[#FF7A75] tabular-nums">
+                      <div
+                        className={`text-[10px] font-mono-tabular font-extrabold tabular-nums ${
+                          liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
+                        }`}
+                      >
                         {p.clubTag} · {p.ovr}
                       </div>
                     </div>
@@ -359,15 +413,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           </div>
 
-          {/* Primary Actions: Open LA LIGA Event & Open LA LIGA Draft */}
+          {/* Primary Actions: Open Event & Open Draft */}
           <div className="relative flex flex-col gap-2.5">
             <button
               type="button"
               onClick={onOpenLaLigaEvent}
-              className="min-h-[50px] w-full px-5 py-3 rounded-xl bg-gradient-to-r from-[#FF4B44] via-[#EF4444] to-[#E11D48] text-white font-display text-xl font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 shadow-[0_6px_24px_rgba(255,75,68,0.45)] whitespace-nowrap"
+              className={`min-h-[50px] w-full px-5 py-3 rounded-xl font-display text-xl font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 shadow-xl whitespace-nowrap ${
+                liveEvent.isLegends
+                  ? 'bg-gradient-to-r from-[#FFF1B8] via-[#F5D27A] to-[#D99B26] text-[#1C1202]'
+                  : 'bg-gradient-to-r from-[#FF4B44] via-[#EF4444] to-[#E11D48] text-white'
+              }`}
             >
               <Play className="w-5 h-5 fill-current" />
-              Open LA LIGA Daily Challenges
+              Open {liveEvent.name} Daily Challenges
             </button>
 
             <button
@@ -376,7 +434,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               className="min-h-[46px] w-full px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#F59E0B] hover:brightness-105 text-[#1B1002] font-display text-lg font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-md whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4" />
-              Open LA LIGA Draft
+              Open {liveEvent.name} Draft
             </button>
           </div>
         </section>

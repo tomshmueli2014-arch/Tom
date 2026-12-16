@@ -7,6 +7,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { MainMenu, MenuSection } from './components/MainMenu';
 import { MatchHUD } from './components/MatchHUD';
 import { TouchActionKind } from './components/MobileControls';
+import { PackStoreMode } from './components/PackOpeningView';
 import { PlayerCreatorModal } from './components/PlayerCreatorModal';
 import { UpdateShortcutAction, UpdateSplashScreen } from './components/UpdateSplashScreen';
 import { VsAttackLobbyView } from './components/VsAttackLobbyView';
@@ -36,6 +37,8 @@ import {
   autoBuildBestSquad11,
   BALLONDOR_WIN_REWARD_GEMS,
   buyPlayerWithShards,
+  buyStoreBundle,
+  buyStorePlayerWithGems,
   claimCalendarLoginReward,
   DragSourceTarget11,
   ensureLineup11,
@@ -45,12 +48,15 @@ import {
   loadClubState,
   MATCH_FINISH_GEMS,
   openDraftPack,
+  openPeleBox,
+  OpenPeleBoxResult,
   rankUpClubPlayer,
   saveClubState,
   sellPlayerForShards,
   setClubFormation11,
   setClubPreferredTeamSize,
   setClubTeamKit,
+  StoreBundleOffer,
   swapOrMoveClubPlayer11,
   WIN_REWARD_GEMS,
 } from './game/clubStore';
@@ -77,6 +83,7 @@ import {
   resolveEffectivePerformanceProfile,
 } from './game/devicePerformance';
 import {
+  applyAppTheme,
   DEFAULT_USER_SETTINGS,
   loadUserSettings,
   saveUserSettings,
@@ -212,6 +219,10 @@ export default function App() {
     setIsLoading(false);
     setShowUpdateSplash(true);
   }, []);
+
+  useEffect(() => {
+    applyAppTheme(settings.theme);
+  }, [settings.theme]);
 
   useEffect(() => {
     if (!basePerfProfile) return;
@@ -417,12 +428,36 @@ export default function App() {
 
   const handleOpenDraft = (
     count: 1 | 10,
-    mode: 'ultimate' | 'laliga',
+    mode: PackStoreMode,
+    useVouchers = false,
   ): PackedCardResult[] | null => {
-    const res = openDraftPack(club, count, mode);
+    const res = openDraftPack(club, count, mode, useVouchers);
     if (!res) return null;
     setClub(res.nextState);
     return res.cards;
+  };
+
+  const handleBuyStoreBundle = (offerId: string): { offer: StoreBundleOffer } | null => {
+    const res = buyStoreBundle(club, offerId);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return { offer: res.offer };
+  };
+
+  const handleBuyStorePlayer = (playerId: PlayerId): { costGems: number } | null => {
+    const res = buyStorePlayerWithGems(club, playerId);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return { costGems: res.costGems };
+  };
+
+  const handlePullPeleBox = (): OpenPeleBoxResult | null => {
+    const res = openPeleBox(club);
+    if (!res) return null;
+    setClub(res.nextState);
+    return res;
   };
 
   const handleSellPlayerForShards = (playerId: PlayerId): { shardsEarned: number } | null => {
@@ -588,6 +623,9 @@ export default function App() {
       if (patch.swipeCurveSensitivity !== undefined) {
         engineRef.current?.setSwipeCurveSensitivity(patch.swipeCurveSensitivity);
       }
+      if (patch.theme !== undefined) {
+        applyAppTheme(patch.theme);
+      }
       return next;
     });
   }, []);
@@ -596,6 +634,7 @@ export default function App() {
     const fresh: UserSettings = { ...DEFAULT_USER_SETTINGS };
     saveUserSettings(fresh);
     setSettings(fresh);
+    applyAppTheme(fresh.theme);
     engineRef.current?.applyAtmosphere(fresh.atmosphere);
     engineRef.current?.setMuted(fresh.muted);
     engineRef.current?.setCommentaryEnabled(fresh.commentaryEnabled);
@@ -1098,6 +1137,9 @@ export default function App() {
             onToggleCommentary={handleToggleCommentary}
             onStartMatch={handleStartMatch}
             onOpenDraft={handleOpenDraft}
+            onBuyStoreBundle={handleBuyStoreBundle}
+            onBuyStorePlayer={handleBuyStorePlayer}
+            onPullPeleBox={handlePullPeleBox}
             onSellPlayerForShards={handleSellPlayerForShards}
             onBuyPlayerWithShards={handleBuyPlayerWithShards}
             onClaimLoginReward={handleClaimLoginReward}

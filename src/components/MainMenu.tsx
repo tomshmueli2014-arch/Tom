@@ -9,9 +9,11 @@ import {
   Crosshair,
   Gamepad2,
   Gem,
+  Gift,
   Mic,
   MicOff,
   Monitor,
+  Palette,
   Play,
   RotateCcw,
   Search,
@@ -44,17 +46,21 @@ import {
   DragSourceTarget11,
   ensureLineup11,
   ensureSubs11,
+  getBoxNextCostGems,
   getCaliforniaDateInfo,
   isCalendarTodayClaimed,
+  OpenPeleBoxResult,
+  StoreBundleOffer,
   WIN_REWARD_GEMS,
 } from '../game/clubStore';
 import { getOutfieldSlotsInOrder } from '../game/formations';
 import {
-  LALIGA_DAILY_CHALLENGES,
+  getLiveEventConfig,
   syncLaLigaEventState,
 } from '../game/laLigaEvent';
 import { LEGEND_IDS, PACK_POOL_IDS, PLAYERS } from '../game/legends';
 import {
+  APP_THEMES,
   CrowdQualitySetting,
   GrassBladesSetting,
   ResolutionScaleSetting,
@@ -77,13 +83,16 @@ import {
   TeamKitId,
 } from '../game/types';
 import { useGamepadNavigation } from '../game/useGamepadNavigation';
+import { BoxOpeningView } from './BoxOpeningView';
 import { CalendarView } from './CalendarView';
 import { ClubCrest } from './ClubFlags';
+import { DraftVoucherIcon } from './DraftVoucherBadge';
 import { LaLigaEventView } from './LaLigaEventView';
 import { MyClubView } from './MyClubView';
 import { PackOpeningView, PackStoreMode } from './PackOpeningView';
 import { PlayModesView } from './PlayModesView';
 import { StarSigningsView } from './StarSigningsView';
+import { StoreView } from './StoreView';
 
 interface MainMenuProps {
   club: ClubState;
@@ -96,7 +105,14 @@ interface MainMenuProps {
   onToggleMute: () => void;
   onToggleCommentary: () => void;
   onStartMatch: (config: MatchConfig) => void;
-  onOpenDraft: (count: 1 | 10, mode: PackStoreMode) => PackedCardResult[] | null;
+  onOpenDraft: (
+    count: 1 | 10,
+    mode: PackStoreMode,
+    useVouchers?: boolean,
+  ) => PackedCardResult[] | null;
+  onBuyStoreBundle: (offerId: string) => { offer: StoreBundleOffer } | null;
+  onBuyStorePlayer: (playerId: PlayerId) => { costGems: number } | null;
+  onPullPeleBox: () => OpenPeleBoxResult | null;
   onSellPlayerForShards: (playerId: PlayerId) => { shardsEarned: number } | null;
   onBuyPlayerWithShards: (playerId: PlayerId) => { cost: number } | null;
   onClaimLoginReward: (day: number) => number | null;
@@ -151,6 +167,8 @@ export type MenuSection =
   | 'laliga'
   | 'club'
   | 'packs'
+  | 'store'
+  | 'box'
   | 'signings'
   | 'calendar'
   | 'settings';
@@ -167,6 +185,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onToggleCommentary,
   onStartMatch,
   onOpenDraft,
+  onBuyStoreBundle,
+  onBuyStorePlayer,
+  onPullPeleBox,
   onSellPlayerForShards,
   onBuyPlayerWithShards,
   onClaimLoginReward,
@@ -198,12 +219,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onUpdateSettings,
   onResetSettings,
 }) => {
+  const [cal, setCal] = useState(() => getCaliforniaDateInfo());
+  const liveEvent = getLiveEventConfig(cal.dateKey);
   const [section, setSection] = useState<MenuSection>(defaultSection);
-  const [packStoreMode, setPackStoreMode] = useState<PackStoreMode>('ultimate');
+  const [packStoreMode, setPackStoreMode] = useState<PackStoreMode>(() =>
+    liveEvent.isLegends ? 'legends' : 'ultimate',
+  );
   const [heroShowcaseId, setHeroShowcaseId] = useState<'vinicius' | LegendId>('vinicius');
   const [practicePlayerQuery, setPracticePlayerQuery] = useState('');
   const [showControls, setShowControls] = useState(false);
-  const [cal, setCal] = useState(() => getCaliforniaDateInfo());
 
   const squadSource = settings.squadSource;
   const difficulty = settings.difficulty;
@@ -239,7 +263,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const todayLoginUnclaimed = !isCalendarTodayClaimed(club, cal);
   const laLigaState = syncLaLigaEventState(club);
   const laLigaDoneCount = laLigaState.completedChallengeIds.length;
-  const laLigaTotalCount = LALIGA_DAILY_CHALLENGES.length;
+  const laLigaTotalCount = liveEvent.challenges.length;
+  const boxNextCost = getBoxNextCostGems(club.boxState?.pullsCount ?? 0);
+  const boxLeftCount = Math.max(0, 6 - (club.boxState?.claimedRewardIds?.length ?? 0));
 
   const clubLevel = 1 + Math.floor(club.matchesWon / 2);
   const xpCurrent = (club.matchesWon * 45 + 128) % 180;
@@ -286,7 +312,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     });
   };
 
-  const tabOrder: MenuSection[] = ['play', 'calendar', 'signings', 'club', 'packs', 'settings'];
+  const tabOrder: MenuSection[] = ['play', 'calendar', 'signings', 'club', 'store', 'settings'];
   const connectedController = useGamepadNavigation({
     enabled: true,
     onBack: () => {
@@ -446,6 +472,40 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     );
   }
 
+  if (section === 'store') {
+    return (
+      <StoreView
+        club={club}
+        onBuyBundle={onBuyStoreBundle}
+        onBuyPlayer={onBuyStorePlayer}
+        onOpenBox={() => setSection('box')}
+        onOpenDraft={() => {
+          setPackStoreMode(liveEvent.isLegends ? 'legends' : 'ultimate');
+          setSection('packs');
+        }}
+        onGoToClub={() => setSection('club')}
+        onBack={() => setSection('play')}
+      />
+    );
+  }
+
+  if (section === 'box') {
+    return (
+      <BoxOpeningView
+        club={club}
+        muted={muted}
+        onPullBox={onPullPeleBox}
+        onPlayRevealAudio={onPlayPackRevealAudio}
+        onGoToClub={() => setSection('club')}
+        onOpenDraft={() => {
+          setPackStoreMode(liveEvent.isLegends ? 'legends' : 'ultimate');
+          setSection('packs');
+        }}
+        onBack={() => setSection('play')}
+      />
+    );
+  }
+
   if (section === 'laliga') {
     return (
       <LaLigaEventView
@@ -456,7 +516,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         onLaunchChallengeMatch={onLaunchLaLigaMatch}
         onOpenClub={() => setSection('club')}
         onOpenLaLigaDraft={() => {
-          setPackStoreMode('laliga');
+          setPackStoreMode(liveEvent.isLegends ? 'legends' : 'laliga');
           setSection('packs');
         }}
         onBack={() => setSection('play')}
@@ -504,19 +564,29 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-auto flex flex-col justify-between bg-[#040B12] text-white overflow-hidden select-none">
-      {/* Dark FC Mobile 26 Midnight-Teal Stadium Backdrop & Spotlight Beams */}
+    <div
+      className="fixed inset-0 z-20 pointer-events-auto flex flex-col justify-between overflow-hidden select-none transition-colors duration-300"
+      style={{ background: 'var(--app-bg)', color: 'var(--app-text)' }}
+    >
+      {/* Dynamic Theme Atmospheric Spotlight Layer */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(ellipse_at_24%_32%,rgba(29,245,156,0.16),transparent_54%),radial-gradient(ellipse_at_80%_20%,rgba(56,189,248,0.14),transparent_52%),linear-gradient(145deg,#03080E_0%,#071A25_52%,#040A11_100%)]"
+        className="pointer-events-none fixed inset-0 -z-10"
+        style={{
+          background:
+            'radial-gradient(ellipse at 24% 32%, var(--app-glow), transparent 54%), radial-gradient(ellipse at 80% 20%, rgba(255,255,255,0.06), transparent 52%)',
+        }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[linear-gradient(114deg,transparent_28%,rgba(255,255,255,0.025)_28%,rgba(255,255,255,0.025)_36%,transparent_36%,transparent_60%,rgba(29,245,156,0.035)_60%,rgba(29,245,156,0.035)_66%,transparent_66%)]"
+        className="pointer-events-none fixed inset-0 -z-10 bg-[linear-gradient(114deg,transparent_28%,rgba(255,255,255,0.025)_28%,rgba(255,255,255,0.025)_36%,transparent_36%,transparent_60%,rgba(255,255,255,0.03)_60%,rgba(255,255,255,0.03)_66%,transparent_66%)]"
       />
 
       {/* TOP BAR: Authentic FC Mobile 26 Dark-Glass Hub Header */}
-      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 lg:px-6 py-2 border-b border-white/10 bg-[#050E16]/90 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)] shrink-0">
+      <header
+        className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 lg:px-6 py-2 border-b backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)] shrink-0"
+        style={{ background: 'var(--app-surface)', borderColor: 'var(--app-border)' }}
+      >
         {/* Top-Left: FC / SL 27 Emerald Crest + Level/XP */}
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -591,6 +661,43 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </span>
           </button>
 
+          {/* Pelé 124 Box Quick Trigger */}
+          <button
+            type="button"
+            onClick={() => setSection('box')}
+            title="Open Pelé 124 Mystery Box"
+            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#2D1D06] to-[#1A1308] border border-[#F5D27A]/65 hover:border-[#FFE28A] flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Gift className="w-3.5 h-3.5 text-[#F5D27A]" />
+            <span className="font-mono-tabular text-[11px] font-black text-[#FFE28A] whitespace-nowrap">
+              PELÉ BOX
+            </span>
+            {boxLeftCount > 0 && boxNextCost === 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-[#10B981] text-[#03140D] font-mono-tabular text-[9px] font-black leading-none">
+                FREE
+              </span>
+            )}
+          </button>
+
+          {/* Drafts / Draft Vouchers Quick Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              setPackStoreMode(liveEvent.isLegends ? 'legends' : 'ultimate');
+              setSection('packs');
+            }}
+            title="Open Drafts (Redeem Vouchers or Gems)"
+            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#05261D] border border-[#10B981]/50 hover:border-[#34D399] flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <DraftVoucherIcon className="w-5 h-3.5 shrink-0" />
+            <span className="font-mono-tabular text-[11px] font-black text-[#6EE7B7] tabular-nums whitespace-nowrap">
+              {club.draftVouchers ?? 0}
+            </span>
+            <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-emerald-100 uppercase">
+              DRAFTS
+            </span>
+          </button>
+
           {/* Economy Pill Group: RUP · Shards · Gems */}
           <div className="flex items-center rounded-lg bg-[#081521] border border-white/12 p-0.5 gap-0.5">
             <button
@@ -629,11 +736,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setPackStoreMode('ultimate');
-                setSection('packs');
-              }}
-              title="Open Ultimate Pack Store"
+              onClick={() => setSection('store')}
+              title="Open FC Store (Buy Vouchers, Rank Up Points & Players)"
               className="min-h-[32px] px-2.5 py-1 rounded-md hover:bg-rose-500/12 flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Gem className="w-3.5 h-3.5 text-rose-400" />
@@ -704,7 +808,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           onClaimLoginReward={onClaimLoginReward}
           onOpenLaLigaEvent={() => setSection('laliga')}
           onOpenLaLigaDraft={() => {
-            setPackStoreMode('laliga');
+            setPackStoreMode(liveEvent.isLegends ? 'legends' : 'laliga');
             setSection('packs');
           }}
           onBack={() => setSection('play')}
@@ -714,6 +818,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <PackOpeningView
             gems={club.gems}
             shards={club.shards}
+            draftVouchers={club.draftVouchers ?? 0}
             poolBPity={club.poolBPity}
             poolAPity={club.poolAPity}
             packsOpened={club.packsOpened}
@@ -725,6 +830,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onPlayPackWalkoutExplosion={onPlayPackWalkoutExplosion}
             onGoToClub={() => setSection('club')}
             onOpenSignings={() => setSection('signings')}
+            onOpenStore={() => setSection('store')}
             onAutoBuildSquad={() => {
               onAutoBuildClub();
               onUpdateSettings({ squadSource: 'club' });
@@ -783,6 +889,68 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Visual Theme Selector */}
+              <section className="lg:col-span-2 rounded-xl bg-[#091622]/90 border border-white/12 p-5 shadow-xl flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Palette className="w-4 h-4 text-[#F5D27A]" />
+                    <h2 className="font-display text-lg font-extrabold uppercase tracking-wide text-white">
+                      App Visual Theme
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-mono-tabular uppercase text-slate-400">
+                    Instant UI Palette Switcher
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  {APP_THEMES.map((t) => {
+                    const active = settings.theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ theme: t.id })}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                          active
+                            ? 'border-white ring-2 ring-white/40 bg-white/12'
+                            : 'border-white/12 bg-black/35 hover:border-white/35'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/30 shrink-0"
+                              style={{ background: t.bgHex }}
+                            />
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/30 shrink-0"
+                              style={{ background: t.accentHex }}
+                            />
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/30 shrink-0"
+                              style={{ background: t.secondaryHex }}
+                            />
+                          </div>
+                          {active && (
+                            <span className="text-[9px] font-mono-tabular font-black uppercase text-[#1DF59C]">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <div className="font-display text-sm font-extrabold uppercase text-white leading-tight">
+                            {t.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                            {t.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
               {/* Preferred Camera View */}
               <section className="rounded-xl bg-[#091622]/90 border border-white/12 p-5 shadow-xl flex flex-col gap-3">
                 <div className="flex items-center gap-2">
@@ -1511,18 +1679,22 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
               </button>
 
-              {/* LA LIGA LIVE EVENT CARD INSIDE PLAY SECTION */}
+              {/* LIVE EVENT CARD INSIDE PLAY SECTION (LA LIGA TODAY -> LEGENDS TOMORROW) */}
               <button
                 type="button"
                 onClick={() => setSection('laliga')}
-                className="group relative flex-1 min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#FF4B44]/65 ring-1 ring-inset ring-white/10 bg-[radial-gradient(circle_at_78%_28%,rgba(245,158,11,0.28),transparent_54%),linear-gradient(135deg,#240811_0%,#5B111E_52%,#991B1B_100%)] p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-110 hover:-translate-y-0.5 transition-all"
+                className={`group relative flex-1 min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border ring-1 ring-inset ring-white/10 p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-110 hover:-translate-y-0.5 transition-all ${
+                  liveEvent.isLegends
+                    ? 'border-[#F5D27A]/65 bg-[radial-gradient(circle_at_78%_28%,rgba(245,210,122,0.28),transparent_54%),linear-gradient(135deg,#1D1406_0%,#4A320B_52%,#785212_100%)]'
+                    : 'border-[#FF4B44]/65 bg-[radial-gradient(circle_at_78%_28%,rgba(245,158,11,0.28),transparent_54%),linear-gradient(135deg,#240811_0%,#5B111E_52%,#991B1B_100%)]'
+                }`}
               >
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,transparent_38%,rgba(255,255,255,0.08)_38%,rgba(255,255,255,0.08)_50%,transparent_50%)]"
                 />
                 <img
-                  src="/players/yamal.jpg"
+                  src={liveEvent.isLegends ? '/futnext/players/henry.png' : '/players/yamal.jpg'}
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"
@@ -1535,11 +1707,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
                 <div className="relative z-10 flex items-start justify-between gap-2 w-full">
                   <div>
-                    <div className="font-mono-tabular text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
-                      LIVE EVENT
+                    <div
+                      className={`font-mono-tabular text-[10px] font-black uppercase tracking-[0.18em] ${
+                        liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-amber-300'
+                      }`}
+                    >
+                      {liveEvent.isLegends ? 'LIVE EVENT · PES 3D ICONS' : 'LIVE EVENT · LEGENDS TOMORROW'}
                     </div>
                     <h2 className="font-display text-3xl sm:text-4xl font-black italic uppercase tracking-tight text-white leading-none mt-0.5 drop-shadow">
-                      LA LIGA
+                      {liveEvent.name}
                     </h2>
                   </div>
 
@@ -1551,7 +1727,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="relative z-10 flex flex-col gap-1">
                   <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular font-bold uppercase text-emerald-300">
                     <Zap className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Daily Challenges · Rank Up Pts</span>
+                    <span className="truncate">
+                      {liveEvent.isLegends ? '122–124 PES 3D Icons · RUP' : 'Daily Challenges · Rank Up Pts'}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1 text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider text-white">
                     <span>Open Event</span>
@@ -1782,10 +1960,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
           <button
             type="button"
-            onClick={() => {
-              setPackStoreMode('ultimate');
-              setSection('packs');
-            }}
+            onClick={() => setSection('store')}
             className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
           >
             <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-[#1DF59C] shrink-0" />

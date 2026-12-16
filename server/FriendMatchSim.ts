@@ -1931,22 +1931,28 @@ export class FriendMatchSim {
     this.controls.away.chargingKind = 'none';
 
     const start = team === 'home' ? 0 : 3;
-    let taker = this.players[start];
-    let bestD = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const p = this.players[start + i];
-      const d = Math.hypot(p.pos.x - spotX, p.pos.z - spotZ);
-      if (d < bestD) {
-        bestD = d;
-        taker = p;
+    const gkTaker = kind === 'goal_kick' ? this.gks.find((g) => g.side === team) : undefined;
+    let taker: SimPlayer | undefined;
+    if (!gkTaker) {
+      let bestD = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const p = this.players[start + i];
+        const d = Math.hypot(p.pos.x - spotX, p.pos.z - spotZ);
+        if (d < bestD) {
+          bestD = d;
+          taker = p;
+        }
       }
+      if (taker) this.controls[team].activeSlot = taker.slot;
+    } else {
+      this.controls[team].activeSlot = start;
     }
-    this.controls[team].activeSlot = taker.slot;
 
+    const takerSlot = gkTaker ? gkTaker.slot : taker!.slot;
     this.ballPos.set(spotX, kind === 'throw_in' ? 1.55 : PITCH.BALL_RADIUS, spotZ);
     this.ballVel.set(0, 0, 0);
     this.ballSpin.set(0, 0, 0);
-    this.lastTouchSlot = taker.slot;
+    this.lastTouchSlot = takerSlot;
     this.lastTouchTeam = team;
 
     const inwardX = kind === 'throw_in' ? -Math.sign(spotX) : -spotX;
@@ -1962,23 +1968,30 @@ export class FriendMatchSim {
         : 1;
     const baseYaw = Math.atan2(inwardX, inwardZ);
 
-    taker.vel.set(0, 0, 0);
-    taker.tackleTimer = 0;
-    taker.kickCooldown = 0;
-    taker.yaw = baseYaw;
-    if (kind === 'throw_in') {
-      taker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ);
-    } else if (kind === 'corner') {
-      taker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ + Math.sign(spotZ) * 0.45);
-    } else {
-      taker.pos.set(spotX, 0, spotZ + (team === 'home' ? 0.65 : -0.65));
+    if (gkTaker) {
+      gkTaker.vel.set(0, 0, 0);
+      gkTaker.yaw = baseYaw;
+      gkTaker.pos.set(spotX, 0, spotZ + (team === 'home' ? 0.85 : -0.85));
+      gkTaker.anim = 'idle';
+      gkTaker.state = 'GUARD';
+    } else if (taker) {
+      taker.vel.set(0, 0, 0);
+      taker.tackleTimer = 0;
+      taker.kickCooldown = 0;
+      taker.yaw = baseYaw;
+      if (kind === 'throw_in') {
+        taker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ);
+      } else {
+        taker.pos.set(spotX + Math.sign(spotX) * 0.45, 0, spotZ + Math.sign(spotZ) * 0.45);
+      }
+      taker.anim = 'idle';
     }
-    taker.anim = 'idle';
 
-    // Spread teammates & push opponents 5m back
+    // Spread teammates upfield & push opponents back
     let mateIdx = 0;
+    const gkSlots = [-10.5, 10.5, 0];
     for (const p of this.players) {
-      if (p.slot === taker.slot) continue;
+      if (taker && p.slot === taker.slot) continue;
       p.vel.set(0, 0, 0);
       p.tackleTimer = 0;
       p.anim = 'idle';
@@ -1993,18 +2006,19 @@ export class FriendMatchSim {
             THREE.MathUtils.clamp(spotZ + atkSign * (mateIdx === 0 ? 3.5 : 8.5), -PITCH.HALF_LENGTH + 3, PITCH.HALF_LENGTH - 3),
           );
         } else {
-          const fwdZ = THREE.MathUtils.clamp(spotZ + atkSign * 15.0, -PITCH.HALF_LENGTH + 8, PITCH.HALF_LENGTH - 8);
-          p.pos.set(mateIdx === 0 ? -9.5 : 9.5, 0, fwdZ);
+          const fwdZ = THREE.MathUtils.clamp(spotZ + atkSign * (15.0 + (mateIdx === 2 ? 7.0 : 0)), -PITCH.HALF_LENGTH + 8, PITCH.HALF_LENGTH - 8);
+          p.pos.set(gkSlots[mateIdx % gkSlots.length], 0, fwdZ);
         }
+        p.yaw = Math.atan2(spotX - p.pos.x, spotZ - p.pos.z);
         mateIdx++;
       } else {
         const dx = p.pos.x - spotX;
         const dz = p.pos.z - spotZ;
         const d = Math.hypot(dx, dz);
-        if (d < 5.5) {
-          const push = 5.8;
-          p.pos.x = THREE.MathUtils.clamp(spotX + (d > 0.1 ? (dx / d) * push : -Math.sign(spotX) * push), -PITCH.HALF_WIDTH + 1.5, PITCH.HALF_WIDTH - 1.5);
-          p.pos.z = THREE.MathUtils.clamp(spotZ + (d > 0.1 ? (dz / d) * push : 0), -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
+        const minOppDist = kind === 'goal_kick' ? 11.5 : 5.5;
+        if (d < minOppDist) {
+          p.pos.x = THREE.MathUtils.clamp(spotX + (d > 0.1 ? (dx / d) * minOppDist : -Math.sign(spotX) * minOppDist), -PITCH.HALF_WIDTH + 1.5, PITCH.HALF_WIDTH - 1.5);
+          p.pos.z = THREE.MathUtils.clamp(spotZ + (d > 0.1 ? (dz / d) * minOppDist : 0), -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
         }
       }
     }
@@ -2014,7 +2028,7 @@ export class FriendMatchSim {
       team,
       spotX,
       spotZ,
-      takerSlot: taker.slot,
+      takerSlot,
       timer: 6.5,
     };
     this.eventQueue.push({ type: 'setpiece', kind, team });
@@ -2026,12 +2040,15 @@ export class FriendMatchSim {
     this.setPiece = null;
     this.outCooldown = 0.55;
 
-    const taker = this.players[sp.takerSlot];
+    const gkTaker = sp.takerSlot >= 6 ? this.gks.find((g) => g.slot === sp.takerSlot) : undefined;
+    const outfieldTaker = sp.takerSlot < 6 ? this.players[sp.takerSlot] : undefined;
+    const takerPos = gkTaker ? gkTaker.pos : outfieldTaker!.pos;
+    const takerYaw = gkTaker ? gkTaker.yaw : outfieldTaker!.yaw;
     const start = sp.team === 'home' ? 0 : 3;
     const inp = this.controls[sp.team].input;
 
-    let aimX = Math.sin(taker.yaw);
-    let aimZ = Math.cos(taker.yaw);
+    let aimX = Math.sin(takerYaw);
+    let aimZ = Math.cos(takerYaw);
     if (Math.hypot(inp.moveX, inp.moveZ) > 0.18) {
       const l = Math.hypot(inp.moveX, inp.moveZ);
       aimX = inp.moveX / l;
@@ -2042,8 +2059,8 @@ export class FriendMatchSim {
     let bestScore = -999;
     for (let i = 0; i < 3; i++) {
       const m = this.players[start + i];
-      if (m.slot === taker.slot) continue;
-      const toM = this._v2.subVectors(m.pos, taker.pos);
+      if (m.slot === sp.takerSlot) continue;
+      const toM = this._v2.subVectors(m.pos, takerPos);
       const d = toM.length();
       if (d < 0.5) continue;
       toM.divideScalar(d);
@@ -2065,8 +2082,13 @@ export class FriendMatchSim {
     dir.y = 0;
     const dist = Math.max(2.5, dir.length());
     dir.normalize();
-    taker.yaw = Math.atan2(dir.x, dir.z);
-    taker.kickCooldown = 0.45;
+    if (gkTaker) {
+      gkTaker.yaw = Math.atan2(dir.x, dir.z);
+      gkTaker.saveCooldown = 0.45;
+    } else if (outfieldTaker) {
+      outfieldTaker.yaw = Math.atan2(dir.x, dir.z);
+      outfieldTaker.kickCooldown = 0.45;
+    }
 
     let speed = THREE.MathUtils.clamp(dist * 0.95, 9.5, 16.5);
     let vy = 1.6;
@@ -2083,17 +2105,20 @@ export class FriendMatchSim {
       spin.set(dir.z * 2.5, curlSign * 11.5, -dir.x * 2.5);
       this.ballPos.set(sp.spotX, PITCH.BALL_RADIUS, sp.spotZ);
     } else {
-      speed = THREE.MathUtils.clamp(dist * 0.85, 13.5, 18.5);
-      vy = 4.5;
+      speed = THREE.MathUtils.clamp(dist * 0.85, 14.0, 21.0);
+      vy = 4.6;
       this.ballPos.set(sp.spotX, PITCH.BALL_RADIUS, sp.spotZ);
     }
 
     const vel = dir.multiplyScalar(speed);
     vel.y = vy;
-    this.kickBall(vel, spin, taker.slot, sp.team, false);
+    this.kickBall(vel, spin, sp.takerSlot, sp.team, false);
+    if (targetMate) {
+      this.controls[sp.team].activeSlot = targetMate.slot;
+    }
     this.eventQueue.push({
       type: 'kick',
-      slot: taker.slot,
+      slot: sp.takerSlot,
       power: sp.kind === 'throw_in' ? 0.28 : 0.65,
       kind: sp.kind === 'throw_in' ? 'throw' : 'pass',
     });

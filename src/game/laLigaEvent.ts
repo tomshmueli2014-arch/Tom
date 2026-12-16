@@ -27,6 +27,18 @@ export interface LaLigaMilestoneDef {
 
 export const LALIGA_EVENT_NAME = 'LA LIGA';
 export const LALIGA_EVENT_SEASON_LABEL = 'MADRID · BARÇA · LIVE DAILY TOUR';
+export const LEGENDS_EVENT_NAME = 'LEGENDS';
+export const LEGENDS_EVENT_SEASON_LABEL = 'PES 3D ICONS · GOLDEN GALA TOUR';
+export const LEGENDS_SWITCH_DATE_KEY = '2026-12-16';
+
+export type LiveEventId = 'laliga' | 'legends';
+
+export function getActiveLiveEventId(
+  dateKey: string = getCaliforniaDateInfo().dateKey,
+): LiveEventId {
+  return dateKey >= LEGENDS_SWITCH_DATE_KEY ? 'legends' : 'laliga';
+}
+
 export const LALIGA_A_TIER_IDS: PlayerId[] = [
   'mbappe_laliga',
   'vinicius_laliga',
@@ -54,12 +66,39 @@ export const LALIGA_FEATURED_STARS: PlayerId[] = [
   'courtois_laliga',
 ];
 
+export const LEGENDS_A_TIER_IDS: PlayerId[] = [
+  'henry_legends',
+  'maldini_legends',
+  'messi_legends',
+  'ronaldo_legends',
+  'modric_legends',
+  'kane_legends',
+  'neymar_legends',
+  'courtois_legends',
+];
+export const LEGENDS_B_TIER_IDS: PlayerId[] = [
+  'lewandowski_legends',
+  'rodri_legends',
+  'mbappe',
+  'haaland',
+  'vinicius',
+  'bellingham',
+];
+export const LEGENDS_FEATURED_STARS: PlayerId[] = [
+  'henry_legends',
+  'maldini_legends',
+  'messi_legends',
+  'ronaldo_legends',
+  'modric_legends',
+  'courtois_legends',
+];
+
 export const LALIGA_DAILY_CHALLENGES: LaLigaChallengeDef[] = [
   {
     id: 'laliga_free_gift',
     order: 1,
     title: 'Daily Matchday Check-In',
-    subtitle: 'Open today’s free La Liga Rank Up locker target',
+    subtitle: 'Open today’s free Rank Up locker target',
     badge: 'FREE CLAIM',
     kind: 'claim',
     rewardRankUpPoints: 150,
@@ -114,6 +153,82 @@ export const LALIGA_DAILY_CHALLENGES: LaLigaChallengeDef[] = [
     rewardShards: 350,
   },
 ];
+
+export const LEGENDS_DAILY_CHALLENGES: LaLigaChallengeDef[] = [
+  {
+    id: 'laliga_free_gift',
+    order: 1,
+    title: 'Legends Gala Check-In',
+    subtitle: 'Open today’s free Legends Rank Up locker target',
+    badge: 'FREE CLAIM',
+    kind: 'claim',
+    rewardRankUpPoints: 200,
+    rewardGems: 2000,
+    rewardShards: 0,
+  },
+  {
+    id: 'laliga_freekick',
+    order: 2,
+    title: 'Icon Free Kick Curlers',
+    subtitle: 'Whip Henry-style curlers into bullseye targets',
+    badge: 'SKILL GAME',
+    kind: 'skill',
+    drill: 'freekick',
+    rewardRankUpPoints: 300,
+    rewardGems: 2800,
+    rewardShards: 120,
+  },
+  {
+    id: 'laliga_penalty',
+    order: 3,
+    title: 'Legends Penalty Shootout',
+    subtitle: 'Beat Courtois 123 from the spot & make clutch saves',
+    badge: 'PENALTIES',
+    kind: 'skill',
+    drill: 'penalty',
+    rewardRankUpPoints: 350,
+    rewardGems: 3200,
+    rewardShards: 150,
+  },
+  {
+    id: 'laliga_slalom',
+    order: 4,
+    title: 'Icons Slalom Dribble',
+    subtitle: 'Carve through cones and slot past the keeper',
+    badge: 'DRIBBLING',
+    kind: 'skill',
+    drill: 'dribbling',
+    rewardRankUpPoints: 350,
+    rewardGems: 2800,
+    rewardShards: 150,
+  },
+  {
+    id: 'laliga_match',
+    order: 5,
+    title: 'Legends Icons Showcase',
+    subtitle: 'Challenge the all-PES-3D Legends XI in 3v3 action',
+    badge: '3V3 MATCH',
+    kind: 'match',
+    rewardRankUpPoints: 600,
+    rewardGems: 5500,
+    rewardShards: 400,
+  },
+];
+
+export function getLiveEventConfig(dateKey: string = getCaliforniaDateInfo().dateKey) {
+  const eventId = getActiveLiveEventId(dateKey);
+  const isLegends = eventId === 'legends';
+  return {
+    id: eventId,
+    isLegends,
+    name: isLegends ? LEGENDS_EVENT_NAME : LALIGA_EVENT_NAME,
+    seasonLabel: isLegends ? LEGENDS_EVENT_SEASON_LABEL : LALIGA_EVENT_SEASON_LABEL,
+    featuredStars: isLegends ? LEGENDS_FEATURED_STARS : LALIGA_FEATURED_STARS,
+    challenges: isLegends ? LEGENDS_DAILY_CHALLENGES : LALIGA_DAILY_CHALLENGES,
+    aTierIds: isLegends ? LEGENDS_A_TIER_IDS : LALIGA_A_TIER_IDS,
+    bTierIds: isLegends ? LEGENDS_B_TIER_IDS : LALIGA_B_TIER_IDS,
+  };
+}
 
 export const LALIGA_MILESTONES: LaLigaMilestoneDef[] = [
   {
@@ -186,7 +301,8 @@ export function completeLaLigaChallenge(
   challengeId: string,
   wonMatchOrCleared = true,
 ): LaLigaRewardOutcome | null {
-  const def = LALIGA_DAILY_CHALLENGES.find((c) => c.id === challengeId);
+  const cfg = getLiveEventConfig();
+  const def = cfg.challenges.find((c) => c.id === challengeId);
   if (!def) return null;
 
   const synced = syncLaLigaEventState(club);

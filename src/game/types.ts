@@ -69,7 +69,7 @@ export interface TeamKitPreset {
 export interface PlayerProfile {
   id: PlayerId;
   basePlayerId?: PlayerId;
-  cardVariant?: 'default' | 'ballondor' | 'laliga';
+  cardVariant?: 'default' | 'ballondor' | 'laliga' | 'legends';
   promoLabel?: string;
   name: string;
   shirtName: string;
@@ -191,9 +191,16 @@ export interface LaLigaEventState {
   totalChallengesCleared: number;
 }
 
+export interface BoxEventState {
+  pullsCount: number;
+  claimedRewardIds: string[];
+  lastRewardId?: string;
+}
+
 export interface ClubState {
   gems: number;
   shards: number;
+  draftVouchers?: number;
   rankUpPoints: number;
   playerRanks: Record<PlayerId, number>;
   poolBPity: number;
@@ -205,6 +212,7 @@ export interface ClubState {
   claimedLoginDays: number[];
   claimedLoginDateKeys?: string[];
   laLigaEvent?: LaLigaEventState;
+  boxState?: BoxEventState;
   preferredTeamSize?: 3 | 11;
   formation11?: Formation11Id;
   activeLineup11?: Record<string, PlayerId>;

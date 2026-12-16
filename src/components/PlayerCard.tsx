@@ -5,7 +5,7 @@ import { ClubCrest, NationFlag } from './ClubFlags';
 interface PlayerCardProps {
   player: PlayerProfile;
   size?: 'sm' | 'md' | 'lg';
-  variant?: 'default' | 'ballondor' | 'laliga';
+  variant?: 'default' | 'ballondor' | 'laliga' | 'legends';
   rank?: number;
   slotOvrPenalty?: number;
   selected?: boolean;
@@ -26,7 +26,7 @@ interface CardTheme {
   darkSurface: boolean;
 }
 
-const CARD_THEMES: Record<CardTier | 'ballondor' | 'laliga', CardTheme> = {
+const CARD_THEMES: Record<CardTier | 'ballondor' | 'laliga' | 'legends', CardTheme> = {
   icon: {
     frameUrl: '/futnext/rarities/icon.png',
     inkPrimary: '#2F2311',
@@ -72,6 +72,15 @@ const CARD_THEMES: Record<CardTier | 'ballondor' | 'laliga', CardTheme> = {
     glow: 'drop-shadow-[0_14px_28px_rgba(255,75,68,0.42)]',
     darkSurface: true,
   },
+  legends: {
+    frameUrl: '/futnext/rarities/icon.png',
+    inkPrimary: '#FFFBEB',
+    inkSecondary: '#FDE68A',
+    dividerBg: 'rgba(253, 230, 138, 0.52)',
+    textShadow: '0 2px 6px rgba(0, 0, 0, 0.95)',
+    glow: 'drop-shadow-[0_16px_34px_rgba(245,210,122,0.52)]',
+    darkSurface: true,
+  },
 };
 
 const RANK_BADGE_STYLES: Record<number, { bg: string; border: string; glow: string }> = {
@@ -97,7 +106,7 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const [imgError, setImgError] = React.useState(false);
-  const themeKey: CardTier | 'ballondor' | 'laliga' =
+  const themeKey: CardTier | 'ballondor' | 'laliga' | 'legends' =
     variant !== 'default'
       ? variant
       : player.cardVariant && player.cardVariant !== 'default'
@@ -175,6 +184,8 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
               className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold uppercase tracking-wider shadow-md ${
                 player.cardVariant === 'ballondor'
                   ? 'bg-gradient-to-r from-[#FDE68A] to-[#F59E0B] text-[#1A1102]'
+                  : player.cardVariant === 'legends'
+                  ? 'bg-gradient-to-r from-[#FEF08A] via-[#F59E0B] to-[#10B981] text-[#09120E]'
                   : 'bg-gradient-to-r from-[#FF4B44] to-[#E11D48] text-white'
               }`}
             >
@@ -209,16 +220,74 @@ export const PlayerCard: React.FC<PlayerCardProps> = ({
 
       {/* OFFICIAL FUTNEXT / EA FC 27 LAYERED CARD SHELL (576 x 800 = 18:25) */}
       <div className="relative w-full h-full">
-        {/* Layer 1: Authentic FUTNext Card Background */}
-        <img
-          src={theme.frameUrl}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className={`pointer-events-none absolute inset-0 w-full h-full object-contain select-none ${
-            themeKey === 'laliga' ? 'hue-rotate-[-16deg] saturate-125' : ''
-          }`}
-        />
+        {/* Layer 1: Authentic FUTNext Card Background OR Upgraded Legends Icon Crest */}
+        {themeKey === 'legends' ? (
+          <svg
+            viewBox="0 0 576 800"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 w-full h-full select-none"
+          >
+            <defs>
+              <linearGradient id={`leg-bg-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#1B192E" />
+                <stop offset="45%" stopColor="#0E1324" />
+                <stop offset="100%" stopColor="#1E170A" />
+              </linearGradient>
+              <radialGradient id={`leg-aura-${uid}`} cx="56%" cy="38%" r="50%">
+                <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.42" />
+                <stop offset="45%" stopColor="#10B981" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#090D16" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`leg-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF7D6" />
+                <stop offset="30%" stopColor="#F5D27A" />
+                <stop offset="65%" stopColor="#D97706" />
+                <stop offset="100%" stopColor="#FEF08A" />
+              </linearGradient>
+              <linearGradient id={`leg-bar-${uid}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="rgba(245,210,122,0)" />
+                <stop offset="50%" stopColor="rgba(245,210,122,0.85)" />
+                <stop offset="100%" stopColor="rgba(245,210,122,0)" />
+              </linearGradient>
+            </defs>
+            {/* Outer gilded shield silhouette matching 18:25 EA FC frame */}
+            <path
+              d="M46,108 L138,54 L288,26 L438,54 L530,108 L516,584 C512,670 398,742 288,778 C178,742 64,670 60,584 Z"
+              fill={`url(#leg-bg-${uid})`}
+              stroke={`url(#leg-gold-${uid})`}
+              strokeWidth="14"
+            />
+            <path
+              d="M66,120 L148,72 L288,46 L428,72 L510,120 L498,578 C494,654 390,720 288,754 C186,720 82,654 78,578 Z"
+              fill={`url(#leg-aura-${uid})`}
+              stroke="rgba(254,240,138,0.45)"
+              strokeWidth="3"
+            />
+            {/* Architectural starburst & diagonal facets */}
+            <polygon points="288,48 332,340 288,415 244,340" fill="rgba(253,230,138,0.08)" />
+            <polygon points="94,140 288,330 96,490" fill="rgba(16,185,129,0.08)" />
+            <polygon points="482,140 288,330 480,490" fill="rgba(245,158,11,0.08)" />
+            {/* Crown apex diamond & nameplate sheen */}
+            <polygon
+              points="288,52 308,76 288,100 268,76"
+              fill={`url(#leg-gold-${uid})`}
+              opacity="0.92"
+            />
+            <rect x="64" y="505" width="448" height="72" rx="8" fill="rgba(8,12,24,0.72)" />
+            <rect x="64" y="505" width="448" height="3" fill={`url(#leg-bar-${uid})`} />
+            <rect x="64" y="575" width="448" height="3" fill={`url(#leg-bar-${uid})`} />
+          </svg>
+        ) : (
+          <img
+            src={theme.frameUrl}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className={`pointer-events-none absolute inset-0 w-full h-full object-contain select-none ${
+              themeKey === 'laliga' ? 'hue-rotate-[-16deg] saturate-125' : ''
+            }`}
+          />
+        )}
 
         {/* Layer 2: Upper-Left OVR + POS + Nation Flag + Club Crest */}
         <div
