@@ -14,21 +14,27 @@ import {
 } from 'lucide-react';
 import {
   getBoxNextCostGems,
+  getSkillMoveDef,
+  hydrateEquippedSkillMove,
+  hydrateOwnedSkillMoves,
+  SKILL_MOVES_CATALOG,
+  SkillMoveDef,
   STORE_BUNDLE_OFFERS,
   STORE_PLAYER_OFFERS,
   StoreBundleOffer,
 } from '../game/clubStore';
 import { PLAYERS } from '../game/legends';
-import { ClubState, PlayerId } from '../game/types';
+import { ClubState, PlayerId, SkillMoveId } from '../game/types';
 import { DraftVoucherCard, DraftVoucherIcon } from './DraftVoucherBadge';
 import { PlayerCard } from './PlayerCard';
 
-type StoreTab = 'all' | 'vouchers' | 'rup' | 'players';
+type StoreTab = 'all' | 'skills' | 'vouchers' | 'rup' | 'players';
 
 export interface StoreViewProps {
   club: ClubState;
   onBuyBundle: (offerId: string) => { offer: StoreBundleOffer } | null;
   onBuyPlayer: (playerId: PlayerId) => { costGems: number } | null;
+  onBuySkillMove?: (skillId: SkillMoveId) => { skill: SkillMoveDef } | null;
   onOpenBox: () => void;
   onOpenDraft: () => void;
   onGoToClub: () => void;
@@ -39,6 +45,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
   club,
   onBuyBundle,
   onBuyPlayer,
+  onBuySkillMove,
   onOpenBox,
   onOpenDraft,
   onGoToClub,
@@ -49,6 +56,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
 
   const vouchers = club.draftVouchers ?? 0;
   const rup = club.rankUpPoints ?? 0;
+  const ownedSkills = hydrateOwnedSkillMoves(club.ownedSkillMoves);
+  const equippedSkillId = hydrateEquippedSkillMove(club.equippedSkillMove, ownedSkills);
   const boxNextCost = getBoxNextCostGems(club.boxState?.pullsCount ?? 0);
   const boxRemaining = Math.max(0, 6 - (club.boxState?.claimedRewardIds?.length ?? 0));
 
@@ -75,6 +84,16 @@ export const StoreView: React.FC<StoreViewProps> = ({
       return;
     }
     showToast(`Signed ${playerName} to your Club!`);
+  };
+
+  const handleBuySkill = (skill: SkillMoveDef) => {
+    if (!onBuySkillMove) return;
+    const res = onBuySkillMove(skill.id);
+    if (!res) {
+      showToast(`Need ${skill.costGems.toLocaleString()} Gems for ${skill.name}.`);
+      return;
+    }
+    showToast(`Unlocked & Equipped ${skill.name}!`);
   };
 
   const voucherOffers = STORE_BUNDLE_OFFERS.filter((o) => o.category === 'voucher');
@@ -228,6 +247,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
             {(
               [
                 ['all', 'All Store Offers'],
+                ['skills', 'Skill Moves'],
                 ['vouchers', 'Draft Vouchers'],
                 ['rup', 'Rank Up Points'],
                 ['players', 'Star Players'],
@@ -255,6 +275,97 @@ export const StoreView: React.FC<StoreViewProps> = ({
               );
             })}
           </div>
+
+          {/* SECTION 0: SKILL MOVE STORE (3 Store Options + 3 Free Base Skills) */}
+          {(tab === 'all' || tab === 'skills') && (
+            <section className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/12 pb-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-[#C8FF29]" />
+                  <h2 className="font-display text-2xl font-black uppercase tracking-wide text-white">
+                    Skill Move Store
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono-tabular text-slate-300">
+                    Equipped: <strong className="text-[#C8FF29]">{getSkillMoveDef(equippedSkillId).name}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onGoToClub}
+                    className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-mono-tabular font-bold uppercase text-white cursor-pointer"
+                  >
+                    Equip in My Club
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                {SKILL_MOVES_CATALOG.filter((s) => !s.isFree).map((skill) => {
+                  const owned = ownedSkills.includes(skill.id);
+                  const isEquipped = equippedSkillId === skill.id;
+                  const canAfford = club.gems >= skill.costGems;
+                  return (
+                    <div
+                      key={skill.id}
+                      className="rounded-2xl border border-[#C8FF29]/35 bg-gradient-to-b from-[#0E1E14] to-[#081018] p-4 flex flex-col justify-between gap-3 shadow-xl"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-xl font-black uppercase text-white">
+                          {skill.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#C8FF29]/20 border border-[#C8FF29]/45 text-[#C8FF29] font-mono-tabular text-[10px] font-black uppercase whitespace-nowrap">
+                          {isEquipped ? 'EQUIPPED' : owned ? 'OWNED' : skill.badge || 'PRO SKILL'}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {skill.description}
+                      </p>
+
+                      <div className="text-[11px] font-mono-tabular text-[#1DF59C] uppercase tracking-wider">
+                        {skill.gestureHint}
+                      </div>
+
+                      {owned ? (
+                        <button
+                          type="button"
+                          onClick={onGoToClub}
+                          className="min-h-[42px] w-full px-4 py-2 rounded-xl bg-[#10B981]/20 border border-[#10B981]/50 text-[#6EE7B7] font-display text-sm font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#10B981]/30"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{isEquipped ? 'Equipped in Club' : 'Owned · Equip in Club'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleBuySkill(skill)}
+                          className={`min-h-[44px] w-full px-4 py-2 rounded-xl font-display text-base font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
+                            canAfford
+                              ? 'bg-gradient-to-r from-[#C8FF29] to-[#1DF59C] hover:brightness-105 text-[#03140D] shadow-lg'
+                              : 'bg-white/10 text-slate-300 hover:bg-white/15 border border-white/15'
+                          }`}
+                        >
+                          <Gem className="w-4 h-4 text-rose-600" />
+                          <span className="tabular-nums">{skill.costGems.toLocaleString()} GEMS</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-white/4 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                <span>
+                  <strong className="text-[#1DF59C] uppercase font-mono-tabular">Included Free:</strong>{' '}
+                  Stepover Feint, Rainbow Flick (Swipe ↑ Skill), and Directional Cut (Swipe ←/→ Skill).
+                </span>
+                <span className="font-mono-tabular text-[11px] text-slate-400">
+                  Switch equipped skill anytime in My Club → Skill Moves
+                </span>
+              </div>
+            </section>
+          )}
 
           {/* SECTION 1: DRAFT VOUCHERS */}
           {(tab === 'all' || tab === 'vouchers') && (

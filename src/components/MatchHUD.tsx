@@ -12,6 +12,7 @@ import {
   SkipForward,
   Star,
 } from 'lucide-react';
+import { getSkillMoveDef } from '../game/clubStore';
 import { VsAttackOutcomeSummary } from '../game/divisionRivalsStore';
 import { getPositionOvrPenalty } from '../game/formations';
 import { HUDState, PlayerId, PracticeDrill } from '../game/types';
@@ -1360,6 +1361,8 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
                 penaltySavePhase={penaltySavePhase}
                 shotCharge={hud.shotCharge}
                 shotType={hud.shotType}
+                equippedSkillLabel={getSkillMoveDef(hud.equippedSkillMove).shortLabel}
+                sprintBoostActive={Boolean(hud.sprintBoostActive)}
                 secondDefActive={Boolean(hud.secondDefActive)}
                 gkRushActive={Boolean(hud.gkRushActive)}
                 onJoystickMove={onJoystickMove}

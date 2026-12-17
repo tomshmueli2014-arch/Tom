@@ -1,5 +1,6 @@
-import { initializeApp } from 'firebase/app';
+import { FirebaseApp, initializeApp } from 'firebase/app';
 import {
+  Auth,
   browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
@@ -8,20 +9,53 @@ import {
   signOut,
   User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+interface FirebaseAppletConfig {
+  projectId: string;
+  appId: string;
+  apiKey: string;
+  authDomain: string;
+  firestoreDatabaseId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  measurementId?: string;
+}
+
+function resolveFirebaseConfig(): FirebaseAppletConfig | null {
+  const localModules = import.meta.glob('../firebase-applet-config.json', {
+    eager: true,
+  }) as Record<string, { default?: FirebaseAppletConfig }>;
+  const fromFile = Object.values(localModules)[0]?.default;
+  if (fromFile?.apiKey && fromFile?.projectId && fromFile?.appId) {
+    return fromFile;
+  }
+
+  return null;
+}
+
+const resolvedConfig = resolveFirebaseConfig();
+
+const app: FirebaseApp | null = resolvedConfig ? initializeApp(resolvedConfig) : null;
+export const isCloudConfigured = Boolean(app);
+export const db: Firestore | null = app
+  ? resolvedConfig?.firestoreDatabaseId
+    ? getFirestore(app, resolvedConfig.firestoreDatabaseId)
+    : getFirestore(app)
+  : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
 
 // Keep Google Auth session signed in persistently across browser restarts & days
-setPersistence(auth, browserLocalPersistence).catch(() => {
-  // Ignore persistence configuration errors in restricted iframe modes
-});
+if (auth) {
+  setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Ignore persistence configuration errors in restricted iframe modes
+  });
+}
 
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+export const googleProvider: GoogleAuthProvider | null = app ? new GoogleAuthProvider() : null;
+if (googleProvider) {
+  googleProvider.setCustomParameters({ prompt: 'select_account' });
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -57,13 +91,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -76,6 +110,7 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -88,10 +123,15 @@ export async function testConnection(): Promise<void> {
 void testConnection();
 
 export async function signInWithGoogleCloud(): Promise<User | null> {
+  if (!auth || !googleProvider) {
+    throw new Error('Cloud Save is not configured on this host.');
+  }
   const res = await signInWithPopup(auth, googleProvider);
   return res.user;
 }
 
 export async function signOutCloud(): Promise<void> {
+  if (!auth) return;
   await signOut(auth);
 }
+

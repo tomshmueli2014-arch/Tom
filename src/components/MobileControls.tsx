@@ -4,6 +4,8 @@ export type TouchActionKind =
   | 'shoot'
   | 'finesse'
   | 'chip'
+  | 'power_shot'
+  | 'driven_shot'
   | 'fake_shot'
   | 'pass'
   | 'lob_pass'
@@ -11,9 +13,12 @@ export type TouchActionKind =
   | 'through'
   | 'lob_through'
   | 'sprint_hold'
+  | 'sprint_boost'
   | 'skill'
   | 'skill_rainbow'
   | 'skill_lane'
+  | 'skill_left'
+  | 'skill_right'
   | 'press_hold'
   | 'tackle'
   | 'second_def'
@@ -26,7 +31,9 @@ interface MobileControlsProps {
   ballLocked?: boolean;
   penaltySavePhase?: boolean;
   shotCharge?: number;
-  shotType?: 'normal' | 'finesse' | 'chip' | 'pass' | 'through' | 'lob';
+  shotType?: 'normal' | 'finesse' | 'chip' | 'power' | 'driven' | 'pass' | 'through' | 'lob';
+  equippedSkillLabel?: string;
+  sprintBoostActive?: boolean;
   secondDefActive?: boolean;
   gkRushActive?: boolean;
   onJoystickMove: (nx: number, ny: number) => void;
@@ -56,6 +63,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   penaltySavePhase = false,
   shotCharge = 0,
   shotType = 'normal',
+  equippedSkillLabel = 'SKILL',
+  sprintBoostActive = false,
   secondDefActive = false,
   gkRushActive = false,
   onJoystickMove,
@@ -75,6 +84,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const passDragRef = useRef<SlotDragState | null>(null);
   const throughDragRef = useRef<SlotDragState | null>(null);
   const skillDragRef = useRef<SlotDragState | null>(null);
+  const lastSkillTapAtRef = useRef<number>(0);
+  const skillDoubleTapFiredRef = useRef<boolean>(false);
 
   const [primaryDir, setPrimaryDir] = useState<DragDir | null>(null);
   const [passDir, setPassDir] = useState<DragDir | null>(null);
@@ -230,7 +241,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           true,
           true,
           true,
-          false,
+          true,
         );
         if (nextDir !== drag.dir) {
           drag.dir = nextDir;
@@ -261,12 +272,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         onAction('shoot', 'end');
       } else {
         const action: TouchActionKind =
-          drag.dir === 'down'
-            ? 'finesse'
-            : drag.dir === 'up'
+          drag.dir === 'up'
             ? 'chip'
+            : drag.dir === 'right'
+            ? 'power_shot'
             : drag.dir === 'left'
-            ? 'fake_shot'
+            ? 'finesse'
+            : drag.dir === 'down'
+            ? 'driven_shot'
             : 'shoot';
         onAction(action, 'end');
       }
@@ -441,7 +454,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     },
   };
 
-  // Top-Outer Slot: SPRINT & SKILL (+Rainbow/Lane) / SLIDE TACKLE / HIGH ->
+  // Top-Outer Slot: SPRINT & SKILL (Double-Tap Sprint Boost / Swipe=Equipped / Up=Rainbow / L-R=Cut)
   const skillHandlers = {
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
@@ -451,11 +464,18 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
       } catch {
         // ignore
       }
+      const now = performance.now();
+      const isDoubleTap = currentMode === 'attack' && now - lastSkillTapAtRef.current < 320;
+      lastSkillTapAtRef.current = now;
+      skillDoubleTapFiredRef.current = isDoubleTap;
+      if (isDoubleTap) {
+        onAction('sprint_boost', 'start');
+      }
       skillDragRef.current = {
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        startTime: performance.now(),
+        startTime: now,
         dir: 'center',
         modeAtStart: currentMode,
       };
@@ -475,7 +495,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         e.clientX - drag.startX,
         e.clientY - drag.startY,
         true,
-        false,
+        true,
         true,
         true,
       );
@@ -501,9 +521,13 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         const heldMs = performance.now() - drag.startTime;
         if (drag.dir === 'up') {
           onAction('skill_rainbow', 'start');
-        } else if (drag.dir === 'left' || drag.dir === 'right') {
-          onAction('skill_lane', 'start');
-        } else if (heldMs < 260) {
+        } else if (drag.dir === 'left') {
+          onAction('skill_left', 'start');
+        } else if (drag.dir === 'right') {
+          onAction('skill_right', 'start');
+        } else if (drag.dir === 'down') {
+          onAction('skill', 'start');
+        } else if (!skillDoubleTapFiredRef.current && heldMs < 260) {
           onAction('skill', 'start');
         }
       }
@@ -524,9 +548,13 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const chargeClamped = Math.max(0, Math.min(1, shotCharge));
   const ringOffset = ringCircumference * (1 - chargeClamped);
   const chargeStroke =
-    primaryDir === 'down' || shotType === 'finesse'
+    primaryDir === 'left' || shotType === 'finesse'
       ? '#F5B82E'
       : primaryDir === 'up' || shotType === 'chip'
+      ? '#38BDF8'
+      : primaryDir === 'right' || shotType === 'power'
+      ? '#EF4444'
+      : primaryDir === 'down' || shotType === 'driven'
       ? '#38BDF8'
       : chargeClamped > 0.78
       ? '#EF4444'
@@ -536,12 +564,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     ? 'DIVE →'
     : showDefenseArc
     ? 'SPRINT & TACKLE'
-    : primaryDir === 'down'
-    ? 'FINESSE ↓'
     : primaryDir === 'up'
     ? 'CHIP ↑'
+    : primaryDir === 'right'
+    ? 'POWER →'
     : primaryDir === 'left'
-    ? '← FAKE'
+    ? '← FINESSE'
+    : primaryDir === 'down'
+    ? 'DRIVEN ↓'
     : 'SHOOT';
 
   const passLabel = penaltySavePhase
@@ -572,8 +602,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     ? 'SLIDE'
     : skillDir === 'up'
     ? 'FLICK ↑'
-    : skillDir === 'left' || skillDir === 'right'
-    ? 'CUT ↔'
+    : skillDir === 'left'
+    ? '← CUT'
+    : skillDir === 'right'
+    ? 'CUT →'
+    : skillDir === 'down'
+    ? `${equippedSkillLabel} ↓`
+    : sprintBoostActive
+    ? 'BOOST ON'
     : 'SPRINT & SKILL';
 
   return (
@@ -658,7 +694,9 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           type="button"
           {...skillHandlers}
           className={`absolute right-[0.35rem] bottom-[5.85rem] sm:right-[0.45rem] sm:bottom-[6.4rem] w-[4.2rem] h-[4.2rem] sm:w-[4.6rem] sm:h-[4.6rem] rounded-full flex flex-col items-center justify-center leading-none cursor-pointer transition-transform duration-75 ${
-            skillDir
+            sprintBoostActive
+              ? 'scale-95 bg-[#1F1704]/90 border-2 border-[#F5B82E] text-[#FFE28A] shadow-lg'
+              : skillDir
               ? 'scale-95 bg-[#0C1D24]/88 border-2 border-[#1DF59C] text-[#1DF59C]'
               : showDefenseArc
               ? 'bg-[#051016]/58 border-2 border-[#EF4444]/80 text-white hover:border-[#EF4444]'
@@ -667,7 +705,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         >
           {skillDir && skillDir !== 'center' && (
             <span className="text-[0.52rem] font-mono-tabular font-black text-[#1DF59C] mb-0.5 pointer-events-none">
-              {skillDir === 'up' ? 'RAINBOW' : 'CUT'}
+              {skillDir === 'up' ? 'RAINBOW' : skillDir === 'down' ? 'EQUIP' : 'CUT'}
             </span>
           )}
           <span className="font-display text-[0.68rem] sm:text-[0.76rem] font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none">
@@ -754,19 +792,25 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           )}
           {primaryDir && primaryDir !== 'center' && (
             <span className="text-[0.52rem] font-mono-tabular font-black text-[#F5B82E] mb-0.5 pointer-events-none">
-              {primaryDir === 'down' ? 'CURVE' : primaryDir === 'up' ? 'CHIP' : 'FAKE'}
+              {primaryDir === 'up'
+                ? 'CHIP'
+                : primaryDir === 'right'
+                ? 'POWER'
+                : primaryDir === 'left'
+                ? 'CURVE'
+                : 'DRIVEN'}
             </span>
           )}
           <span
             className={`font-display font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none ${
               showDefenseArc
                 ? 'text-[0.72rem] sm:text-[0.8rem] text-[#7DD3FC]'
-                : primaryDir === 'down'
-                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#F5B82E]'
-                : primaryDir === 'up'
-                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#38BDF8]'
+                : primaryDir === 'right'
+                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#FB7185]'
                 : primaryDir === 'left'
-                ? 'text-[0.84rem] sm:text-[0.94rem] text-white'
+                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#F5B82E]'
+                : primaryDir === 'up' || primaryDir === 'down'
+                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#38BDF8]'
                 : 'text-[0.94rem] sm:text-[1.06rem] text-[#1DF59C]'
             }`}
           >

@@ -11,6 +11,7 @@ import {
   PackedCardResult,
   PlayerId,
   PlayerProfile,
+  SkillMoveId,
   TeamKitId,
   TeamKitPreset,
 } from './types';
@@ -486,6 +487,8 @@ export function createInitialClubState(): ClubState {
     activeLineup11: autoAssign11LineupFromPool(starterOwned, formation11, PLAYERS),
     subs11: [],
     teamKitId: 'club_cobalt',
+    ownedSkillMoves: [...FREE_SKILL_MOVE_IDS],
+    equippedSkillMove: 'stepover',
   };
 }
 
@@ -659,6 +662,11 @@ export function loadClubState(): ClubState {
           ).slice(0, MAX_CLUB_SUBS_11)
         : [],
       teamKitId: parsed.teamKitId && TEAM_KIT_MAP[parsed.teamKitId] ? parsed.teamKitId : 'club_cobalt',
+      ownedSkillMoves: hydrateOwnedSkillMoves(parsed.ownedSkillMoves),
+      equippedSkillMove: hydrateEquippedSkillMove(
+        parsed.equippedSkillMove,
+        hydrateOwnedSkillMoves(parsed.ownedSkillMoves),
+      ),
     };
     return state;
   } catch {
@@ -1748,3 +1756,164 @@ export function openPeleBox(state: ClubState): OpenPeleBoxResult | null {
     costGems,
   };
 }
+
+// =========================================================================
+// SKILL MOVE STORE & EQUIP CATALOG
+// =========================================================================
+
+export interface SkillMoveDef {
+  id: SkillMoveId;
+  name: string;
+  shortLabel: string;
+  starsRequired: 2 | 3 | 4 | 5;
+  badge: string;
+  description: string;
+  gestureHint: string;
+  costGems: number;
+  isFree: boolean;
+  accentHex: string;
+}
+
+export const FREE_SKILL_MOVE_IDS: readonly SkillMoveId[] = [
+  'stepover',
+  'rainbow_flick',
+  'directional_cut',
+];
+
+export const SKILL_MOVES_CATALOG: readonly SkillMoveDef[] = [
+  {
+    id: 'stepover',
+    name: 'Stepover Burst',
+    shortLabel: 'STEPOVER',
+    starsRequired: 2,
+    badge: 'FREE BASE',
+    description: 'Rapid alternating foot feints followed by an explosive sprint touch past defenders.',
+    gestureHint: 'Swipe Skill (Equipped Default)',
+    costGems: 0,
+    isFree: true,
+    accentHex: '#1DF59C',
+  },
+  {
+    id: 'rainbow_flick',
+    name: 'Rainbow Flick',
+    shortLabel: 'RAINBOW',
+    starsRequired: 4,
+    badge: 'FREE BASE',
+    description: 'Pin the ball between your heels and flick it smoothly over an incoming defender.',
+    gestureHint: 'Swipe Up on Skill (or Equip)',
+    costGems: 0,
+    isFree: true,
+    accentHex: '#38BDF8',
+  },
+  {
+    id: 'directional_cut',
+    name: 'Directional La Croqueta',
+    shortLabel: 'DIR CUT',
+    starsRequired: 3,
+    badge: 'FREE BASE',
+    description: 'Quick inside-to-inside glide shifting the ball sharply left or right into space.',
+    gestureHint: 'Swipe Left / Right on Skill (or Equip)',
+    costGems: 0,
+    isFree: true,
+    accentHex: '#A78BFA',
+  },
+  {
+    id: 'roulette_spin',
+    name: '360° Marseilles Roulette',
+    shortLabel: 'ROULETTE',
+    starsRequired: 4,
+    badge: 'STORE MOVE',
+    description: 'Spin smoothly through 360 degrees while shielding the ball away from lunging tacklers.',
+    gestureHint: 'Equip in My Club · Swipe Skill',
+    costGems: 2500,
+    isFree: false,
+    accentHex: '#F5D27A',
+  },
+  {
+    id: 'elastico_whip',
+    name: 'Elastico Flip-Flap',
+    shortLabel: 'ELASTICO',
+    starsRequired: 5,
+    badge: '5★ SIGNATURE',
+    description: 'Snappy outside-to-inside ankle whip that baits defenders wide before darting inside.',
+    gestureHint: 'Equip in My Club · Swipe Skill',
+    costGems: 3500,
+    isFree: false,
+    accentHex: '#FB7185',
+  },
+  {
+    id: 'heel_chop',
+    name: 'Ronaldo Heel Chop',
+    shortLabel: 'HEEL CHOP',
+    starsRequired: 5,
+    badge: 'PRO FINISH',
+    description: 'Razor-sharp behind-the-leg chop that freezes fullbacks and opens immediate shooting lanes.',
+    gestureHint: 'Equip in My Club · Swipe Skill',
+    costGems: 4500,
+    isFree: false,
+    accentHex: '#C8FF29',
+  },
+];
+
+export const STORE_SKILL_MOVES: readonly SkillMoveDef[] = SKILL_MOVES_CATALOG.filter(
+  (s) => !s.isFree,
+);
+
+export const SKILL_MOVE_MAP: Record<SkillMoveId, SkillMoveDef> = Object.fromEntries(
+  SKILL_MOVES_CATALOG.map((s) => [s.id, s]),
+) as Record<SkillMoveId, SkillMoveDef>;
+
+export function getSkillMoveDef(id?: SkillMoveId | null): SkillMoveDef {
+  return (id && SKILL_MOVE_MAP[id]) || SKILL_MOVE_MAP.stepover;
+}
+
+export function hydrateOwnedSkillMoves(raw?: SkillMoveId[]): SkillMoveId[] {
+  const valid = Array.isArray(raw)
+    ? raw.filter((id): id is SkillMoveId => Boolean(SKILL_MOVE_MAP[id]))
+    : [];
+  return Array.from(new Set<SkillMoveId>([...FREE_SKILL_MOVE_IDS, ...valid]));
+}
+
+export function hydrateEquippedSkillMove(
+  raw: SkillMoveId | undefined,
+  owned: SkillMoveId[],
+): SkillMoveId {
+  if (raw && SKILL_MOVE_MAP[raw] && owned.includes(raw)) {
+    return raw;
+  }
+  return 'stepover';
+}
+
+export function buySkillMove(
+  state: ClubState,
+  skillId: SkillMoveId,
+): { nextState: ClubState; skill: SkillMoveDef } | null {
+  const skill = SKILL_MOVE_MAP[skillId];
+  if (!skill || skill.isFree) return null;
+  const owned = hydrateOwnedSkillMoves(state.ownedSkillMoves);
+  if (owned.includes(skillId)) return null;
+  if (state.gems < skill.costGems) return null;
+
+  const nextOwned: SkillMoveId[] = [...owned, skillId];
+  const nextState: ClubState = {
+    ...state,
+    gems: state.gems - skill.costGems,
+    ownedSkillMoves: nextOwned,
+    equippedSkillMove: skillId,
+  };
+  saveClubState(nextState);
+  return { nextState, skill };
+}
+
+export function equipSkillMove(state: ClubState, skillId: SkillMoveId): ClubState | null {
+  const owned = hydrateOwnedSkillMoves(state.ownedSkillMoves);
+  if (!SKILL_MOVE_MAP[skillId] || !owned.includes(skillId)) return null;
+  const nextState: ClubState = {
+    ...state,
+    ownedSkillMoves: owned,
+    equippedSkillMove: skillId,
+  };
+  saveClubState(nextState);
+  return nextState;
+}
+

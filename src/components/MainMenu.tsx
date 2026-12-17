@@ -55,6 +55,7 @@ import {
   getCaliforniaDateInfo,
   isCalendarTodayClaimed,
   OpenPeleBoxResult,
+  SkillMoveDef,
   StoreBundleOffer,
   WIN_REWARD_GEMS,
 } from '../game/clubStore';
@@ -83,6 +84,7 @@ import {
   PackedCardResult,
   PlayerId,
   PracticeDrill,
+  SkillMoveId,
   SquadSource,
   StadiumAtmosphere,
   TeamKitId,
@@ -117,6 +119,8 @@ interface MainMenuProps {
   ) => PackedCardResult[] | null;
   onBuyStoreBundle: (offerId: string) => { offer: StoreBundleOffer } | null;
   onBuyStorePlayer: (playerId: PlayerId) => { costGems: number } | null;
+  onBuySkillMove?: (skillId: SkillMoveId) => { skill: SkillMoveDef } | null;
+  onEquipSkillMove?: (skillId: SkillMoveId) => void;
   onPullPeleBox: () => OpenPeleBoxResult | null;
   onSellPlayerForShards: (playerId: PlayerId) => { shardsEarned: number } | null;
   onBuyPlayerWithShards: (playerId: PlayerId) => { cost: number } | null;
@@ -207,6 +211,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenDraft,
   onBuyStoreBundle,
   onBuyStorePlayer,
+  onBuySkillMove,
+  onEquipSkillMove,
   onPullPeleBox,
   onSellPlayerForShards,
   onBuyPlayerWithShards,
@@ -430,18 +436,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
         <div className="mt-4">
           <div className="text-[11px] font-mono-tabular uppercase tracking-wider text-slate-400 font-bold mb-2">
-            Keyboard, Mouse &amp; Touch
+            Touch Gestures, Tap-to-Pass, Keyboard &amp; Mouse
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
             {[
-              ['WASD / Touch Stick', 'Move & Directional Aim'],
-              ['Hold Shift', 'Sprint Burst (Desktop)'],
-              ['Space / Click / SHOOT', 'Power Shot (or Tackle off-ball)'],
-              ['E / Right Click / CURVE', 'Finesse Magnus Curve Shot'],
-              ['J or F / PASS', 'Ground Pass (or Tackle off-ball)'],
-              ['K or G / LOB', 'Through Ball / Lob Pass'],
-              ['V or I / SKILL', 'Rainbow Flick Skill Move'],
-              ['Q or Tab / C / R', 'Switch · Camera · Reset Drill'],
+              ['Tap / Hold Shoot', 'Normal Shot · Hold to Charge Power'],
+              ['Swipe ↑ / ↓ on Shoot', 'Lob / Chip Shot · Driven Low Shot'],
+              ['Swipe → / ← on Shoot', 'Power Shot · Finesse Curve Shot'],
+              ['Swipe Skill / ↑ / ← →', 'Equipped Skill · Rainbow Flick · Cut'],
+              ['Double Tap Sprint', 'Explosive Speed Boost'],
+              ['Tap Any Teammate', 'Pass to Player + Target Ring'],
+              ['WASD / J · K · V', 'Move · Pass · Through · Equipped Skill'],
+              ['Space / E · Q · C', 'Shoot · Finesse · Switch · Camera'],
             ].map(([key, desc]) => (
               <div
                 key={key}
@@ -508,6 +514,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         club={club}
         onBuyBundle={onBuyStoreBundle}
         onBuyPlayer={onBuyStorePlayer}
+        onBuySkillMove={onBuySkillMove}
         onOpenBox={() => setSection('box')}
         onOpenDraft={() => {
           setPackStoreMode(liveEvent.isLegends ? 'legends' : 'ultimate');
@@ -568,6 +575,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           onChangeFormation11={onChangeFormation11}
           onChangeTeamSize={onChangeClubTeamSize}
           onChangeTeamKit={onChangeTeamKit}
+          onEquipSkillMove={onEquipSkillMove}
+          onOpenSkillStore={() => setSection('store')}
           onRankUpPlayer={onRankUpPlayer}
           onOpenLaLigaEvent={() => setSection('laliga')}
           onPlayWithClub={(sz) => handleLaunch('kickoff', 'club', 'standard', undefined, sz)}

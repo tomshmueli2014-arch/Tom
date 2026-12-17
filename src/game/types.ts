@@ -197,6 +197,14 @@ export interface BoxEventState {
   lastRewardId?: string;
 }
 
+export type SkillMoveId =
+  | 'stepover'
+  | 'rainbow_flick'
+  | 'directional_cut'
+  | 'roulette_spin'
+  | 'elastico_whip'
+  | 'heel_chop';
+
 export interface ClubState {
   gems: number;
   shards: number;
@@ -218,6 +226,8 @@ export interface ClubState {
   activeLineup11?: Record<string, PlayerId>;
   subs11?: PlayerId[];
   teamKitId?: TeamKitId;
+  ownedSkillMoves?: SkillMoveId[];
+  equippedSkillMove?: SkillMoveId;
   activeLineup: {
     forward: PlayerId;
     winger: PlayerId;
@@ -261,6 +271,7 @@ export interface MatchConfig {
   homeFormation?: Formation11Id;
   awayFormation?: Formation11Id;
   homeKitId?: TeamKitId;
+  equippedSkillMove?: SkillMoveId;
   squadSource?: SquadSource;
   clubOutfieldIds?: PlayerId[];
   clubGkId?: PlayerId;
@@ -332,6 +343,8 @@ export interface HUDState {
   cameraMode: CameraMode;
   atmosphere: StadiumAtmosphere;
   practiceDrill: PracticeDrill;
+  equippedSkillMove?: SkillMoveId;
+  sprintBoostActive?: boolean;
   activePlayer: {
     id: PlayerId;
     name: string;
@@ -341,7 +354,7 @@ export interface HUDState {
     hasBall: boolean;
   };
   shotCharge: number; // 0..1
-  shotType: 'normal' | 'finesse' | 'chip' | 'pass' | 'through' | 'lob';
+  shotType: 'normal' | 'finesse' | 'chip' | 'power' | 'driven' | 'pass' | 'through' | 'lob';
   isDefending?: boolean;
   secondDefActive?: boolean;
   gkRushActive?: boolean;

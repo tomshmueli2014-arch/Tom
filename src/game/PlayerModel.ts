@@ -610,6 +610,8 @@ export class PlayerRig {
   public lastOneShotKind: ReplayOneShotKind | null = null;
   private lastRingVisible = false;
   private lastRingColor = 0xc8ff29;
+  private skillSpinTimer = 0;
+  private skillSpinDir = 1;
 
   private boneHead: THREE.Object3D | null = null;
   private boneLeftToe: THREE.Object3D | null = null;
@@ -671,17 +673,17 @@ export class PlayerRig {
     root.add(activeRing);
 
     const passTargetRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, 0.50, 28),
+      new THREE.RingGeometry(0.46, 0.58, 32),
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.62,
         depthWrite: false,
       }),
     );
     passTargetRing.rotation.x = -Math.PI / 2;
-    passTargetRing.position.y = 0.019;
+    passTargetRing.position.y = 0.02;
     passTargetRing.visible = false;
     root.add(passTargetRing);
 
@@ -1112,6 +1114,52 @@ export class PlayerRig {
     }
   }
 
+  public triggerRouletteSpin(dir: 1 | -1 = 1): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'rainbow';
+    this.skillSpinTimer = 0.44;
+    this.skillSpinDir = dir;
+    if (this.actions['Spin']) {
+      this.playOneShot('Spin', 0.72, 1.55, 0);
+    } else if (this.actions['Pass']) {
+      this.playOneShot('Pass', 0.55, 1.65, 0);
+    }
+  }
+
+  public triggerElastico(): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'pass';
+    if (this.actions['Pass']) {
+      this.playOneShot('Pass', 0.56, 2.05, 0.08, 0.92, false, 0.46);
+    } else if (this.actions['Receive']) {
+      this.playOneShot('Receive', 0.65, 1.75, 0, 0.85, false, 0.46);
+    }
+  }
+
+  public triggerHeelChop(): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'chip';
+    if (this.actions['Chip']) {
+      this.playOneShot('Chip', 0.58, 1.95, 0.08, 0.9, false, 0.44);
+    } else if (this.actions['Pass']) {
+      this.playOneShot('Pass', 0.55, 1.9, 0.08, 0.9, false, 0.44);
+    }
+  }
+
+  public triggerStepover(): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'pass';
+    if (this.actions['Receive']) {
+      this.playOneShot('Receive', 0.6, 1.9, 0, 0.8, false, 0.42);
+    } else if (this.actions['Pass']) {
+      this.playOneShot('Pass', 0.48, 1.95, 0.08, 0.85, false, 0.42);
+    }
+  }
+
   public triggerTackle(): void {
     this.oneShotSeq++;
     this.lastOneShotKind = 'tackle';
@@ -1261,8 +1309,16 @@ export class PlayerRig {
     }
   }
 
-  public setPassTargetIndicator(active: boolean): void {
-    this.joints.passTargetRing.visible = active && !this.joints.activeRing.visible;
+  public setPassTargetIndicator(active: boolean, isExplicitClick = false): void {
+    const show = active && !this.joints.activeRing.visible;
+    this.joints.passTargetRing.visible = show;
+    if (show) {
+      const mat = this.joints.passTargetRing.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(isExplicitClick ? 0x1df59c : 0x38bdf8);
+      mat.opacity = isExplicitClick ? 0.95 : 0.56;
+      const s = isExplicitClick ? 1.24 : 1.0;
+      this.joints.passTargetRing.scale.set(s, s, 1);
+    }
   }
 
   public setNameplateVisible(visible: boolean): void {
@@ -1520,7 +1576,7 @@ export class PlayerRig {
       dt,
     );
 
-    // Optional clean 180-deg SIUUU spin synced with Joyful_Jump apex (zero distorted bone overrides)
+    // Optional clean 180-deg SIUUU spin or 360-deg Roulette spin synced smoothly
     if (this.celebrationKind === 'siuuu') {
       const ce = this.celebrationElapsed;
       if (ce >= 0.42 && ce <= 0.94) {
@@ -1531,6 +1587,10 @@ export class PlayerRig {
         this.celebrationSpinY = Math.PI;
       }
       this.joints.modelWrap.rotation.y = Math.PI + this.celebrationSpinY;
+    } else if (this.skillSpinTimer > 0) {
+      this.skillSpinTimer = Math.max(0, this.skillSpinTimer - dt);
+      const frac = 1 - this.skillSpinTimer / 0.44;
+      this.joints.modelWrap.rotation.y = Math.PI + this.skillSpinDir * frac * Math.PI * 2;
     } else {
       this.joints.modelWrap.rotation.y = THREE.MathUtils.damp(
         this.joints.modelWrap.rotation.y,

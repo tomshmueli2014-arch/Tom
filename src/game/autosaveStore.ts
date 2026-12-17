@@ -18,11 +18,14 @@ import {
 import {
   calculateSquadOvr,
   getCaliforniaDateInfo,
+  hydrateEquippedSkillMove,
+  hydrateOwnedSkillMoves,
   MAX_CLUB_SUBS_11,
   MAX_PLAYER_RANK,
   POOL_A_GUARANTEE_MAX,
   POOL_B_GUARANTEE_MAX,
   saveClubState,
+  SKILL_MOVE_MAP,
   STARTER_CLUB_11_IDS,
   TEAM_KIT_MAP,
 } from './clubStore';
@@ -368,6 +371,11 @@ export function sanitizeClubForCloud(club: ClubState): Record<string, unknown> {
     activeLineup11: club.activeLineup11 || {},
     subs11: (club.subs11 || []).slice(0, MAX_CLUB_SUBS_11),
     teamKitId: club.teamKitId && TEAM_KIT_MAP[club.teamKitId] ? club.teamKitId : 'club_cobalt',
+    ownedSkillMoves: hydrateOwnedSkillMoves(club.ownedSkillMoves),
+    equippedSkillMove:
+      club.equippedSkillMove && SKILL_MOVE_MAP[club.equippedSkillMove]
+        ? club.equippedSkillMove
+        : 'stepover',
     activeLineup: club.activeLineup,
   });
 }
@@ -519,6 +527,15 @@ export function mergeClubStates(local: ClubState, cloudRaw: Partial<ClubState>):
     .filter((id) => Boolean(PLAYERS[id]) && mergedOwned.includes(id) && !used11.has(id))
     .slice(0, MAX_CLUB_SUBS_11);
 
+  const mergedSkillMoves = hydrateOwnedSkillMoves([
+    ...(local.ownedSkillMoves || []),
+    ...(cloudRaw.ownedSkillMoves || []),
+  ]);
+  const mergedEquippedSkill = hydrateEquippedSkillMove(
+    primary.equippedSkillMove || local.equippedSkillMove,
+    mergedSkillMoves,
+  );
+
   return {
     gems: Math.max(0, Math.floor(primary.gems)),
     shards: Math.max(0, Math.floor(primary.shards)),
@@ -544,6 +561,8 @@ export function mergeClubStates(local: ClubState, cloudRaw: Partial<ClubState>):
     activeLineup11: mergedLineup11,
     subs11: mergedSubs11,
     teamKitId: primary.teamKitId && TEAM_KIT_MAP[primary.teamKitId] ? primary.teamKitId : 'club_cobalt',
+    ownedSkillMoves: mergedSkillMoves,
+    equippedSkillMove: mergedEquippedSkill,
     activeLineup: primary.activeLineup,
   };
 }
@@ -650,6 +669,7 @@ class CloudAutosaveManager {
   }
 
   private async ensureUserRootDoc(user: User): Promise<void> {
+    if (!db) return;
     const path = `users/${user.uid}`;
     const ref = doc(db, 'users', user.uid);
     let snapExists = false;
@@ -690,6 +710,7 @@ class CloudAutosaveManager {
   }
 
   private async readSaveDoc<T>(uid: string, saveId: string): Promise<{ payload: T; selectedStar?: string } | null> {
+    if (!db) return null;
     const path = `users/${uid}/saves/${saveId}`;
     const ref = doc(db, 'users', uid, 'saves', saveId);
     try {
@@ -712,6 +733,7 @@ class CloudAutosaveManager {
     payload: Record<string, unknown>,
     selectedStar?: LegendId,
   ): Promise<void> {
+    if (!db) return;
     const cal = getCaliforniaDateInfo();
     const path = `users/${uid}/saves/${saveId}`;
     const ref = doc(db, 'users', uid, 'saves', saveId);
@@ -756,6 +778,9 @@ class CloudAutosaveManager {
     user: User,
     local: FullLocalBundle,
   ): Promise<{ merged: FullLocalBundle; restoredFromCloud: boolean }> {
+    if (!db) {
+      return { merged: local, restoredFromCloud: false };
+    }
     this.activeUid = user.uid;
     this.syncedInitialUid = null;
     this.existingDocIds.clear();
@@ -903,7 +928,7 @@ class CloudAutosaveManager {
     bundle: FullLocalBundle,
   ): void {
     this.latestBundle = bundle;
-    if (!user || !user.emailVerified) return;
+    if (!db || !user || !user.emailVerified) return;
     if (this.activeUid !== user.uid || this.syncedInitialUid !== user.uid) return;
 
     const existingTimer = this.timers[category];
@@ -968,7 +993,7 @@ class CloudAutosaveManager {
     saveSelectedStar(bundle.selectedStar);
     await mirrorBundleToIndexedDb(bundle);
 
-    if (!user || !user.emailVerified || this.syncedInitialUid !== user.uid) return;
+    if (!db || !user || !user.emailVerified || this.syncedInitialUid !== user.uid) return;
 
     for (const k of Object.keys(this.timers) as SaveCategory[]) {
       const t = this.timers[k];

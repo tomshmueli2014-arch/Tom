@@ -22,9 +22,13 @@ import {
   getEffectivePlayerOvr,
   getPlayerRank,
   getRankUpCostPoints,
+  getSkillMoveDef,
   getTeamKitPreset,
+  hydrateEquippedSkillMove,
+  hydrateOwnedSkillMoves,
   MAX_PLAYER_RANK,
   RANK_TIERS,
+  SKILL_MOVES_CATALOG,
   TEAM_KIT_PRESETS,
 } from '../game/clubStore';
 import {
@@ -44,6 +48,7 @@ import {
   Formation11Id,
   PlayerId,
   PlayerPosition,
+  SkillMoveId,
   TeamKitId,
 } from '../game/types';
 import { ClubCrest } from './ClubFlags';
@@ -65,6 +70,8 @@ interface MyClubViewProps {
   onChangeFormation11?: (formationId: Formation11Id) => void;
   onChangeTeamSize?: (teamSize: 3 | 11) => void;
   onChangeTeamKit?: (kitId: TeamKitId) => void;
+  onEquipSkillMove?: (skillId: SkillMoveId) => void;
+  onOpenSkillStore?: () => void;
   onRankUpPlayer?: (
     playerId: PlayerId,
     chancePct: 20 | 50 | 100,
@@ -97,6 +104,8 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
   onChangeFormation11,
   onChangeTeamSize,
   onChangeTeamKit,
+  onEquipSkillMove,
+  onOpenSkillStore,
   onRankUpPlayer,
   onOpenLaLigaEvent,
   onPlayWithClub,
@@ -112,12 +121,25 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
   const lineup11 = useMemo(() => ensureLineup11(club), [club]);
   const subs11 = useMemo(() => ensureSubs11(club), [club]);
   const activeKit = useMemo(() => getTeamKitPreset(club.teamKitId), [club.teamKitId]);
+  const ownedSkillMoves = useMemo(
+    () => hydrateOwnedSkillMoves(club.ownedSkillMoves),
+    [club.ownedSkillMoves],
+  );
+  const equippedSkillMove = useMemo(
+    () => hydrateEquippedSkillMove(club.equippedSkillMove, ownedSkillMoves),
+    [club.equippedSkillMove, ownedSkillMoves],
+  );
+  const equippedSkillDef = useMemo(
+    () => getSkillMoveDef(equippedSkillMove),
+    [equippedSkillMove],
+  );
 
   const [selectedSlot, setSelectedSlot] = useState<keyof ClubState['activeLineup']>('forward');
   const [selectedSlot11, setSelectedSlot11] = useState<string>('s10');
   const [dragSource, setDragSource] = useState<DragSourceTarget11 | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
   const [reservesOpen, setReservesOpen] = useState(false);
+  const [skillModalOpen, setSkillModalOpen] = useState(false);
   const [filter, setFilter] = useState<FilterMode>('owned');
   const [posGroupFilter, setPosGroupFilter] = useState<'ALL' | PositionGroup>('ALL');
   const [exactPosFilter, setExactPosFilter] = useState<'ALL' | PlayerPosition>('ALL');
@@ -482,6 +504,16 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
               RANK PTS
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setSkillModalOpen(true)}
+            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#111927] border border-[#C8FF29]/45 hover:border-[#C8FF29] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#C8FF29]" />
+            <span className="hidden md:inline">Skill: {equippedSkillDef.shortLabel}</span>
+            <span className="md:hidden">Skills</span>
+          </button>
 
           <button
             type="button"
@@ -1399,6 +1431,112 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
           </div>
         );
       })()}
+
+      {/* EQUIPPED SKILL MOVES MODAL */}
+      {skillModalOpen && (
+        <div
+          onClick={() => setSkillModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-2xl border border-white/15 bg-[#0A141E] p-5 shadow-2xl flex flex-col gap-4 max-h-[88dvh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-white/12 pb-3">
+              <div>
+                <h3 className="font-display text-2xl font-black uppercase tracking-wide text-white">
+                  Club Skill Moves
+                </h3>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Choose which skill triggers when you swipe the Skill button in a match.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSkillModalOpen(false)}
+                aria-label="Close Skill Moves"
+                className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {SKILL_MOVES_CATALOG.map((skill) => {
+                const owned = ownedSkillMoves.includes(skill.id);
+                const equipped = equippedSkillMove === skill.id;
+                return (
+                  <div
+                    key={skill.id}
+                    className={`rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${
+                      equipped
+                        ? 'bg-[#0C261A] border-[#00E072] shadow-lg'
+                        : owned
+                        ? 'bg-[#101A26] border-white/15'
+                        : 'bg-[#0A0F17] border-white/10 opacity-85'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-lg font-black uppercase text-white">
+                        {skill.name}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded font-mono-tabular text-[10px] font-black uppercase ${
+                          equipped
+                            ? 'bg-[#00E072] text-[#04140B]'
+                            : skill.isFree
+                            ? 'bg-[#38BDF8]/20 text-[#7DD3FC]'
+                            : owned
+                            ? 'bg-white/10 text-emerald-300'
+                            : 'bg-rose-500/20 text-rose-200'
+                        }`}
+                      >
+                        {equipped
+                          ? 'EQUIPPED'
+                          : skill.isFree
+                          ? 'FREE BASE'
+                          : owned
+                          ? 'OWNED'
+                          : `${skill.costGems.toLocaleString()} GEMS`}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-300 leading-snug">
+                      {skill.description}
+                    </p>
+
+                    {owned ? (
+                      <button
+                        type="button"
+                        disabled={equipped}
+                        onClick={() => onEquipSkillMove?.(skill.id)}
+                        className={`min-h-[38px] w-full px-3 py-1.5 rounded-lg font-display text-sm font-black uppercase tracking-wider cursor-pointer transition-colors ${
+                          equipped
+                            ? 'bg-[#00E072]/20 text-[#00E072] border border-[#00E072]/50 cursor-default'
+                            : 'bg-white/12 hover:bg-[#00E072] hover:text-[#04140B] text-white'
+                        }`}
+                      >
+                        {equipped ? 'Active in Match' : 'Equip Skill'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSkillModalOpen(false);
+                          onOpenSkillStore?.();
+                        }}
+                        className="min-h-[38px] w-full px-3 py-1.5 rounded-lg bg-[#C8FF29]/20 hover:bg-[#C8FF29]/30 border border-[#C8FF29]/50 text-[#C8FF29] font-display text-sm font-black uppercase tracking-wider cursor-pointer"
+                      >
+                        Unlock in Store ({skill.costGems.toLocaleString()} Gems)
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

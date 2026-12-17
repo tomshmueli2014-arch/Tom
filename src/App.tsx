@@ -12,7 +12,7 @@ import { PackStoreMode } from './components/PackOpeningView';
 import { PlayerCreatorModal } from './components/PlayerCreatorModal';
 import { UpdateShortcutAction, UpdateSplashScreen } from './components/UpdateSplashScreen';
 import { VsAttackLobbyView } from './components/VsAttackLobbyView';
-import { auth, signInWithGoogleCloud, signOutCloud } from './firebase';
+import { auth, isCloudConfigured, signInWithGoogleCloud, signOutCloud } from './firebase';
 import {
   cloudAutosave,
   FullLocalBundle,
@@ -52,12 +52,14 @@ import {
   autoBuildBestSquad11,
   BALLONDOR_WIN_REWARD_GEMS,
   buyPlayerWithShards,
+  buySkillMove,
   buyStoreBundle,
   buyStorePlayerWithGems,
   claimCalendarLoginReward,
   DragSourceTarget11,
   ensureLineup11,
   ensureSubs11,
+  equipSkillMove,
   getCaliforniaDateInfo,
   getPlayerRank,
   getRankedPlayerProfile,
@@ -72,6 +74,7 @@ import {
   setClubFormation11,
   setClubPreferredTeamSize,
   setClubTeamKit,
+  SkillMoveDef,
   StoreBundleOffer,
   swapOrMoveClubPlayer11,
   WIN_REWARD_GEMS,
@@ -118,6 +121,7 @@ import {
   PlayerId,
   PlayerProfile,
   PracticeDrill,
+  SkillMoveId,
   SquadSource,
   StadiumAtmosphere,
   TeamKitId,
@@ -295,6 +299,7 @@ export default function App() {
 
   // Firebase Auth listener: automatic lossless merge + cross-day cloud sync
   useEffect(() => {
+    if (!auth) return;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCloudUser(user);
       cloudUserRef.current = user;
@@ -659,6 +664,19 @@ export default function App() {
     return { costGems: res.costGems };
   };
 
+  const handleBuySkillMove = (skillId: SkillMoveId): { skill: SkillMoveDef } | null => {
+    const res = buySkillMove(club, skillId);
+    if (!res) return null;
+    setClub(res.nextState);
+    engineRef.current?.playRewardChime();
+    return { skill: res.skill };
+  };
+
+  const handleEquipSkillMove = (skillId: SkillMoveId) => {
+    const next = equipSkillMove(club, skillId);
+    if (next) setClub(next);
+  };
+
   const handlePullPeleBox = (): OpenPeleBoxResult | null => {
     const res = openPeleBox(club);
     if (!res) return null;
@@ -848,6 +866,10 @@ export default function App() {
   }, []);
 
   const handleSignInGoogle = useCallback(async () => {
+    if (!isCloudConfigured) {
+      setCloudNotice('Cloud Save is not configured on this host. Local & daily backups remain active.');
+      return;
+    }
     setCloudBusy(true);
     setCloudNotice(null);
     try {
@@ -994,6 +1016,7 @@ export default function App() {
     const mergedConfig: MatchConfig = {
       ...config,
       homeKitId: config.homeKitId ?? club.teamKitId,
+      equippedSkillMove: config.equippedSkillMove ?? club.equippedSkillMove ?? 'stepover',
       clubBenchIds: config.clubBenchIds ?? ensureSubs11(club),
       customProfiles:
         Object.keys(rankedProfiles).length > 0
@@ -1458,6 +1481,8 @@ export default function App() {
             onOpenDraft={handleOpenDraft}
             onBuyStoreBundle={handleBuyStoreBundle}
             onBuyStorePlayer={handleBuyStorePlayer}
+            onBuySkillMove={handleBuySkillMove}
+            onEquipSkillMove={handleEquipSkillMove}
             onPullPeleBox={handlePullPeleBox}
             onSellPlayerForShards={handleSellPlayerForShards}
             onBuyPlayerWithShards={handleBuyPlayerWithShards}

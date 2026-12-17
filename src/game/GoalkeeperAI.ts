@@ -11,6 +11,8 @@ export interface BallSnapshot {
   spin: THREE.Vector3;
   shotActive?: boolean;
   isControlledByDribbler?: boolean;
+  attackerPos?: THREE.Vector3;
+  attackerVel?: THREE.Vector3;
 }
 
 export class GoalkeeperController {
@@ -515,14 +517,34 @@ export class GoalkeeperController {
             ? distFromGoal < 6.8 && Math.abs(ball.pos.x) < 5.0
             : distFromGoal < 9.2 && Math.abs(ball.pos.x) < 7.2);
 
-        let targetX: number;
-        let targetZ: number;
+        // Smart Goalkeeper Reaction: blend focus between ball and approaching attacking runner/shooter
+        let focusX = ball.pos.x;
+        let focusZ = ball.pos.z;
+        let threatPressure = 0;
+        if (ball.attackerPos) {
+          const attX = ball.attackerPos.x + (ball.attackerVel ? ball.attackerVel.x * 0.22 : 0);
+          const attZ = ball.attackerPos.z + (ball.attackerVel ? ball.attackerVel.z * 0.22 : 0);
+          const attDistFromGoal = Math.abs(attZ - this.goalZ);
+          const attThreat = THREE.MathUtils.clamp(1 - attDistFromGoal / 24, 0, 1);
+          const attSpeedTowardGoal = ball.attackerVel ? -this.forwardSign * ball.attackerVel.z : 0;
+          threatPressure = THREE.MathUtils.clamp(
+            attThreat * 0.65 + (attSpeedTowardGoal > 3.5 ? 0.35 : 0),
+            0,
+            1,
+          );
+          const attWeight = 0.22 + threatPressure * 0.24;
+          focusX = THREE.MathUtils.lerp(ball.pos.x, attX, attWeight);
+          focusZ = THREE.MathUtils.lerp(ball.pos.z, attZ, attWeight * 0.6);
+        }
+        const focusDistFromGoal = Math.max(4.0, Math.abs(focusZ - this.goalZ));
+        let targetX = this.guardTargetX;
+        let targetZ = this.goalZ;
         let maxGuardSpd = tuning.moveSpeed;
 
         if (isManualRush) {
           // Aggressive manual GK Rush toward attacker/ball to smother 1v1 breakaway
           targetX = THREE.MathUtils.clamp(
-            ball.pos.x * 0.82,
+            focusX * 0.84,
             -(p.PENALTY_AREA_WIDTH * 0.42),
             p.PENALTY_AREA_WIDTH * 0.42,
           );
@@ -534,52 +556,52 @@ export class GoalkeeperController {
               : Math.max(maxOutZ, Math.min(this.goalZ - 1.4, ballTargetZ));
           maxGuardSpd = tuning.moveSpeed * 1.38;
         } else if (is11v11) {
-          // 11v11 Full-Pitch GK Discipline: anchor near the goal line so saves and dives cover both corners
+          // 11v11 Full-Pitch GK Discipline: react to ball & attacker cut-angles while covering both corners
           const rushStepOut = auto1v1Close
-            ? THREE.MathUtils.clamp((6.8 - distFromGoal) * 0.16, 0, 0.85)
-            : 0;
+            ? THREE.MathUtils.clamp((6.8 - distFromGoal) * 0.16, 0, 0.88)
+            : threatPressure * 0.48;
           const depthOut = THREE.MathUtils.clamp(
-            1.02 - distFromGoal * 0.008 + rushStepOut,
+            1.02 - focusDistFromGoal * 0.008 + rushStepOut,
             0.55,
-            1.95,
+            2.05,
           );
           targetZ = this.goalZ + this.forwardSign * depthOut;
 
           const bisectorX = THREE.MathUtils.clamp(
-            (ball.pos.x / Math.max(6.2, distFromGoal)) * (auto1v1Close ? 1.45 : 1.15),
-            -1.35,
-            1.35,
+            (focusX / Math.max(6.2, focusDistFromGoal)) * (auto1v1Close ? 1.50 : 1.18 + threatPressure * 0.22),
+            -1.45,
+            1.45,
           );
           const desiredGuardX = THREE.MathUtils.clamp(
-            bisectorX + ball.pos.x * 0.10,
+            bisectorX + focusX * 0.11,
             -(p.GOAL_HALF_WIDTH - 1.25),
             p.GOAL_HALF_WIDTH - 1.25,
           );
-          this.guardTargetX = THREE.MathUtils.damp(this.guardTargetX, desiredGuardX, 7.2, dt);
+          this.guardTargetX = THREE.MathUtils.damp(this.guardTargetX, desiredGuardX, 8.2, dt);
           targetX = this.guardTargetX;
         } else {
           const rushStepOut = auto1v1Close
-            ? THREE.MathUtils.clamp((9.2 - distFromGoal) * 0.16, 0, 1.15)
-            : 0;
+            ? THREE.MathUtils.clamp((9.2 - distFromGoal) * 0.16, 0, 1.18)
+            : threatPressure * 0.55;
           const depthOut = THREE.MathUtils.clamp(
-            1.28 - distFromGoal * 0.015 + rushStepOut,
+            1.28 - focusDistFromGoal * 0.015 + rushStepOut,
             0.65,
-            2.35,
+            2.45,
           );
           targetZ = this.goalZ + this.forwardSign * depthOut;
 
           // True angle bisector narrowing near post while keeping goal line protected
           const bisectorX = THREE.MathUtils.clamp(
-            (ball.pos.x / Math.max(5.5, distFromGoal)) * (auto1v1Close ? 1.75 : 1.35),
-            -1.55,
-            1.55,
+            (focusX / Math.max(5.5, focusDistFromGoal)) * (auto1v1Close ? 1.78 : 1.38 + threatPressure * 0.24),
+            -1.65,
+            1.65,
           );
           const desiredGuardX = THREE.MathUtils.clamp(
-            bisectorX + ball.pos.x * 0.11,
+            bisectorX + focusX * 0.12,
             -(p.GOAL_HALF_WIDTH - 1.30),
             p.GOAL_HALF_WIDTH - 1.30,
           );
-          this.guardTargetX = THREE.MathUtils.damp(this.guardTargetX, desiredGuardX, 6.8, dt);
+          this.guardTargetX = THREE.MathUtils.damp(this.guardTargetX, desiredGuardX, 7.8, dt);
           targetX = this.guardTargetX;
         }
 
