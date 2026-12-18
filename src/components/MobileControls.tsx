@@ -53,7 +53,52 @@ interface SlotDragState {
   modeAtStart: 'attack' | 'defense' | 'save';
 }
 
-const SWIPE_THRESHOLD = 21;
+const SWIPE_THRESHOLD = 16;
+
+const SwipeDirectionLines: React.FC<{ activeDir: DragDir | null }> = ({ activeDir }) => {
+  const dirs: { key: Exclude<DragDir, 'center'>; posClass: string; edgeAuraClass: string }[] = [
+    {
+      key: 'up',
+      posClass: 'top-[4px] left-1/2 -translate-x-1/2 w-[18px] h-[2.5px]',
+      edgeAuraClass: 'top-0 inset-x-3 h-4 bg-gradient-to-b from-[#FF2E4C]/55 to-transparent',
+    },
+    {
+      key: 'right',
+      posClass: 'right-[4px] top-1/2 -translate-y-1/2 w-[2.5px] h-[18px]',
+      edgeAuraClass: 'right-0 inset-y-3 w-4 bg-gradient-to-l from-[#FF2E4C]/55 to-transparent',
+    },
+    {
+      key: 'down',
+      posClass: 'bottom-[4px] left-1/2 -translate-x-1/2 w-[18px] h-[2.5px]',
+      edgeAuraClass: 'bottom-0 inset-x-3 h-4 bg-gradient-to-t from-[#FF2E4C]/55 to-transparent',
+    },
+    {
+      key: 'left',
+      posClass: 'left-[4px] top-1/2 -translate-y-1/2 w-[2.5px] h-[18px]',
+      edgeAuraClass: 'left-0 inset-y-3 w-4 bg-gradient-to-r from-[#FF2E4C]/55 to-transparent',
+    },
+  ];
+
+  return (
+    <span className="absolute inset-0 rounded-full overflow-hidden pointer-events-none">
+      {dirs.map(({ key, posClass, edgeAuraClass }) => {
+        const active = activeDir === key;
+        return (
+          <React.Fragment key={key}>
+            {active && <span className={`absolute pointer-events-none ${edgeAuraClass}`} />}
+            <span
+              className={`absolute rounded-full transition-all duration-75 pointer-events-none ${posClass} ${
+                active
+                  ? 'bg-[#FF2E4C] scale-125 shadow-[0_0_10px_2px_rgba(255,46,76,0.98),0_0_18px_4px_rgba(255,46,76,0.72)]'
+                  : 'bg-white/85'
+              }`}
+            />
+          </React.Fragment>
+        );
+      })}
+    </span>
+  );
+};
 
 export const MobileControls: React.FC<MobileControlsProps> = ({
   isPractice,
@@ -234,7 +279,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
       const drag = primaryDragRef.current;
       if (!drag || drag.pointerId !== e.pointerId) return;
-      if (drag.modeAtStart === 'attack') {
+      if (drag.modeAtStart === 'attack' || drag.modeAtStart === 'defense') {
         const nextDir = classifySwipe(
           e.clientX - drag.startX,
           e.clientY - drag.startY,
@@ -333,8 +378,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         e.clientY - drag.startY,
         true,
         true,
-        false,
-        false,
+        true,
+        true,
       );
       if (nextDir !== drag.dir) {
         drag.dir = nextDir;
@@ -395,10 +440,10 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         const nextDir = classifySwipe(
           e.clientX - drag.startX,
           e.clientY - drag.startY,
-          false,
           true,
-          false,
-          false,
+          true,
+          true,
+          true,
         );
         if (nextDir !== drag.dir) {
           drag.dir = nextDir;
@@ -414,9 +459,9 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           e.clientX - drag.startX,
           e.clientY - drag.startY,
           true,
-          false,
-          false,
-          false,
+          true,
+          true,
+          true,
         );
         if (nextDir !== drag.dir) {
           drag.dir = nextDir;
@@ -490,7 +535,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     },
     onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
       const drag = skillDragRef.current;
-      if (!drag || drag.pointerId !== e.pointerId || drag.modeAtStart !== 'attack') return;
+      if (!drag || drag.pointerId !== e.pointerId || drag.modeAtStart === 'save') return;
       const nextDir = classifySwipe(
         e.clientX - drag.startX,
         e.clientY - drag.startY,
@@ -584,6 +629,10 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     ? 'LOB ↑'
     : passDir === 'down'
     ? '1-2 ↓'
+    : passDir === 'left'
+    ? '← PASS'
+    : passDir === 'right'
+    ? 'PASS →'
     : 'PASS';
 
   const throughLabel = penaltySavePhase
@@ -594,6 +643,12 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
       : '2ND DEF'
     : throughDir === 'up'
     ? 'LOB ↑'
+    : throughDir === 'left'
+    ? '← THRU'
+    : throughDir === 'right'
+    ? 'THRU →'
+    : throughDir === 'down'
+    ? 'THRU ↓'
     : 'THROUGH';
 
   const skillLabel = penaltySavePhase
@@ -696,6 +751,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           className={`absolute right-[0.35rem] bottom-[5.85rem] sm:right-[0.45rem] sm:bottom-[6.4rem] w-[4.2rem] h-[4.2rem] sm:w-[4.6rem] sm:h-[4.6rem] rounded-full flex flex-col items-center justify-center leading-none cursor-pointer transition-transform duration-75 ${
             sprintBoostActive
               ? 'scale-95 bg-[#1F1704]/90 border-2 border-[#F5B82E] text-[#FFE28A] shadow-lg'
+              : skillDir && skillDir !== 'center'
+              ? 'scale-95 bg-[#1D0B12]/90 border-2 border-[#FF2E4C] text-[#FF8FA3]'
               : skillDir
               ? 'scale-95 bg-[#0C1D24]/88 border-2 border-[#1DF59C] text-[#1DF59C]'
               : showDefenseArc
@@ -703,12 +760,13 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               : 'bg-[#051016]/58 border-2 border-white/65 text-white hover:border-[#F5B82E]'
           }`}
         >
+          <SwipeDirectionLines activeDir={skillDir} />
           {skillDir && skillDir !== 'center' && (
-            <span className="text-[0.52rem] font-mono-tabular font-black text-[#1DF59C] mb-0.5 pointer-events-none">
+            <span className="relative z-10 text-[0.52rem] font-mono-tabular font-black text-[#FF8FA3] mb-0.5 pointer-events-none">
               {skillDir === 'up' ? 'RAINBOW' : skillDir === 'down' ? 'EQUIP' : 'CUT'}
             </span>
           )}
-          <span className="font-display text-[0.68rem] sm:text-[0.76rem] font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none">
+          <span className="relative z-10 font-display text-[0.68rem] sm:text-[0.76rem] font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none">
             {skillLabel}
           </span>
         </button>
@@ -718,7 +776,9 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           type="button"
           {...throughHandlers}
           className={`absolute right-[5.2rem] bottom-[5.05rem] sm:right-[5.75rem] sm:bottom-[5.55rem] w-[4.15rem] h-[4.15rem] sm:w-[4.55rem] sm:h-[4.55rem] rounded-full flex flex-col items-center justify-center leading-none cursor-pointer transition-transform duration-75 ${
-            throughDir === 'down' || gkRushActive
+            throughDir && throughDir !== 'center'
+              ? 'scale-95 bg-[#1D0B12]/90 border-2 border-[#FF2E4C] text-[#FF8FA3]'
+              : gkRushActive
               ? 'scale-95 bg-[#082438]/90 border-2 border-[#38BDF8] text-[#7DD3FC]'
               : throughDir || secondDefActive
               ? 'scale-95 bg-[#0C1E30]/88 border-2 border-[#38BDF8] text-white'
@@ -727,12 +787,13 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               : 'bg-[#051016]/58 border-2 border-white/65 text-white'
           }`}
         >
+          <SwipeDirectionLines activeDir={throughDir} />
           {throughDir && throughDir !== 'center' && (
-            <span className="text-[0.52rem] font-mono-tabular font-black text-[#38BDF8] mb-0.5 pointer-events-none">
-              {throughDir === 'down' ? 'GK RUSH' : 'LOB'}
+            <span className="relative z-10 text-[0.52rem] font-mono-tabular font-black text-[#FF8FA3] mb-0.5 pointer-events-none">
+              {showDefenseArc && throughDir === 'down' ? 'GK RUSH' : throughDir === 'up' ? 'LOB' : 'THRU'}
             </span>
           )}
-          <span className="font-display text-[0.68rem] sm:text-[0.76rem] font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none">
+          <span className="relative z-10 font-display text-[0.68rem] sm:text-[0.76rem] font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none">
             {throughLabel}
           </span>
         </button>
@@ -742,19 +803,22 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           type="button"
           {...passHandlers}
           className={`absolute right-[5.85rem] bottom-[0.35rem] sm:right-[6.45rem] sm:bottom-[0.45rem] w-[4.25rem] h-[4.25rem] sm:w-[4.65rem] sm:h-[4.65rem] rounded-full flex flex-col items-center justify-center leading-none cursor-pointer transition-transform duration-75 ${
-            passDir
+            passDir && passDir !== 'center'
+              ? 'scale-95 bg-[#1D0B12]/90 border-2 border-[#FF2E4C] text-[#FF8FA3]'
+              : passDir
               ? 'scale-95 bg-[#082438]/90 border-2 border-[#38BDF8] text-[#7DD3FC]'
               : showDefenseArc
               ? 'bg-[#051016]/58 border-2 border-white/70 text-white'
               : 'bg-[#051016]/58 border-2 border-white/75 text-white'
           }`}
         >
+          <SwipeDirectionLines activeDir={passDir} />
           {passDir && passDir !== 'center' && (
-            <span className="text-[0.52rem] font-mono-tabular font-black text-[#1DF59C] mb-0.5 pointer-events-none">
-              {passDir === 'up' ? 'LOB' : '1-2'}
+            <span className="relative z-10 text-[0.52rem] font-mono-tabular font-black text-[#FF8FA3] mb-0.5 pointer-events-none">
+              {passDir === 'up' ? 'LOB' : passDir === 'down' ? '1-2' : 'PASS'}
             </span>
           )}
-          <span className="font-display text-[0.76rem] sm:text-[0.86rem] font-extrabold uppercase tracking-tight text-center pointer-events-none">
+          <span className="relative z-10 font-display text-[0.76rem] sm:text-[0.86rem] font-extrabold uppercase tracking-tight text-center pointer-events-none">
             {passLabel}
           </span>
         </button>
@@ -764,13 +828,16 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           type="button"
           {...primaryHandlers}
           className={`absolute right-[0.2rem] bottom-[0.2rem] sm:right-[0.25rem] sm:bottom-[0.25rem] w-[5.05rem] h-[5.05rem] sm:w-[5.55rem] sm:h-[5.55rem] rounded-full flex flex-col items-center justify-center leading-none cursor-pointer transition-transform duration-75 ${
-            primaryDir
+            primaryDir && primaryDir !== 'center'
+              ? 'scale-95 bg-[#1D0B12]/92 border-2 border-[#FF2E4C] text-white'
+              : primaryDir
               ? 'scale-95 bg-[#081F18]/90 border-2 border-[#1DF59C] text-white'
               : showDefenseArc
               ? 'bg-[#071A29]/70 border-2 border-[#38BDF8]/90 text-white shadow-lg'
               : 'bg-[#061410]/70 border-2 border-white/85 text-white shadow-lg'
           }`}
         >
+          <SwipeDirectionLines activeDir={primaryDir} />
           {/* Live SVG radial shot-power gauge ring */}
           {!showDefenseArc && chargeClamped > 0.02 && (
             <svg
@@ -791,8 +858,10 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             </svg>
           )}
           {primaryDir && primaryDir !== 'center' && (
-            <span className="text-[0.52rem] font-mono-tabular font-black text-[#F5B82E] mb-0.5 pointer-events-none">
-              {primaryDir === 'up'
+            <span className="relative z-10 text-[0.52rem] font-mono-tabular font-black text-[#FF8FA3] mb-0.5 pointer-events-none">
+              {showDefenseArc
+                ? 'TACKLE'
+                : primaryDir === 'up'
                 ? 'CHIP'
                 : primaryDir === 'right'
                 ? 'POWER'
@@ -802,15 +871,11 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             </span>
           )}
           <span
-            className={`font-display font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none ${
-              showDefenseArc
+            className={`relative z-10 font-display font-extrabold uppercase tracking-tight text-center px-1 pointer-events-none ${
+              primaryDir && primaryDir !== 'center'
+                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#FF8FA3]'
+                : showDefenseArc
                 ? 'text-[0.72rem] sm:text-[0.8rem] text-[#7DD3FC]'
-                : primaryDir === 'right'
-                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#FB7185]'
-                : primaryDir === 'left'
-                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#F5B82E]'
-                : primaryDir === 'up' || primaryDir === 'down'
-                ? 'text-[0.84rem] sm:text-[0.94rem] text-[#38BDF8]'
                 : 'text-[0.94rem] sm:text-[1.06rem] text-[#1DF59C]'
             }`}
           >

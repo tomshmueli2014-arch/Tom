@@ -145,31 +145,16 @@ const HEAD_URL_MAP: Record<HeadVariantKey, string> = {
 const CORE_HEAD_KEYS: HeadVariantKey[] = [
   'head_messi',
   'head_ronaldo',
-  'head_courtois',
-  'head_alisson',
-  'head_buffon',
-  'head_yashin',
-  'head_martinez',
-  'head_bellingham',
-  'head_vinicius',
+  'head_pele',
   'head_mbappe',
-  'head_yamal',
-  'head_valverde',
-  'head_raphinha',
-  'head_alvarez',
-  'head_griezmann',
-  'head_rodrygo',
+  'head_haaland',
+  'head_bellingham',
+  'head_alisson',
+  'head_courtois',
   'head_custom',
   'head_latino_1',
-  'head_latino_2',
   'head_euro_1',
-  'head_euro_2',
-  'head_euro_3',
   'head_afro_1',
-  'head_afro_3',
-  'head_mena_1',
-  'head_youth_1',
-  'head_youth_2',
 ];
 
 const globalHeadCache: HeadTemplateMap = {};
@@ -178,6 +163,76 @@ let globalPlayerTemplateCache: PlayerTemplateAsset | null = null;
 let globalPlayerTemplateInflight: Promise<PlayerTemplateAsset | null> | null = null;
 let globalBallonDorCache: THREE.Group | null = null;
 let globalBallonDorInflight: Promise<THREE.Group | null> | null = null;
+let globalBallCache: THREE.Group | null = null;
+let globalBallInflight: Promise<THREE.Group | null> | null = null;
+let globalStadiumCache: THREE.Group | null = null;
+let globalStadiumInflight: Promise<THREE.Group | null> | null = null;
+let globalGoalCache: {
+  model: THREE.Group;
+  netAlbedo: THREE.Texture;
+  netNormal: THREE.Texture;
+} | null = null;
+let globalGoalInflight: Promise<{
+  model: THREE.Group;
+  netAlbedo: THREE.Texture;
+  netNormal: THREE.Texture;
+} | null> | null = null;
+let globalCrowdCache: {
+  standingGeo: THREE.BufferGeometry;
+  cheeringGeo: THREE.BufferGeometry;
+  map: THREE.Texture | null;
+} | null = null;
+let globalCrowdInflight: Promise<{
+  standingGeo: THREE.BufferGeometry;
+  cheeringGeo: THREE.BufferGeometry;
+  map: THREE.Texture | null;
+} | null> | null = null;
+
+export function sanitizeGeometryNormals(geom: THREE.BufferGeometry): void {
+  const normAttr = geom.attributes.normal;
+  if (!normAttr) return;
+  if ((normAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
+    // Only validate safely via getX/Y/Z/setXYZ up to normAttr.count without touching interleaved position/uv bytes
+    let fixed = false;
+    for (let i = 0; i < normAttr.count; i++) {
+      const nx = normAttr.getX(i);
+      const ny = normAttr.getY(i);
+      const nz = normAttr.getZ(i);
+      const len = Math.hypot(nx, ny, nz);
+      if (!Number.isFinite(len) || len < 1e-5) {
+        normAttr.setXYZ(i, 0, 1, 0);
+        fixed = true;
+      } else if (Math.abs(len - 1) > 1e-3) {
+        normAttr.setXYZ(i, nx / len, ny / len, nz / len);
+        fixed = true;
+      }
+    }
+    if (fixed) normAttr.needsUpdate = true;
+    return;
+  }
+  const arr = normAttr.array as Float32Array;
+  let fixed = false;
+  for (let i = 0; i < arr.length; i += 3) {
+    const nx = arr[i];
+    const ny = arr[i + 1];
+    const nz = arr[i + 2];
+    const len = Math.hypot(nx, ny, nz);
+    if (!Number.isFinite(len) || len < 1e-5) {
+      arr[i] = 0;
+      arr[i + 1] = 1;
+      arr[i + 2] = 0;
+      fixed = true;
+    } else if (Math.abs(len - 1) > 1e-3) {
+      arr[i] = nx / len;
+      arr[i + 1] = ny / len;
+      arr[i + 2] = nz / len;
+      fixed = true;
+    }
+  }
+  if (fixed) {
+    normAttr.needsUpdate = true;
+  }
+}
 
 export type HeadTemplateMap = Partial<Record<HeadVariantKey, THREE.Group>>;
 
@@ -270,9 +325,12 @@ export class AssetLoader {
         ? UPLOADED_ASSETS.skySunset
         : UPLOADED_ASSETS.skyNight;
 
+    const resolveEnv = (tex: THREE.Texture) =>
+      atmosphere === 'night' ? this.defaultStudioEnv : tex;
+
     if (this.envCache.has(url)) {
       const cached = this.envCache.get(url)!;
-      return { background: cached, environment: cached, fromWeb: true };
+      return { background: cached, environment: resolveEnv(cached), fromWeb: true };
     }
 
     try {
@@ -285,7 +343,7 @@ export class AssetLoader {
       const envMap = this.pmremGenerator.fromEquirectangular(hdr).texture;
       hdr.dispose();
       this.envCache.set(url, envMap);
-      return { background: envMap, environment: envMap, fromWeb: true };
+      return { background: envMap, environment: resolveEnv(envMap), fromWeb: true };
     } catch {
       const fallback = this.createProceduralSkyTexture(atmosphere);
       return { background: fallback, environment: this.defaultStudioEnv, fromWeb: false };
@@ -309,43 +367,50 @@ export class AssetLoader {
   }
 
   public async loadUploadedBallModel(): Promise<THREE.Group | null> {
-    try {
-      const gltf = await this.withTimeout(
+    if (globalBallCache) return globalBallCache.clone(true);
+    if (!globalBallInflight) {
+      globalBallInflight = this.withTimeout(
         new Promise<{ scene: THREE.Group }>((resolve, reject) => {
           this.gltfLoader.load(UPLOADED_ASSETS.ballGlb, resolve, undefined, reject);
         }),
         10000,
-      );
+      )
+        .then((gltf) => {
+          const model = gltf.scene;
+          const box = new THREE.Box3().setFromObject(model);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
 
-      const model = gltf.scene;
-      const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
+          const maxDim = Math.max(size.x, size.y, size.z);
+          if (maxDim <= 0) return null;
 
-      const maxDim = Math.max(size.x, size.y, size.z);
-      if (maxDim <= 0) return null;
+          const targetDiameter = PITCH.BALL_RADIUS * 2;
+          const scale = targetDiameter / maxDim;
+          model.scale.setScalar(scale);
+          model.position.copy(center).multiplyScalar(-scale);
 
-      const targetDiameter = PITCH.BALL_RADIUS * 2;
-      const scale = targetDiameter / maxDim;
-      model.scale.setScalar(scale);
-      model.position.copy(center).multiplyScalar(-scale);
+          model.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              const m = child as THREE.Mesh;
+              m.castShadow = true;
+              m.receiveShadow = true;
+            }
+          });
 
-      model.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          const m = child as THREE.Mesh;
-          m.castShadow = true;
-          m.receiveShadow = true;
-        }
-      });
-
-      const wrapper = new THREE.Group();
-      wrapper.add(model);
-      return wrapper;
-    } catch {
-      return null;
+          const wrapper = new THREE.Group();
+          wrapper.add(model);
+          globalBallCache = wrapper;
+          return wrapper;
+        })
+        .catch(() => null)
+        .finally(() => {
+          globalBallInflight = null;
+        });
     }
+    const loaded = await globalBallInflight;
+    return loaded ? loaded.clone(true) : null;
   }
 
   public async loadBallonDorModel(): Promise<THREE.Group | null> {
@@ -395,31 +460,52 @@ export class AssetLoader {
 
     const keysToLoad = Array.from(requested).filter((k) => !this.headCache[k]);
     if (keysToLoad.length > 0) {
-      await Promise.all(
-        keysToLoad.map(async (key) => {
-          const url = HEAD_URL_MAP[key];
-          if (!url) return;
-          let promise = globalHeadInflight.get(key);
-          if (!promise) {
-            promise = this.withTimeout(
-              new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-                this.gltfLoader.load(url, resolve, undefined, reject);
-              }),
-              25000,
-            )
-              .then((gltf) => {
-                this.headCache[key] = gltf.scene;
-                return gltf.scene;
-              })
-              .catch(() => null)
-              .finally(() => {
-                globalHeadInflight.delete(key);
+      const loadOne = async (key: HeadVariantKey) => {
+        const url = HEAD_URL_MAP[key];
+        if (!url) return;
+        let promise = globalHeadInflight.get(key);
+        if (!promise) {
+          promise = this.withTimeout(
+            new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+              this.gltfLoader.load(url, resolve, undefined, reject);
+            }),
+            25000,
+          )
+            .then((gltf) => {
+              gltf.scene.traverse((obj) => {
+                const m = obj as THREE.Mesh;
+                if (m.isMesh) {
+                  if (m.geometry) {
+                    if (!m.geometry.attributes.normal) {
+                      m.geometry.computeVertexNormals();
+                    }
+                    sanitizeGeometryNormals(m.geometry);
+                    m.geometry.userData.sharedGeo = true;
+                  }
+                  const mats = Array.isArray(m.material) ? m.material : [m.material];
+                  mats.forEach((mat) => {
+                    const std = mat as THREE.MeshStandardMaterial | undefined;
+                    if (std?.map) std.map.userData.sharedTex = true;
+                    if (std?.emissiveMap) std.emissiveMap.userData.sharedTex = true;
+                  });
+                }
               });
-            globalHeadInflight.set(key, promise);
-          }
-          await promise;
-        }),
-      );
+              this.headCache[key] = gltf.scene;
+              return gltf.scene;
+            })
+            .catch(() => null)
+            .finally(() => {
+              globalHeadInflight.delete(key);
+            });
+          globalHeadInflight.set(key, promise);
+        }
+        await promise;
+      };
+
+      // Load in batches of 6 for fast startup while preventing mobile ArrayBuffer bursts
+      for (let i = 0; i < keysToLoad.length; i += 6) {
+        await Promise.all(keysToLoad.slice(i, i + 6).map(loadOne));
+      }
     }
 
     return this.headCache;
@@ -438,6 +524,9 @@ export class AssetLoader {
 
     globalPlayerTemplateInflight = (async () => {
       try {
+        // Warm default showcase/match kits in background without blocking 3D player attachment
+        void preloadPesKitTextures(['realmadrid_p1', 'barca_p1', 'psg_p1', 'liverpool_p1', 'inter_g1']);
+
         const [gltf, animGltf] = await Promise.all([
           this.withTimeout(
             new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((resolve, reject) => {
@@ -451,8 +540,36 @@ export class AssetLoader {
             }),
             45000,
           ).catch(() => ({ animations: [] as THREE.AnimationClip[] })),
-          preloadPesKitTextures().catch(() => undefined),
         ]);
+        gltf.scene.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (!m.isMesh || !m.geometry) return;
+          if (/body/i.test(m.name) && !m.geometry.userData.headStripped) {
+            const geom = m.geometry;
+            const pos = geom.attributes.position;
+            const idx = geom.index;
+            if (idx && pos) {
+              const oldIndices = idx.array;
+              const newIndices: number[] = [];
+              for (let i = 0; i < oldIndices.length; i += 3) {
+                const a = oldIndices[i];
+                const b = oldIndices[i + 1];
+                const c = oldIndices[i + 2];
+                const midY = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+                const midX = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+                if (midY >= 1.502 && Math.abs(midX) < 0.14) continue;
+                newIndices.push(a, b, c);
+              }
+              geom.setIndex(newIndices);
+            }
+            geom.userData.headStripped = true;
+          }
+          if (!m.geometry.attributes.normal || /body/i.test(m.name)) {
+            m.geometry.computeVertexNormals();
+          }
+          sanitizeGeometryNormals(m.geometry);
+          m.geometry.userData.sharedGeo = true;
+        });
         const loaded: PlayerTemplateAsset = {
           scene: gltf.scene,
           animations: animGltf.animations.length > 0 ? animGltf.animations : (gltf.animations || []),
@@ -475,13 +592,49 @@ export class AssetLoader {
     cheeringGeo: THREE.BufferGeometry;
     map: THREE.Texture | null;
   } | null> {
-    try {
-      const gltf = await this.withTimeout(
+    if (globalCrowdCache) {
+      return {
+        standingGeo: globalCrowdCache.standingGeo.clone(),
+        cheeringGeo: globalCrowdCache.cheeringGeo.clone(),
+        map: globalCrowdCache.map,
+      };
+    }
+    if (!globalCrowdInflight) {
+      globalCrowdInflight = this.withTimeout(
         new Promise<{ scene: THREE.Group }>((resolve, reject) => {
           this.gltfLoader.load(UPLOADED_ASSETS.crowdGlb, resolve, undefined, reject);
         }),
         10000,
-      );
+      )
+        .then((gltf) => {
+          return this.bakeCrowdAssetFromGltf(gltf.scene);
+        })
+        .then((asset) => {
+          if (asset) globalCrowdCache = asset;
+          return asset;
+        })
+        .catch(() => null)
+        .finally(() => {
+          globalCrowdInflight = null;
+        });
+    }
+    const res = await globalCrowdInflight;
+    return res
+      ? {
+          standingGeo: res.standingGeo.clone(),
+          cheeringGeo: res.cheeringGeo.clone(),
+          map: res.map,
+        }
+      : null;
+  }
+
+  private bakeCrowdAssetFromGltf(scene: THREE.Group): {
+    standingGeo: THREE.BufferGeometry;
+    cheeringGeo: THREE.BufferGeometry;
+    map: THREE.Texture | null;
+  } | null {
+    try {
+      const gltf = { scene };
 
       let skinned: THREE.SkinnedMesh | null = null;
       let fallbackMesh: THREE.Mesh | null = null;
@@ -583,17 +736,25 @@ export class AssetLoader {
   }
 
   public async loadStadiumBowlModel(): Promise<THREE.Group | null> {
-    try {
-      const gltf = await this.withTimeout(
+    if (globalStadiumCache) return globalStadiumCache.clone(true);
+    if (!globalStadiumInflight) {
+      globalStadiumInflight = this.withTimeout(
         new Promise<{ scene: THREE.Group }>((resolve, reject) => {
           this.gltfLoader.load(UPLOADED_ASSETS.stadiumGlb, resolve, undefined, reject);
         }),
         20000,
-      );
-      return gltf.scene;
-    } catch {
-      return null;
+      )
+        .then((gltf) => {
+          globalStadiumCache = gltf.scene;
+          return gltf.scene;
+        })
+        .catch(() => null)
+        .finally(() => {
+          globalStadiumInflight = null;
+        });
     }
+    const loaded = await globalStadiumInflight;
+    return loaded ? loaded.clone(true) : null;
   }
 
   public async loadGoalAsset(): Promise<{
@@ -601,19 +762,39 @@ export class AssetLoader {
     netAlbedo: THREE.Texture;
     netNormal: THREE.Texture;
   } | null> {
-    try {
-      const gltf = await this.withTimeout(
+    if (globalGoalCache) {
+      return {
+        model: globalGoalCache.model.clone(true),
+        netAlbedo: globalGoalCache.netAlbedo,
+        netNormal: globalGoalCache.netNormal,
+      };
+    }
+    if (!globalGoalInflight) {
+      globalGoalInflight = this.withTimeout(
         new Promise<{ scene: THREE.Group }>((resolve, reject) => {
           this.gltfLoader.load(UPLOADED_ASSETS.goalGlb, resolve, undefined, reject);
         }),
         15000,
-      );
-      const netAlbedo = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetAlbedo, 22, 8, true);
-      const netNormal = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetNormal, 22, 8, false);
-      return { model: gltf.scene, netAlbedo, netNormal };
-    } catch {
-      return null;
+      )
+        .then((gltf) => {
+          const netAlbedo = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetAlbedo, 22, 8, true);
+          const netNormal = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetNormal, 22, 8, false);
+          globalGoalCache = { model: gltf.scene, netAlbedo, netNormal };
+          return globalGoalCache;
+        })
+        .catch(() => null)
+        .finally(() => {
+          globalGoalInflight = null;
+        });
     }
+    const loaded = await globalGoalInflight;
+    return loaded
+      ? {
+          model: loaded.model.clone(true),
+          netAlbedo: loaded.netAlbedo,
+          netNormal: loaded.netNormal,
+        }
+      : null;
   }
 
   private async loadSingleGlb(url: string, timeoutMs = 15000): Promise<THREE.Group | null> {

@@ -769,7 +769,11 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
         {!hud.goalBanner && !hud.replay?.active && hud.gkHolding && (
           <div className="px-4 py-1.5 rounded-xl border border-[#38BDF8]/70 bg-[#071828]/95 text-[#E0F2FE] font-mono-tabular text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-xl">
             <span className="w-2 h-2 rounded-full bg-[#38BDF8] animate-pulse shrink-0" />
-            <span>GK POSSESSION · MOVE TO AIM · PASS (J/F) OR PUNT (SPACE/K) TO DISTRIBUTE</span>
+            <span>
+              {touchEnabled
+                ? 'GK POSSESSION · TAP A PLAYER OR PRESS PASS / SHOOT TO DISTRIBUTE'
+                : 'GK POSSESSION · MOVE TO AIM · PASS (J/F) OR PUNT (SPACE/K) TO DISTRIBUTE'}
+            </span>
           </div>
         )}
 

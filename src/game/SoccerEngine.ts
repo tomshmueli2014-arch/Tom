@@ -23,7 +23,14 @@ import {
 import { LEGEND_IDS, OPPONENT_IDS, PLAYERS } from './legends';
 import { PopupPool, PooledPopupTone } from './ObjectPool';
 import { PhysicsEngine, SetPieceKind } from './PhysicsEngine';
-import { PlayerAnimState, PlayerRig, ReplayOneShotKind, resolvePlayerHeadKey } from './PlayerModel';
+import {
+  PlayerAnimState,
+  PlayerRig,
+  preloadPesKitTextures,
+  ReplayOneShotKind,
+  resolvePesKitKey,
+  resolvePlayerHeadKey,
+} from './PlayerModel';
 import { FoulDecision, RefereeSystem } from './RefereeSystem';
 import { ReplayRingBuffer, ReplaySnapshot } from './ReplayBuffer';
 import { SkillGameArena } from './SkillGameArena';
@@ -256,6 +263,7 @@ export class SoccerEngine {
   private readonly keyLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly rimLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.AmbientLight;
 
   private readonly ballRoot = new THREE.Group();
   private readonly ballShadowDisc: THREE.Mesh;
@@ -562,6 +570,7 @@ export class SoccerEngine {
   private lowFpsTimer = 0;
   private currentPixelRatio = 1;
   private perfProfile: DevicePerformanceProfile = getDefaultPerformanceProfile();
+  private proceduralSkyTex: THREE.Texture | null = null;
   private hudEmitAccum = 0;
   private readonly onHudUpdate: (hud: HUDState) => void;
   private readonly onMatchComplete?: (result: {
@@ -631,15 +640,18 @@ export class SoccerEngine {
     this.isSoftwareGl = detectSoftwareGl();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && this.perfProfile.antialias !== false,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.12;
+    const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     this.currentPixelRatio = this.isSoftwareGl
-      ? Math.min(1, this.perfProfile.maxPixelRatio)
-      : Math.min(window.devicePixelRatio, this.perfProfile.maxPixelRatio);
+      ? 1.0
+      : this.perfProfile.forcePixelRatio
+      ? this.perfProfile.maxPixelRatio
+      : Math.min(nativeDpr, this.perfProfile.maxPixelRatio || 1.75);
     this.renderer.setPixelRatio(this.currentPixelRatio);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.perfProfile.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -661,14 +673,17 @@ export class SoccerEngine {
     this.assetLoader = new AssetLoader(this.renderer);
     this.scene.environment = this.assetLoader.getDefaultEnv();
 
-    // 3-Point Stadium Lighting Rig
-    this.hemiLight = new THREE.HemisphereLight(0xcbe8ff, 0x16381a, 0.70);
+    // 3-Point Stadium Lighting Rig + Floodlight Ambient Fill
+    this.fillLight = new THREE.AmbientLight(0xdbeafe, 0.56);
+    this.scene.add(this.fillLight);
+
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x285630, 0.96);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff5e2, 2.18);
+    this.keyLight = new THREE.DirectionalLight(0xfff5e2, 2.35);
     this.keyLight.position.set(28, 46, 22);
-    this.keyLight.castShadow = !this.isSoftwareGl;
-    const shadowSize = 1024;
+    this.keyLight.castShadow = !this.isSoftwareGl && this.perfProfile.shadowsEnabled;
+    const shadowSize = this.perfProfile.shadowMapSize;
     this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.keyLight.shadow.camera.near = 6;
     this.keyLight.shadow.camera.far = 135;
@@ -680,12 +695,13 @@ export class SoccerEngine {
     this.keyLight.shadow.normalBias = 0.022;
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xa5f3fc, 1.05);
-    this.rimLight.position.set(-24, 20, -28);
+    this.rimLight = new THREE.DirectionalLight(0xbae6fd, 1.32);
+    this.rimLight.position.set(-24, 22, -28);
     this.scene.add(this.rimLight);
 
     // Stadium with downloaded web PBR grass/concrete textures + 3D models
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const rawMaxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = this.perfProfile.isMobile ? Math.min(4, rawMaxAniso) : rawMaxAniso;
     this.stadium = new StadiumBuilder(maxAniso, this.assetLoader);
     this.scene.add(this.stadium.group);
 
@@ -875,71 +891,90 @@ export class SoccerEngine {
   }
 
   private loadUploadedAssetsAsync(): void {
-    const initialHeads = Array.from(
+    let initialHeads = Array.from(
       new Set(
         [...this.fieldPlayers, ...this.goalkeepers].map((actor) =>
           resolvePlayerHeadKey(actor.rig.profile),
         ),
       ),
     );
+    if (this.perfProfile.isMobile && this.activeTeamSize === 11 && initialHeads.length > 8) {
+      const essential: HeadVariantKey[] = ['head_euro_1', 'head_latino_1', 'head_afro_1'];
+      const capped = new Set<HeadVariantKey>(essential);
+      for (const hk of initialHeads) {
+        if (capped.size >= 8) break;
+        capped.add(hk);
+      }
+      initialHeads = Array.from(capped);
+    }
 
-    const loadEnvironmentAssets = () => {
-      if (this.disposed) return;
-      this.assetLoader.loadUploadedBallModel().then((uploadedBall) => {
-        if (this.disposed || !uploadedBall) return;
-        while (this.ballRoot.children.length > 0) {
-          this.ballRoot.remove(this.ballRoot.children[0]);
-        }
-        this.ballRoot.add(uploadedBall);
-        this.ballModelLoaded = true;
+    // Launch all core 3D assets in parallel immediately (eliminating sequential waterfall)
+    Promise.all([
+      this.assetLoader.loadUploadedPlayerTemplate(initialHeads),
+      this.assetLoader.loadHeadTemplates(initialHeads),
+    ]).then(([playerTemplate, headTemplates]) => {
+      if (this.disposed || !playerTemplate) return;
+      this.playerTemplate = {
+        ...playerTemplate,
+        headTemplates: {
+          ...playerTemplate.headTemplates,
+          ...headTemplates,
+        },
+      };
+      const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
+      this.fieldPlayers.forEach((fp) => {
+        fp.rig.attachUploadedGlb(
+          this.playerTemplate!.scene,
+          this.playerTemplate!.animations,
+          this.playerTemplate!.headTemplates,
+          compact,
+        );
       });
+      this.goalkeepers.forEach((gk) => {
+        gk.rig.attachUploadedGlb(
+          this.playerTemplate!.scene,
+          this.playerTemplate!.animations,
+          this.playerTemplate!.headTemplates,
+          compact,
+        );
+      });
+      this.ensureMissingHeadsLoaded([
+        ...this.fieldPlayers.map((p) => p.rig.profile),
+        ...this.goalkeepers.map((g) => g.rig.profile),
+      ]);
+    });
 
+    this.assetLoader.loadUploadedBallModel().then((uploadedBall) => {
+      if (this.disposed || !uploadedBall) return;
+      while (this.ballRoot.children.length > 0) {
+        this.ballRoot.remove(this.ballRoot.children[0]);
+      }
+      this.ballRoot.add(uploadedBall);
+      this.ballModelLoaded = true;
+    });
+
+    this.assetLoader.loadGoalAsset().then((goalAsset) => {
+      if (this.disposed || !goalAsset) return;
+      this.stadium.attachGoalAsset(goalAsset);
+    });
+
+    this.assetLoader.loadSkillArenaAssets().then((skillAssets) => {
+      if (this.disposed) return;
+      this.skillArena.attachWebAssets(skillAssets);
+    });
+
+    this.assetLoader.loadCrowdSpectatorAsset().then((crowdAsset) => {
+      if (this.disposed || !crowdAsset) return;
+      this.stadium.attachCrowdSpectatorAsset(crowdAsset);
+    });
+
+    // Skip heavy 14MB / 50-texture stadium.glb download on mobile to preserve VRAM and sub-second load
+    if (!this.perfProfile.isMobile) {
       this.assetLoader.loadStadiumBowlModel().then((stadiumBowl) => {
         if (this.disposed || !stadiumBowl) return;
         this.stadium.attachStadiumBowlModel(stadiumBowl);
       });
-
-      this.assetLoader.loadGoalAsset().then((goalAsset) => {
-        if (this.disposed || !goalAsset) return;
-        this.stadium.attachGoalAsset(goalAsset);
-      });
-
-      this.assetLoader.loadSkillArenaAssets().then((skillAssets) => {
-        if (this.disposed) return;
-        this.skillArena.attachWebAssets(skillAssets);
-      });
-
-      this.assetLoader.loadCrowdSpectatorAsset().then((crowdAsset) => {
-        if (this.disposed || !crowdAsset) return;
-        this.stadium.attachCrowdSpectatorAsset(crowdAsset);
-      });
-    };
-
-    this.assetLoader
-      .loadUploadedPlayerTemplate(initialHeads)
-      .then((playerTemplate) => {
-        if (this.disposed || !playerTemplate) return;
-        this.playerTemplate = playerTemplate;
-        this.fieldPlayers.forEach((fp) => {
-          fp.rig.attachUploadedGlb(
-            playerTemplate.scene,
-            playerTemplate.animations,
-            playerTemplate.headTemplates,
-          );
-        });
-        this.goalkeepers.forEach((gk) => {
-          gk.rig.attachUploadedGlb(
-            playerTemplate.scene,
-            playerTemplate.animations,
-            playerTemplate.headTemplates,
-          );
-        });
-        this.ensureMissingHeadsLoaded([
-          ...this.fieldPlayers.map((p) => p.rig.profile),
-          ...this.goalkeepers.map((g) => g.rig.profile),
-        ]);
-      })
-      .finally(loadEnvironmentAssets);
+    }
   }
 
   public async applyAtmosphere(atmosphere: StadiumAtmosphere): Promise<void> {
@@ -948,28 +983,45 @@ export class SoccerEngine {
 
     if (atmosphere === 'midday') {
       this.keyLight.color.setHex(0xfffaf0);
-      this.keyLight.intensity = 2.18;
-      this.hemiLight.intensity = 0.78;
+      this.keyLight.intensity = 2.25;
+      this.hemiLight.intensity = 0.92;
+      this.fillLight.intensity = 0.48;
+      this.rimLight.intensity = 1.08;
       this.scene.fog = new THREE.FogExp2(0x87b8e6, 0.0011);
     } else if (atmosphere === 'sunset') {
       this.keyLight.color.setHex(0xffb478);
-      this.keyLight.intensity = 2.35;
-      this.hemiLight.intensity = 0.82;
-      this.scene.fog = new THREE.FogExp2(0x4a3556, 0.003);
+      this.keyLight.intensity = 2.42;
+      this.hemiLight.intensity = 0.96;
+      this.fillLight.intensity = 0.56;
+      this.rimLight.intensity = 1.22;
+      this.scene.fog = new THREE.FogExp2(0x4a3556, 0.0022);
     } else {
-      this.keyLight.color.setHex(0xf4f8ff);
-      this.keyLight.intensity = 2.3;
-      this.hemiLight.intensity = 0.74;
-      this.scene.fog = new THREE.FogExp2(0x070b14, 0.0038);
+      this.keyLight.color.setHex(0xf8fafc);
+      this.keyLight.intensity = 2.55;
+      this.hemiLight.intensity = 1.15;
+      this.fillLight.intensity = 0.72;
+      this.rimLight.intensity = 1.45;
+      this.scene.fog = new THREE.FogExp2(0x0c1729, 0.0018);
     }
 
+    if (this.proceduralSkyTex) {
+      this.proceduralSkyTex.dispose();
+      this.proceduralSkyTex = null;
+    }
     const immediateBg = this.assetLoader.createProceduralSkyTexture(atmosphere);
+    this.proceduralSkyTex = immediateBg;
     this.scene.background = immediateBg;
 
     const sky = await this.assetLoader.loadStadiumSky(atmosphere);
     if (!this.disposed) {
       this.scene.background = sky.background;
-      this.scene.environment = sky.environment;
+      if (sky.background !== this.proceduralSkyTex && this.proceduralSkyTex) {
+        this.proceduralSkyTex.dispose();
+        this.proceduralSkyTex = null;
+      }
+      // Preserve floodlight studio IBL at night so players, skin, and stands stay vividly lit instead of black silhouettes
+      this.scene.environment =
+        atmosphere === 'night' ? this.assetLoader.getDefaultEnv() : sky.environment;
       this.skyLoaded = sky.fromWeb;
     }
   }
@@ -1072,9 +1124,24 @@ export class SoccerEngine {
     this.activePitch = pitch;
     this.physics.setPitch(pitch);
     this.referee.setPitch(pitch);
-    this.stadium.setPitchDimensions(pitch);
+    const isMobile11 = this.perfProfile.isMobile && pitch === PITCH_11V11;
+    this.stadium.setPitchDimensions(pitch, isMobile11);
     this.goalkeepers.forEach((gk) => gk.setPitch(pitch));
     this._goalPlane.constant = pitch.HALF_LENGTH;
+
+    if (this.perfProfile.isMobile && pitch === PITCH_11V11) {
+      this.renderer.shadowMap.enabled = false;
+      this.keyLight.castShadow = false;
+      this.stadium.setPerformanceQuality({
+        crowdDensity: Math.min(0.35, this.perfProfile.crowdDensity),
+        grassBladesEnabled: false,
+        crowdUpdateHz: Math.min(10, this.perfProfile.crowdUpdateHz),
+      });
+    } else {
+      this.applyPerformanceProfile(this.perfProfile);
+    }
+    this.renderer.renderLists.dispose();
+
     if (this.keyLight.castShadow) {
       this.keyLight.shadow.camera.left = -(pitch.HALF_WIDTH + 6);
       this.keyLight.shadow.camera.right = pitch.HALF_WIDTH + 6;
@@ -1125,6 +1192,8 @@ export class SoccerEngine {
       return s ? s.anchorXFrac * this.activePitch.HALF_WIDTH : lanes3[idx % 3];
     };
 
+    const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
+
     if (sameOutfield) {
       existingHome.forEach((fp, idx) => {
         fp.slotIndex = idx;
@@ -1134,6 +1203,7 @@ export class SoccerEngine {
     } else {
       existingHome.forEach((p) => {
         this.scene.remove(p.rig.joints.root);
+        p.rig.dispose();
       });
       const awayPlayers = this.fieldPlayers.filter((p) => p.team === 'away');
       const newHome: FieldPlayer[] = outfieldIds.map((id, idx) => {
@@ -1145,6 +1215,7 @@ export class SoccerEngine {
             this.playerTemplate.scene,
             this.playerTemplate.animations,
             this.playerTemplate.headTemplates,
+            compact,
           );
         }
         this.scene.add(rig.joints.root);
@@ -1189,6 +1260,7 @@ export class SoccerEngine {
         currentHomeGk.rig.profile.id !== targetGkProf.id)
     ) {
       this.scene.remove(currentHomeGk.rig.joints.root);
+      currentHomeGk.rig.dispose();
       const replacement = new GoalkeeperController('home', targetGkProf, this.activePitch);
       replacement.setDifficulty(this.difficulty);
       if (this.playerTemplate) {
@@ -1196,6 +1268,7 @@ export class SoccerEngine {
           this.playerTemplate.scene,
           this.playerTemplate.animations,
           this.playerTemplate.headTemplates,
+          compact,
         );
       }
       this.scene.add(replacement.rig.joints.root);
@@ -1214,10 +1287,22 @@ export class SoccerEngine {
   private ensureMissingHeadsLoaded(profiles: PlayerProfile[]): void {
     const tmpl = this.playerTemplate;
     if (!tmpl || profiles.length === 0) return;
-    const missing = Array.from(
+
+    const cachedCount = Object.keys(tmpl.headTemplates || {}).length;
+    if (this.perfProfile.isMobile && this.activeTeamSize === 11 && cachedCount >= 8) {
+      // Keep iOS WebKit memory lean during 11v11 by falling back to the 8 core loaded head models
+      return;
+    }
+
+    let missing = Array.from(
       new Set(profiles.map((p) => resolvePlayerHeadKey(p))),
     ).filter((k: HeadVariantKey) => !tmpl.headTemplates?.[k]);
     if (missing.length === 0) return;
+
+    if (this.perfProfile.isMobile && this.activeTeamSize === 11) {
+      missing = missing.slice(0, Math.max(0, 8 - cachedCount));
+      if (missing.length === 0) return;
+    }
 
     const missingSet = new Set(missing);
     this.assetLoader.loadHeadTemplates(missing).then((loadedHeads) => {
@@ -1227,17 +1312,18 @@ export class SoccerEngine {
         ...loadedHeads,
       };
       const t = this.playerTemplate;
+      const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
       this.fieldPlayers.forEach((fp) => {
         if (missingSet.has(resolvePlayerHeadKey(fp.rig.profile))) {
-          if (!fp.rig.refreshHead(t.headTemplates)) {
-            fp.rig.attachUploadedGlb(t.scene, t.animations, t.headTemplates);
+          if (!fp.rig.refreshHead(t.headTemplates, compact)) {
+            fp.rig.attachUploadedGlb(t.scene, t.animations, t.headTemplates, compact);
           }
         }
       });
       this.goalkeepers.forEach((gk) => {
         if (missingSet.has(resolvePlayerHeadKey(gk.rig.profile))) {
-          if (!gk.rig.refreshHead(t.headTemplates)) {
-            gk.rig.attachUploadedGlb(t.scene, t.animations, t.headTemplates);
+          if (!gk.rig.refreshHead(t.headTemplates, compact)) {
+            gk.rig.attachUploadedGlb(t.scene, t.animations, t.headTemplates, compact);
           }
         }
       });
@@ -1253,9 +1339,11 @@ export class SoccerEngine {
     const existingAway = this.fieldPlayers.filter((p) => p.team === 'away');
     const homePlayers = this.fieldPlayers.filter((p) => p.team === 'home');
     const lanes3 = [-12.5, 0, 12.5];
+    const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
 
     existingAway.forEach((p) => {
       this.scene.remove(p.rig.joints.root);
+      p.rig.dispose();
     });
 
     const newAway: FieldPlayer[] = outfieldIds.map((id, idx) => {
@@ -1269,6 +1357,7 @@ export class SoccerEngine {
           this.playerTemplate.scene,
           this.playerTemplate.animations,
           this.playerTemplate.headTemplates,
+          compact,
         );
       }
       this.scene.add(rig.joints.root);
@@ -1314,6 +1403,7 @@ export class SoccerEngine {
       (hasCustom || useAwayCrimsonKit || currentAwayGk.rig.profile.id !== targetGkProf.id)
     ) {
       this.scene.remove(currentAwayGk.rig.joints.root);
+      currentAwayGk.rig.dispose();
       const replacement = new GoalkeeperController('away', targetGkProf, this.activePitch);
       replacement.setDifficulty(this.difficulty);
       if (this.playerTemplate) {
@@ -1321,6 +1411,7 @@ export class SoccerEngine {
           this.playerTemplate.scene,
           this.playerTemplate.animations,
           this.playerTemplate.headTemplates,
+          compact,
         );
       }
       this.scene.add(replacement.rig.joints.root);
@@ -1515,9 +1606,18 @@ export class SoccerEngine {
       this.awayTeamShort = config.vsAttackOpponent.name.slice(0, 3).toUpperCase();
     }
     this.cameraMode = config.mode === 'procam' ? 'pro' : config.cameraMode;
-    this.stadium.setHighCameraClearance(
-      this.cameraMode === 'stadium' || this.cameraMode === 'broadcast',
+    this.stadium.setHighCameraClearance(this.cameraMode !== 'pro');
+    const matchKits = Array.from(
+      new Set([
+        ...this.fieldPlayers.slice(0, 1).map((p) => resolvePesKitKey(p.rig.profile)),
+        ...this.fieldPlayers
+          .filter((p) => p.team === 'away')
+          .slice(0, 1)
+          .map((p) => resolvePesKitKey(p.rig.profile)),
+        ...this.goalkeepers.map((g) => resolvePesKitKey(g.rig.profile)),
+      ]),
     );
+    void preloadPesKitTextures(matchKits);
     this.difficulty = config.difficulty;
     this.selectedStar = config.selectedStar;
     this.equippedSkillMove = config.equippedSkillMove || 'stepover';
@@ -1811,7 +1911,7 @@ export class SoccerEngine {
     this.applyMatchPitch(PITCH);
     this.cameraMode = cameraMode;
     this.stadium.setHighCameraClearance(
-      this.cameraMode === 'stadium' || this.cameraMode === 'broadcast',
+      this.cameraMode !== 'pro',
       mySide === 'away' ? 'west' : 'east',
     );
     this.difficulty = room.difficulty;
@@ -1893,7 +1993,7 @@ export class SoccerEngine {
   public setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
     this.stadium.setHighCameraClearance(
-      mode === 'stadium' || mode === 'broadcast',
+      mode !== 'pro',
       this.isFriendMatch && this.friendSide === 'away' ? 'west' : 'east',
     );
     this.showTransientEvent(
@@ -1987,6 +2087,7 @@ export class SoccerEngine {
       (p) => p.team === 'home' && !p.sentOff && p.id === outPlayerId,
     );
 
+    const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
     let outName = '';
     if (fpIdx >= 0) {
       const oldFp = this.fieldPlayers[fpIdx];
@@ -1998,11 +2099,13 @@ export class SoccerEngine {
           this.playerTemplate.scene,
           this.playerTemplate.animations,
           this.playerTemplate.headTemplates,
+          compact,
         );
       }
       rig.joints.root.position.copy(oldFp.pos);
       rig.joints.root.rotation.y = oldFp.yaw;
       this.scene.remove(oldFp.rig.joints.root);
+      oldFp.rig.dispose();
       this.scene.add(rig.joints.root);
 
       const wasActive = this.activeUserPlayerId === oldFp.id;
@@ -2036,10 +2139,12 @@ export class SoccerEngine {
           this.playerTemplate.scene,
           this.playerTemplate.animations,
           this.playerTemplate.headTemplates,
+          compact,
         );
       }
       replacementGk.reset();
       this.scene.remove(homeGk.rig.joints.root);
+      homeGk.rig.dispose();
       this.scene.add(replacementGk.rig.joints.root);
       this.goalkeepers[homeGkIdx] = replacementGk;
       this.ensureMissingHeadsLoaded([styledGk]);
@@ -3733,6 +3838,37 @@ export class SoccerEngine {
 
     const holdingGk = this.getHomeGkHolding();
     if (holdingGk) {
+      if (e.button === 0) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          let tappedMate: FieldPlayer | null = null;
+          let bestScreenDist = 58;
+          for (let i = 0; i < this.fieldPlayers.length; i++) {
+            const m = this.fieldPlayers[i];
+            if (m.team !== 'home' || m.sentOff || !m.rig.joints.root.visible) continue;
+            this._v1.set(m.pos.x, 0.9, m.pos.z).project(this.camera);
+            if (this._v1.z < -1 || this._v1.z > 1) continue;
+            const sx = rect.left + (this._v1.x * 0.5 + 0.5) * rect.width;
+            const sy = rect.top + (-this._v1.y * 0.5 + 0.5) * rect.height;
+            const d = Math.hypot(e.clientX - sx, e.clientY - sy);
+            if (d < bestScreenDist) {
+              bestScreenDist = d;
+              tappedMate = m;
+            }
+          }
+          if (tappedMate) {
+            this.manualPassTargetId = tappedMate.id;
+            this.manualPassTargetTimer = 1.65;
+            for (let i = 0; i < this.fieldPlayers.length; i++) {
+              const p = this.fieldPlayers[i];
+              p.rig.setPassTargetIndicator(p.id === tappedMate.id, p.id === tappedMate.id);
+            }
+            const dist = holdingGk.pos.distanceTo(tappedMate.pos);
+            this.executeGkDistribute(holdingGk, dist > 26, tappedMate);
+            return;
+          }
+        }
+      }
       if (e.button === 0 || e.button === 2) {
         this.executeGkDistribute(holdingGk, e.button === 0);
       }
@@ -4150,14 +4286,15 @@ export class SoccerEngine {
 
   public applyPerformanceProfile(profile: DevicePerformanceProfile): void {
     this.perfProfile = profile;
+    const isMobile11 = profile.isMobile && this.activeTeamSize === 11;
     const nativeDpr = window.devicePixelRatio || 1;
     const targetDpr = profile.forcePixelRatio
       ? profile.maxPixelRatio
-      : Math.min(nativeDpr, profile.maxPixelRatio);
+      : Math.min(nativeDpr, Math.max(1.35, profile.maxPixelRatio));
     this.currentPixelRatio = targetDpr;
     this.renderer.setPixelRatio(targetDpr);
 
-    const shadowsOn = !profile.isSoftwareGl && profile.shadowsEnabled;
+    const shadowsOn = !profile.isSoftwareGl && profile.shadowsEnabled && !isMobile11;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.keyLight.castShadow = shadowsOn;
     if (shadowsOn && this.keyLight.shadow.mapSize.x !== profile.shadowMapSize) {
@@ -4171,11 +4308,60 @@ export class SoccerEngine {
     }
 
     this.stadium.setPerformanceQuality({
-      crowdDensity: profile.crowdDensity,
-      grassBladesEnabled: profile.grassBladesEnabled,
-      crowdUpdateHz: profile.crowdUpdateHz,
+      crowdDensity: isMobile11 ? Math.min(0.25, profile.crowdDensity) : profile.crowdDensity,
+      grassBladesEnabled: isMobile11 ? false : profile.grassBladesEnabled,
+      crowdUpdateHz: isMobile11 ? Math.min(8, profile.crowdUpdateHz) : profile.crowdUpdateHz,
     });
   }
+
+  private readonly onWebglContextLost = (e: Event): void => {
+    e.preventDefault();
+  };
+
+  private readonly onWebglContextRestored = (): void => {
+    if (this.disposed) return;
+    this.scene.environment = this.assetLoader.getDefaultEnv();
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+        const sm = obj as THREE.SkinnedMesh;
+        if (sm.skeleton) {
+          if (sm.skeleton.boneTexture) {
+            sm.skeleton.boneTexture.dispose();
+            sm.skeleton.boneTexture = null;
+          }
+          sm.skeleton.computeBoneTexture();
+          sm.skeleton.update();
+        }
+      }
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      mats.forEach((mat) => {
+        if (!mat) return;
+        const anyMat = mat as THREE.Material & {
+          map?: THREE.Texture;
+          normalMap?: THREE.Texture;
+          roughnessMap?: THREE.Texture;
+          emissiveMap?: THREE.Texture;
+        };
+        if (anyMat.map) anyMat.map.needsUpdate = true;
+        if (anyMat.normalMap) anyMat.normalMap.needsUpdate = true;
+        if (anyMat.roughnessMap) anyMat.roughnessMap.needsUpdate = true;
+        if (anyMat.emissiveMap) anyMat.emissiveMap.needsUpdate = true;
+        mat.needsUpdate = true;
+      });
+    });
+
+    const t = this.playerTemplate;
+    const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
+    if (t) {
+      this.fieldPlayers.forEach((fp) => fp.rig.refreshHead(t.headTemplates, compact));
+      this.goalkeepers.forEach((gk) => gk.rig.refreshHead(t.headTemplates, compact));
+    }
+
+    void this.applyAtmosphere(this.atmosphere);
+    this.renderer.render(this.scene, this.camera);
+  };
 
   private readonly onResize = (): void => {
     const w = this.container.clientWidth || window.innerWidth;
@@ -4186,7 +4372,7 @@ export class SoccerEngine {
     const nativeDpr = window.devicePixelRatio || 1;
     this.currentPixelRatio = this.perfProfile.forcePixelRatio
       ? this.perfProfile.maxPixelRatio
-      : Math.min(nativeDpr, this.perfProfile.maxPixelRatio);
+      : Math.min(nativeDpr, Math.max(1.35, this.perfProfile.maxPixelRatio));
     this.renderer.setPixelRatio(this.currentPixelRatio);
     this.renderer.render(this.scene, this.camera);
   };
@@ -4199,6 +4385,8 @@ export class SoccerEngine {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('resize', this.onResize);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.onResize());
       this.resizeObserver.observe(this.container);
@@ -4299,7 +4487,11 @@ export class SoccerEngine {
     return bestMate;
   }
 
-  private executeGkDistribute(gk: GoalkeeperController, isLongKick: boolean): void {
+  private executeGkDistribute(
+    gk: GoalkeeperController,
+    isLongKick: boolean,
+    explicitTarget?: FieldPlayer | null,
+  ): void {
     const input = this.getInputMoveDir();
     const hasAim = Math.hypot(input.x, input.y) > 0.14;
     const aimDir = this._v1.set(
@@ -4310,7 +4502,13 @@ export class SoccerEngine {
     if (aimDir.lengthSq() < 1e-4) aimDir.set(0, 0, -1);
     aimDir.normalize();
 
-    const bestMate = this.pickBestGkDistributionTarget(gk, isLongKick);
+    const manualMate =
+      !explicitTarget && this.manualPassTargetTimer > 0 && this.manualPassTargetId
+        ? this.fieldPlayers.find(
+            (p) => p.team === 'home' && !p.sentOff && p.id === this.manualPassTargetId,
+          ) || null
+        : null;
+    const bestMate = explicitTarget || manualMate || this.pickBestGkDistributionTarget(gk, isLongKick);
     const targetPos = this._v3.copy(gk.pos).addScaledVector(aimDir, isLongKick ? 30 : 14);
     if (bestMate) {
       targetPos.copy(bestMate.pos).addScaledVector(bestMate.vel, isLongKick ? 0.34 : 0.16);
@@ -5230,16 +5428,16 @@ export class SoccerEngine {
         const instFps = 1 / rawDt;
         this.fpsAvg = this.fpsAvg * 0.9 + instFps * 0.1;
         if (!this.isSoftwareGl) {
-          if (this.fpsAvg < 30.5) {
+          if (this.fpsAvg < 20) {
             this.lowFpsTimer += dt;
-            if (this.lowFpsTimer > 1.0) {
+            if (this.lowFpsTimer > 8.0) {
               this.lowFpsTimer = 0;
               const stepped = getDowngradedProfile(this.perfProfile);
               if (stepped) {
                 this.applyPerformanceProfile(stepped);
               }
             }
-          } else if (this.fpsAvg > 38) {
+          } else if (this.fpsAvg > 45) {
             this.lowFpsTimer = Math.max(0, this.lowFpsTimer - dt * 0.5);
           }
         }
@@ -8365,12 +8563,21 @@ export class SoccerEngine {
     }
 
     if (homeGkHoldingRef) {
-      const distTarget = this.pickBestGkDistributionTarget(homeGkHoldingRef, false);
+      const explicitTargetValid =
+        this.manualPassTargetTimer > 0 && this.manualPassTargetId !== null;
+      const distTarget = explicitTargetValid
+        ? this.fieldPlayers.find(
+            (p) => p.team === 'home' && !p.sentOff && p.id === this.manualPassTargetId,
+          ) || this.pickBestGkDistributionTarget(homeGkHoldingRef, false)
+        : this.pickBestGkDistributionTarget(homeGkHoldingRef, false);
       for (let i = 0; i < this.fieldPlayers.length; i++) {
         const p = this.fieldPlayers[i];
         const isTarget = distTarget !== null && p.id === distTarget.id;
         p.rig.setActiveIndicator(isTarget, 0x00e072);
-        p.rig.setPassTargetIndicator(false);
+        p.rig.setPassTargetIndicator(
+          isTarget,
+          explicitTargetValid && p.id === this.manualPassTargetId,
+        );
       }
     } else if (this.mode !== 'menu') {
       const activeUser = this.getActiveUserPlayer();
@@ -9602,11 +9809,19 @@ export class SoccerEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('resize', this.onResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
     }
 
+    this.fieldPlayers.forEach((fp) => fp.rig.dispose());
+    this.goalkeepers.forEach((gk) => gk.rig.dispose());
+    if (this.proceduralSkyTex) {
+      this.proceduralSkyTex.dispose();
+      this.proceduralSkyTex = null;
+    }
     this.turfParticlesMesh.geometry.dispose();
     (this.turfParticlesMesh.material as THREE.Material).dispose();
     this.ballTrailMesh.geometry.dispose();

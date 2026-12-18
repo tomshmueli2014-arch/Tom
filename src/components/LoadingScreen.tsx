@@ -29,7 +29,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
 
   useEffect(() => {
     const startMs = performance.now();
-    const TOTAL_MS = 900;
+    const TOTAL_MS = 350;
     let completed = false;
     let cancelled = false;
     let fadeTimer: number | null = null;
@@ -58,7 +58,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
         setFadingOut(true);
         fadeTimer = window.setTimeout(() => {
           onCompleteRef.current(detectedProfile);
-        }, 280);
+        }, 120);
       }
     };
 

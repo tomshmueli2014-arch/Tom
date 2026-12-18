@@ -82,6 +82,7 @@ export class StadiumBuilder {
   private westCanopyMeshes: THREE.Mesh[] = [];
   private highCameraClearance = false;
   private highCameraSide: 'east' | 'west' = 'east';
+  private compactStadiumMode = false;
 
   constructor(maxAnisotropy: number, assetLoader?: AssetLoader, initialPitch: PitchDimensions = PITCH) {
     this.maxAnisotropy = maxAnisotropy;
@@ -112,18 +113,58 @@ export class StadiumBuilder {
     this.setHighCameraClearance(this.highCameraClearance, this.highCameraSide);
   }
 
-  public setPitchDimensions(nextPitch: PitchDimensions): void {
-    if (nextPitch.LENGTH === this.pitch.LENGTH && nextPitch.WIDTH === this.pitch.WIDTH) {
+  public setPitchDimensions(
+    nextPitch: PitchDimensions,
+    compactMode = this.compactStadiumMode,
+  ): void {
+    if (
+      nextPitch.LENGTH === this.pitch.LENGTH &&
+      nextPitch.WIDTH === this.pitch.WIDTH &&
+      compactMode === this.compactStadiumMode
+    ) {
       this.pitch = nextPitch;
       return;
     }
 
-    // Dispose current dynamic meshes cleanly while retaining cached crowd/bowl asset templates
-    const cachedMap = this.cachedCrowdAsset?.map ?? null;
+    // Dispose current dynamic meshes cleanly while retaining cached crowd/bowl/goal templates
+    const retainedTextures = new Set<THREE.Texture>();
+    const retainedGeometries = new Set<THREE.BufferGeometry>();
+    if (this.cachedCrowdAsset?.map) retainedTextures.add(this.cachedCrowdAsset.map);
+    const collectRetained = (root: THREE.Object3D | null) => {
+      if (!root) return;
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (mesh.geometry) retainedGeometries.add(mesh.geometry);
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((mat) => {
+          const std = mat as THREE.MeshStandardMaterial;
+          if (!std) return;
+          if (std.map) retainedTextures.add(std.map);
+          if (std.normalMap) retainedTextures.add(std.normalMap);
+          if (std.roughnessMap) retainedTextures.add(std.roughnessMap);
+          if (std.emissiveMap) retainedTextures.add(std.emissiveMap);
+        });
+      });
+    };
+    collectRetained(this.cachedBowlModelTemplate);
+    if (this.cachedGoalAsset) {
+      retainedTextures.add(this.cachedGoalAsset.netAlbedo);
+      retainedTextures.add(this.cachedGoalAsset.netNormal);
+      collectRetained(this.cachedGoalAsset.model);
+    }
+
     const disposedMats = new Set<THREE.Material>();
+    const disposeTexIfOwned = (tex: THREE.Texture | null | undefined) => {
+      if (tex && !retainedTextures.has(tex)) {
+        tex.userData.disposed = true;
+        tex.dispose();
+      }
+    };
+
     this.group.traverse((obj) => {
       const m = obj as THREE.Mesh;
-      if (m.isMesh && m.geometry) {
+      if (m.isMesh && m.geometry && !retainedGeometries.has(m.geometry)) {
         m.geometry.dispose();
       }
       const mats = Array.isArray(m.material)
@@ -133,14 +174,18 @@ export class StadiumBuilder {
         if (!mat || disposedMats.has(mat)) return;
         disposedMats.add(mat);
         const std = mat as THREE.MeshStandardMaterial;
-        if (std.map && std.map !== cachedMap && !this.cachedBowlModelTemplate) {
-          std.map.dispose();
-        }
+        disposeTexIfOwned(std.map);
+        disposeTexIfOwned(std.normalMap);
+        disposeTexIfOwned(std.roughnessMap);
+        disposeTexIfOwned(std.emissiveMap);
         mat.dispose();
       });
     });
     while (this.group.children.length > 0) {
       this.group.remove(this.group.children[0]);
+    }
+    if (this.grassTuftMat?.userData) {
+      this.grassTuftMat.userData.shader = null;
     }
 
     this.cornerFlags = [];
@@ -158,6 +203,7 @@ export class StadiumBuilder {
     this.uploadedStadiumGroup = new THREE.Group();
 
     this.pitch = nextPitch;
+    this.compactStadiumMode = compactMode;
     this.buildArenaGeometry();
 
     if (this.cachedCrowdAsset) {
@@ -167,8 +213,11 @@ export class StadiumBuilder {
         map: this.cachedCrowdAsset.map,
       });
     }
-    if (this.cachedBowlModelTemplate) {
+    if (this.cachedBowlModelTemplate && !this.compactStadiumMode) {
       this.attachStadiumBowlModelInternal(this.cachedBowlModelTemplate.clone());
+    } else {
+      this.fallbackStandsGroup.visible = true;
+      this.uploadedStadiumGroup.visible = false;
     }
     if (this.cachedGoalAsset) {
       this.attachGoalAssetInternal(this.cachedGoalAsset);
@@ -307,10 +356,16 @@ export class StadiumBuilder {
 
   public attachStadiumBowlModel(model: THREE.Group): void {
     this.cachedBowlModelTemplate = model.clone();
+    if (this.compactStadiumMode) {
+      this.fallbackStandsGroup.visible = true;
+      this.uploadedStadiumGroup.visible = false;
+      return;
+    }
     this.attachStadiumBowlModelInternal(model);
   }
 
   private attachStadiumBowlModelInternal(model: THREE.Group): void {
+    this.uploadedStadiumGroup.visible = true;
     while (this.uploadedStadiumGroup.children.length > 0) {
       this.uploadedStadiumGroup.remove(this.uploadedStadiumGroup.children[0]);
     }
@@ -395,10 +450,10 @@ export class StadiumBuilder {
 
           if (Math.abs(cx) < innerHalfX && Math.abs(cz) < innerHalfZ && cy < innerMaxY) {
             modified = true;
-          } else if (cx > this.pitch.HALF_WIDTH + 2.8 && cy > 7.2) {
+          } else if (cx > this.pitch.HALF_WIDTH + 1.5 && cy > 3.8) {
             eastCanopy.push(i0, i1, i2);
             modified = true;
-          } else if (cx < -(this.pitch.HALF_WIDTH + 2.8) && cy > 7.2) {
+          } else if (cx < -(this.pitch.HALF_WIDTH + 1.5) && cy > 3.8) {
             westCanopy.push(i0, i1, i2);
             modified = true;
           } else {
@@ -466,12 +521,12 @@ export class StadiumBuilder {
 
           if (Math.abs(cx) < innerHalfX && Math.abs(cz) < innerHalfZ && cy < innerMaxY) {
             modified = true;
-          } else if (cx > this.pitch.HALF_WIDTH + 2.8 && cy > 7.2) {
+          } else if (cx > this.pitch.HALF_WIDTH + 1.5 && cy > 3.8) {
             for (let k = 0; k < 3; k++) {
               eastCanopyCoords.push(posAttr.getX(b + k), posAttr.getY(b + k), posAttr.getZ(b + k));
             }
             modified = true;
-          } else if (cx < -(this.pitch.HALF_WIDTH + 2.8) && cy > 7.2) {
+          } else if (cx < -(this.pitch.HALF_WIDTH + 1.5) && cy > 3.8) {
             for (let k = 0; k < 3; k++) {
               westCanopyCoords.push(posAttr.getX(b + k), posAttr.getY(b + k), posAttr.getZ(b + k));
             }
@@ -531,7 +586,7 @@ export class StadiumBuilder {
   }
 
   private snapCrowdToStadiumBowl(bowlRoot: THREE.Object3D): void {
-    if (this.crowdCount <= 0) return;
+    if (this.crowdCount <= 0 || this.pitch.LENGTH > 100) return;
     bowlRoot.updateMatrixWorld(true);
     const tierMeshes: THREE.Mesh[] = [];
     bowlRoot.traverse((obj) => {
@@ -569,8 +624,11 @@ export class StadiumBuilder {
     grassPhoto: HTMLImageElement | null,
   ): void {
     const ctx = canvas.getContext('2d')!;
-    const W = canvas.width;
-    const H = canvas.height;
+    const W = 2048;
+    const H = 2048;
+    const scaleRatio = canvas.width / 2048;
+    ctx.save();
+    ctx.setTransform(scaleRatio, 0, 0, scaleRatio, 0, 0);
 
     if (grassPhoto && grassPhoto.naturalWidth > 0) {
       // Tile authentic PES pitch turf photograph cleanly at crisp field scale
@@ -627,7 +685,8 @@ export class StadiumBuilder {
     }
 
     // Fine directional mow glint over PES grass
-    for (let i = 0; i < 16000; i++) {
+    const speckCount = canvas.width <= 1024 ? 6000 : 16000;
+    for (let i = 0; i < speckCount; i++) {
       const x = rand() * W;
       const y = rand() * H;
       ctx.fillStyle =
@@ -734,30 +793,38 @@ export class StadiumBuilder {
     });
 
     // Organic turf bleed over chalk lines so lines look painted onto real grass blades
-    for (let i = 0; i < 4500; i++) {
+    const bleedCount = canvas.width <= 1024 ? 1800 : 4500;
+    for (let i = 0; i < bleedCount; i++) {
       const lx = padX - 8 + rand() * (pw + 16);
       const ly = padY - 8 + rand() * (ph + 16);
       ctx.fillStyle = 'rgba(34, 88, 38, 0.08)';
       ctx.fillRect(lx, ly, 2, 3);
     }
+    ctx.restore();
   }
 
   private createTurfTexture(maxAnisotropy: number): THREE.CanvasTexture {
+    const turfRes = 2048;
+
     const canvas = document.createElement('canvas');
-    canvas.width = 2048;
-    canvas.height = 2048;
+    canvas.width = turfRes;
+    canvas.height = turfRes;
 
     // Immediate crisp base before grass photo finishes decoding
     this.drawTurfComposite(canvas, null);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = maxAnisotropy;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = Math.max(4, maxAnisotropy);
 
     // Composite Poly Haven realistic grass photograph (/textures/grass/diff.jpg) once loaded
     const img = new Image();
     img.src = UPLOADED_ASSETS.grassDiff;
     img.onload = () => {
+      if (tex.userData?.disposed) return;
       this.drawTurfComposite(canvas, img);
       tex.needsUpdate = true;
     };
@@ -1037,16 +1104,18 @@ export class StadiumBuilder {
     const seatsTex = assetLoader?.loadRepeatedTexture(UPLOADED_ASSETS.seatsTex, 10, 2, true);
     const concreteTex = assetLoader?.loadRepeatedTexture(UPLOADED_ASSETS.concreteTex, 8, 2, true);
     this.concreteMat = new THREE.MeshStandardMaterial({
-      color: '#323e4f',
+      color: '#cbd5e1',
+      emissive: new THREE.Color('#182436'),
+      emissiveIntensity: 0.22,
       map: seatsTex || concreteTex || null,
       roughness: 0.85,
-      metalness: 0.1,
+      metalness: 0.08,
     });
-    const steelMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.4, metalness: 0.72 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.4, metalness: 0.68 });
     const roofMat = new THREE.MeshStandardMaterial({
-      color: '#1e293b',
+      color: '#28364a',
       roughness: 0.5,
-      metalness: 0.55,
+      metalness: 0.5,
       side: THREE.DoubleSide,
     });
 
@@ -1071,25 +1140,27 @@ export class StadiumBuilder {
         bank.add(step);
       }
 
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(width + 2, 0.5, tiers * 2.1 + 4),
-        roofMat,
-      );
-      roof.position.set(0, tiers * 1.4 + 4.5, tiers * 0.95);
-      roof.rotation.x = 0.08;
-      bank.add(roof);
+      if (!this.compactStadiumMode) {
+        const roof = new THREE.Mesh(
+          new THREE.BoxGeometry(width + 2, 0.5, tiers * 2.1 + 4),
+          roofMat,
+        );
+        roof.position.set(0, tiers * 1.4 + 4.5, tiers * 0.95);
+        roof.rotation.x = 0.08;
+        bank.add(roof);
 
-      const fascia = new THREE.Mesh(
-        new THREE.BoxGeometry(width + 2, 0.55, 0.55),
-        steelMat,
-      );
-      fascia.position.set(0, tiers * 1.4 + 3.6, -1.8);
-      bank.add(fascia);
+        const fascia = new THREE.Mesh(
+          new THREE.BoxGeometry(width + 2, 0.55, 0.55),
+          steelMat,
+        );
+        fascia.position.set(0, tiers * 1.4 + 3.6, -1.8);
+        bank.add(fascia);
 
-      if (x > 0) {
-        this.eastFallbackRoofParts.push(roof, fascia);
-      } else if (x < 0) {
-        this.westFallbackRoofParts.push(roof, fascia);
+        if (x > 0) {
+          this.eastFallbackRoofParts.push(roof, fascia);
+        } else if (x < 0) {
+          this.westFallbackRoofParts.push(roof, fascia);
+        }
       }
 
       this.fallbackStandsGroup.add(bank);
@@ -1508,7 +1579,7 @@ export class StadiumBuilder {
     const beamMat = new THREE.MeshBasicMaterial({
       color: '#fef9c3',
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.032,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -1830,7 +1901,10 @@ export class StadiumBuilder {
       const netObj = this.nets?.[side];
       if (netObj) {
         const prevMat = netObj.mesh.material as THREE.MeshBasicMaterial;
-        prevMat.map?.dispose();
+        if (prevMat.map) {
+          prevMat.map.userData.disposed = true;
+          prevMat.map.dispose();
+        }
         prevMat.dispose();
         netObj.mesh.material = new THREE.MeshStandardMaterial({
           map: asset.netAlbedo,
@@ -1871,8 +1945,8 @@ export class StadiumBuilder {
     this.currentAtmosphere = atmosphere;
     const isNight = atmosphere === 'night';
     this.floodlightBeams.forEach((cone) => {
-      cone.visible = isNight || atmosphere === 'sunset';
-      (cone.material as THREE.MeshBasicMaterial).opacity = isNight ? 0.08 : 0.035;
+      cone.visible = !this.compactStadiumMode && (isNight || atmosphere === 'sunset');
+      (cone.material as THREE.MeshBasicMaterial).opacity = isNight ? 0.042 : 0.022;
     });
     this.ledMaterials.forEach((mat) => {
       mat.emissiveIntensity = isNight ? 0.95 : 0.45;

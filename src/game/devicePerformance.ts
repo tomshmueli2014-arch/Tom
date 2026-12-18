@@ -19,7 +19,7 @@ export interface DevicePerformanceProfile {
 const PROFILE_PRESETS: Record<DevicePerfTier, Omit<DevicePerformanceProfile, 'isMobile' | 'isSoftwareGl' | 'targetFps'>> = {
   high: {
     tier: 'high',
-    maxPixelRatio: 1.35,
+    maxPixelRatio: 2.0,
     shadowsEnabled: true,
     shadowMapSize: 1024,
     crowdDensity: 1.0,
@@ -30,25 +30,25 @@ const PROFILE_PRESETS: Record<DevicePerfTier, Omit<DevicePerformanceProfile, 'is
   },
   medium: {
     tier: 'medium',
-    maxPixelRatio: 1.0,
+    maxPixelRatio: 1.75,
     shadowsEnabled: true,
-    shadowMapSize: 512,
-    crowdDensity: 0.58,
-    crowdUpdateHz: 14,
-    grassBladesEnabled: false,
+    shadowMapSize: 1024,
+    crowdDensity: 0.72,
+    crowdUpdateHz: 18,
+    grassBladesEnabled: true,
     trailsEnabled: true,
-    antialias: false,
+    antialias: true,
   },
   low: {
     tier: 'low',
-    maxPixelRatio: 0.85,
+    maxPixelRatio: 1.35,
     shadowsEnabled: false,
     shadowMapSize: 512,
-    crowdDensity: 0.32,
-    crowdUpdateHz: 8,
+    crowdDensity: 0.38,
+    crowdUpdateHz: 10,
     grassBladesEnabled: false,
-    trailsEnabled: false,
-    antialias: false,
+    trailsEnabled: true,
+    antialias: true,
   },
 };
 
@@ -75,9 +75,15 @@ function detectIsMobileDevice(): boolean {
   if (typeof window === 'undefined') return false;
   const ua = navigator.userAgent || '';
   const uaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
+  const isIpadDesktopMode =
+    (/Macintosh/i.test(ua) || navigator.platform === 'MacIntel') && (navigator.maxTouchPoints ?? 0) > 1;
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   const maxTouch = navigator.maxTouchPoints ?? 0;
-  return uaMobile || (coarse && maxTouch > 0 && Math.min(window.innerWidth, window.innerHeight) < 1024);
+  return (
+    uaMobile ||
+    isIpadDesktopMode ||
+    (coarse && maxTouch > 0 && Math.min(window.innerWidth, window.innerHeight) <= 1366)
+  );
 }
 
 function measureMainThreadRefreshFps(sampleMs = 170): Promise<number> {
@@ -105,11 +111,12 @@ function measureMainThreadRefreshFps(sampleMs = 170): Promise<number> {
 export function getDefaultPerformanceProfile(): DevicePerformanceProfile {
   const isMobile = detectIsMobileDevice();
   const { isSoftwareGl } = probeGpuRenderer();
-  const tier: DevicePerfTier = isSoftwareGl ? 'low' : isMobile ? 'medium' : 'high';
+  const tier: DevicePerfTier = isSoftwareGl ? 'low' : 'high';
   const preset = PROFILE_PRESETS[tier];
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
   return {
     ...preset,
-    maxPixelRatio: isMobile && tier === 'high' ? 1.15 : preset.maxPixelRatio,
+    maxPixelRatio: Math.min(dpr, preset.maxPixelRatio),
     isMobile,
     isSoftwareGl,
     targetFps: 30,
@@ -132,43 +139,33 @@ export async function detectDevicePerformanceProfile(): Promise<DevicePerformanc
       gpuString,
     );
   const isStrongGpu =
-    /RTX|GTX 1[06]|GTX 2|GTX 3|GTX 4|Radeon RX|Apple M[1-9]|Apple GPU|Adreno \(TM\) 7[3456]|Immortalis|G715/i.test(
+    /RTX|GTX 1[06]|GTX 2|GTX 3|GTX 4|Radeon RX|Apple M[1-9]|Apple GPU|Adreno \(TM\) [678]\d{2}|Immortalis|G715/i.test(
       gpuString,
     );
 
-  let tier: DevicePerfTier = 'medium';
+  let tier: DevicePerfTier = 'high';
 
-  if (
-    isSoftwareGl ||
-    isWeakGpu ||
-    cores <= 2 ||
-    memGb <= 2 ||
-    sampledFps < 34 ||
-    (isMobile && cores <= 4 && memGb <= 3)
-  ) {
+  if (isSoftwareGl || isWeakGpu || cores <= 2 || memGb <= 2) {
     tier = 'low';
-  } else if (
-    (isStrongGpu && sampledFps >= 48 && memGb >= 4) ||
-    (!isMobile && cores >= 6 && memGb >= 8 && sampledFps >= 52)
-  ) {
-    tier = 'high';
-  } else {
+  } else if (!isStrongGpu && (sampledFps < 30 || cores <= 4)) {
     tier = 'medium';
+  } else {
+    tier = 'high';
   }
 
   const preset = PROFILE_PRESETS[tier];
   const cappedDpr =
     tier === 'high'
-      ? Math.min(isMobile ? 1.15 : 1.35, Math.max(1, dpr))
+      ? Math.min(preset.maxPixelRatio, Math.max(1.5, dpr))
       : tier === 'medium'
-      ? Math.min(1.0, Math.max(0.9, dpr))
-      : 0.85;
+      ? Math.min(preset.maxPixelRatio, Math.max(1.35, dpr))
+      : Math.min(preset.maxPixelRatio, Math.max(1.2, dpr));
 
   return {
     ...preset,
     maxPixelRatio: cappedDpr,
-    shadowsEnabled: tier === 'low' ? false : !(isMobile && tier === 'medium'),
-    grassBladesEnabled: tier === 'high' && !isMobile,
+    shadowsEnabled: tier !== 'low',
+    grassBladesEnabled: tier === 'high',
     isMobile,
     isSoftwareGl,
     targetFps: 30,
@@ -182,31 +179,19 @@ export function getDowngradedProfile(
     return {
       ...current,
       ...PROFILE_PRESETS.medium,
-      shadowsEnabled: !current.isMobile,
+      shadowsEnabled: true,
       grassBladesEnabled: false,
-      maxPixelRatio: 1.0,
+      maxPixelRatio: Math.max(1.5, Math.min(window.devicePixelRatio || 1, 1.75)),
     };
   }
   if (current.tier === 'medium') {
     return {
       ...current,
       ...PROFILE_PRESETS.low,
-      maxPixelRatio: 0.8,
+      maxPixelRatio: Math.max(1.35, Math.min(window.devicePixelRatio || 1, 1.5)),
       shadowsEnabled: false,
       grassBladesEnabled: false,
-      trailsEnabled: false,
-    };
-  }
-  if (current.maxPixelRatio > 0.7 || current.crowdDensity > 0.22 || current.shadowsEnabled) {
-    return {
-      ...current,
-      tier: 'low',
-      maxPixelRatio: 0.68,
-      shadowsEnabled: false,
-      grassBladesEnabled: false,
-      trailsEnabled: false,
-      crowdDensity: 0.22,
-      crowdUpdateHz: 6,
+      trailsEnabled: true,
     };
   }
   return null;
@@ -224,16 +209,16 @@ export function resolveEffectivePerformanceProfile(
   let maxPixelRatio = base.maxPixelRatio;
   let forcePixelRatio = false;
   if (opts.resolutionScale === '720p') {
-    maxPixelRatio = 0.72;
-    forcePixelRatio = true;
-  } else if (opts.resolutionScale === '1080p') {
     maxPixelRatio = 1.0;
     forcePixelRatio = true;
+  } else if (opts.resolutionScale === '1080p') {
+    maxPixelRatio = 1.5;
+    forcePixelRatio = true;
   } else if (opts.resolutionScale === '1440p') {
-    maxPixelRatio = 1.4;
+    maxPixelRatio = 2.0;
     forcePixelRatio = true;
   } else if (opts.resolutionScale === '4k') {
-    maxPixelRatio = 2.0;
+    maxPixelRatio = 2.5;
     forcePixelRatio = true;
   }
 

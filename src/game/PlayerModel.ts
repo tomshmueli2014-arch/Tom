@@ -1,7 +1,37 @@
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { HeadTemplateMap, HeadVariantKey } from './AssetLoader';
+import { HeadTemplateMap, HeadVariantKey, sanitizeGeometryNormals } from './AssetLoader';
 import { PlayerProfile } from './types';
+
+/**
+ * Guards materials against Apple Metal / WebGL2 NaN black silhouette bug.
+ * On Apple Silicon / Metal, normalize(vec3(0.0)) evaluates to vec3(NaN), and any NaN in the
+ * lighting equation or Cook-Torrance specular causes Metal to output (0, 0, 0, 1) black.
+ * This injector guarantees that vertex and fragment normals are always valid unit vectors.
+ */
+export function makeSafePlayerMaterial<T extends THREE.Material>(mat: T): T {
+  mat.customProgramCacheKey = () => 'safe_player_phong_v2';
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <normal_vertex>',
+      `#include <normal_vertex>
+      #ifndef FLAT_SHADED
+      // Apple Metal NaN guard: prevent normalize(0.0) -> NaN
+      float _nvLen = length(vNormal);
+      vNormal = _nvLen > 0.001 ? (vNormal / _nvLen) : vec3(0.0, 1.0, 0.0);
+      #endif`,
+    );
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      `#include <normal_fragment_begin>
+      // Apple Metal NaN guard: ensure normal is always a valid unit vector
+      float _nfLen = length(normal);
+      normal = _nfLen > 0.001 ? (normal / _nfLen) : vec3(0.0, 1.0, 0.0);`,
+    );
+  };
+  return mat;
+}
 
 export type PlayerAnimState =
   | 'idle'
@@ -111,36 +141,39 @@ function createActiveRingTexture(): THREE.CanvasTexture {
 
 function createNameplateTexture(profile: PlayerProfile): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 220;
-  canvas.height = 84;
+  canvas.width = 192;
+  canvas.height = 96;
   const ctx = canvas.getContext('2d')!;
 
-  // Lightweight shadow text for shirt number + name (no boxy opaque banner wall)
+  // Sharp high-res shadow text for shirt number + name
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '800 22px "Barlow Condensed", sans-serif';
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = 'rgba(4, 10, 16, 0.88)';
+  ctx.font = '800 20px "Barlow Condensed", sans-serif';
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = 'rgba(4, 10, 16, 0.92)';
   const label = `${profile.number} ${profile.shirtName}`;
-  ctx.strokeText(label, 110, 22);
+  ctx.strokeText(label, 96, 26, 180);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(label, 110, 22);
+  ctx.fillText(label, 96, 26, 180);
 
   // Authentic FC Mobile glowing inverted cursor triangle directly above head
   ctx.fillStyle = '#1df59c';
   ctx.beginPath();
-  ctx.moveTo(96, 40);
-  ctx.lineTo(124, 40);
-  ctx.lineTo(110, 68);
+  ctx.moveTo(82, 45);
+  ctx.lineTo(110, 45);
+  ctx.lineTo(96, 76);
   ctx.closePath();
   ctx.fill();
 
   ctx.strokeStyle = '#03120b';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3.5;
   ctx.stroke();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 4;
   return tex;
 }
@@ -341,8 +374,12 @@ function loadPesKitImage(url: string): Promise<HTMLImageElement | null> {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
-      pesKitLoadedImages.set(url, img);
-      resolve(img);
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        pesKitLoadedImages.set(url, img);
+        resolve(img);
+      } else {
+        resolve(null);
+      }
     };
     img.onerror = () => resolve(null);
     img.src = url;
@@ -374,18 +411,18 @@ export function resolvePesKitKey(profile: PlayerProfile): PesKitId {
   const isGk = profile.position === 'GK';
 
   if (isGk) {
+    if (primary === '#06B6D4' || primary === '#22D3EE') return 'mancity_g1';
+    if (primary === '#10B981') return 'realmadrid_g1';
+    if (primary === '#F59E0B' || primary === '#F97316') return 'inter_g1';
+    if (primary === '#A855F7') return 'psg_g1';
+    if (primary === '#EC4899') return 'barca_g1';
     if (/madrid|bernabeu/.test(club)) return 'realmadrid_g1';
     if (/barc|barça/.test(club)) return 'barca_g1';
     if (/city/.test(club)) return 'mancity_g1';
     if (/liverpool/.test(club)) return 'liverpool_g1';
     if (/psg|paris/.test(club)) return 'psg_g1';
     if (/inter|milan/.test(club)) return 'inter_g1';
-    if (primary === '#06B6D4' || primary === '#22D3EE') return 'mancity_g1';
-    if (primary === '#10B981') return 'realmadrid_g1';
-    if (primary === '#F59E0B' || primary === '#F97316') return 'inter_g1';
-    if (primary === '#A855F7') return 'psg_g1';
-    if (primary === '#EC4899') return 'barca_g1';
-    return 'liverpool_g1';
+    return 'inter_g1';
   }
 
   // Respect explicit TEAM_KIT_PRESETS primary colors first so teams never clash on pitch
@@ -458,8 +495,13 @@ function drawBackNameAndNumber(
   ctx.fillText(numStr, centerX, 796, 102);
 }
 
-function createJerseyStripTexture(profile: PlayerProfile, pesKitId: PesKitId): THREE.CanvasTexture {
-  const S = 1024;
+function createJerseyStripTexture(
+  profile: PlayerProfile,
+  pesKitId: PesKitId,
+  compact = false,
+): THREE.CanvasTexture {
+  const S = compact ? 512 : 1024;
+  const BASE = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = S;
   canvas.height = S;
@@ -468,7 +510,7 @@ function createJerseyStripTexture(profile: PlayerProfile, pesKitId: PesKitId): T
 
   const paintProceduralBase = (): boolean => {
     ctx.fillStyle = jerseyPrimary;
-    ctx.fillRect(0, 0, S, S);
+    ctx.fillRect(0, 0, BASE, BASE);
     const { kitPattern } = profile.appearance;
     const isBarcaClub = /barcelona|barça/i.test(profile.clubName || '');
     const useStripes = kitPattern ? kitPattern === 'stripes' : profile.position !== 'GK' && isBarcaClub;
@@ -477,25 +519,25 @@ function createJerseyStripTexture(profile: PlayerProfile, pesKitId: PesKitId): T
 
     if (useStripes) {
       ctx.fillStyle = jerseySecondary;
-      for (let x = 0; x < S; x += 48) ctx.fillRect(x, 0, 22, S);
+      for (let x = 0; x < BASE; x += 48) ctx.fillRect(x, 0, 22, BASE);
     } else if (useHoops) {
       ctx.fillStyle = jerseySecondary;
-      for (let y = 0; y < S; y += 96) ctx.fillRect(0, y, S, 42);
+      for (let y = 0; y < BASE; y += 96) ctx.fillRect(0, y, BASE, 42);
     } else if (useSash) {
       ctx.fillStyle = jerseySecondary;
       ctx.beginPath();
       ctx.moveTo(0, 660);
-      ctx.lineTo(S, 300);
-      ctx.lineTo(S, S);
-      ctx.lineTo(0, S);
+      ctx.lineTo(BASE, 300);
+      ctx.lineTo(BASE, BASE);
+      ctx.lineTo(0, BASE);
       ctx.closePath();
       ctx.fill();
     } else {
       ctx.fillStyle = jerseySecondary;
-      ctx.fillRect(0, 0, S, 76);
-      ctx.fillRect(0, 932, S, 92);
+      ctx.fillRect(0, 0, BASE, 76);
+      ctx.fillRect(0, 932, BASE, 92);
       ctx.fillStyle = jerseyAccent;
-      ctx.fillRect(0, 76, S, 18);
+      ctx.fillRect(0, 76, BASE, 18);
     }
     return Boolean(useStripes || useHoops || useSash);
   };
@@ -505,11 +547,17 @@ function createJerseyStripTexture(profile: PlayerProfile, pesKitId: PesKitId): T
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
 
   const paintWithPesKit = (img: HTMLImageElement | null) => {
+    if (tex.userData.disposed) return;
+    ctx.save();
+    ctx.setTransform(S / BASE, 0, 0, S / BASE, 0, 0);
     if (img) {
-      ctx.drawImage(img, 0, 0, S, S);
+      ctx.drawImage(img, 0, 0, BASE, BASE);
       drawBackNameAndNumber(ctx, profile, LIGHT_PES_KITS.has(pesKitId), false);
     } else {
       const hasPattern = paintProceduralBase();
@@ -518,6 +566,7 @@ function createJerseyStripTexture(profile: PlayerProfile, pesKitId: PesKitId): T
       const isLightKit = lum > 0.56 || (lum > 0.45 && secLum > 0.52);
       drawBackNameAndNumber(ctx, profile, isLightKit, hasPattern);
     }
+    ctx.restore();
     tex.needsUpdate = true;
   };
 
@@ -528,14 +577,20 @@ function createJerseyStripTexture(profile: PlayerProfile, pesKitId: PesKitId): T
   } else {
     paintWithPesKit(null);
     loadPesKitImage(jerseyUrl).then((img) => {
-      if (img) paintWithPesKit(img);
+      if (img && !tex.userData.disposed) paintWithPesKit(img);
     });
   }
 
   return tex;
 }
 
-function createPesKitPartTexture(url: string, fallbackHex: string): THREE.CanvasTexture {
+const sharedKitPartTexCache = new Map<string, THREE.CanvasTexture>();
+
+function getSharedPesKitPartTexture(url: string, fallbackHex: string): THREE.CanvasTexture {
+  const key = `${url}|${fallbackHex.toUpperCase()}`;
+  const existing = sharedKitPartTexCache.get(key);
+  if (existing) return existing;
+
   const S = 512;
   const canvas = document.createElement('canvas');
   canvas.width = S;
@@ -546,7 +601,12 @@ function createPesKitPartTexture(url: string, fallbackHex: string): THREE.Canvas
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.userData.sharedTex = true;
+  sharedKitPartTexCache.set(key, tex);
 
   const loaded = pesKitLoadedImages.get(url);
   if (loaded) {
@@ -563,20 +623,6 @@ function createPesKitPartTexture(url: string, fallbackHex: string): THREE.Canvas
       }
     });
   }
-  return tex;
-}
-
-function createPlayerBodyTexture(profile: PlayerProfile): THREE.CanvasTexture {
-  const S = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = profile.appearance.skinHex;
-  ctx.fillRect(0, 0, S, S);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.flipY = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -697,10 +743,14 @@ export class PlayerRig {
 
     const fallbackCapsule = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.22, 1.1, 4, 8),
-      new THREE.MeshStandardMaterial({
-        color: profile.appearance.jerseyPrimary,
-        roughness: 0.6,
-      }),
+      makeSafePlayerMaterial(
+        new THREE.MeshPhongMaterial({
+          color: profile.appearance.jerseyPrimary,
+          emissive: new THREE.Color(profile.appearance.jerseyPrimary),
+          emissiveIntensity: 0.22,
+          shininess: 14,
+        }),
+      ),
     );
     fallbackCapsule.position.y = 0.85;
     modelWrap.add(fallbackCapsule);
@@ -755,14 +805,35 @@ export class PlayerRig {
       if (child === this.fallbackCapsule) continue;
       this.joints.modelWrap.remove(child);
       child.traverse((obj) => {
+        if ((obj as THREE.Object3D & { userData?: { isCustomHead?: boolean } }).userData?.isCustomHead) {
+          obj.traverse((headChild) => {
+            const hm = headChild as THREE.Mesh;
+            if (hm.isMesh) {
+              if (Array.isArray(hm.material)) hm.material.forEach((mat) => mat.dispose());
+              else hm.material?.dispose();
+            }
+          });
+          return;
+        }
+        if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          const sm = obj as THREE.SkinnedMesh;
+          if (sm.skeleton) {
+            sm.skeleton.dispose();
+          }
+        }
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.geometry?.dispose();
+          if (mesh.geometry && !mesh.geometry.userData?.sharedGeo) {
+            mesh.geometry.dispose();
+          }
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           mats.forEach((m) => {
             if (!m) return;
-            const std = m as THREE.MeshStandardMaterial;
-            if (std.map) std.map.dispose();
+            const std = m as THREE.MeshStandardMaterial | THREE.MeshPhongMaterial;
+            if (std.map && !std.map.userData?.sharedTex) {
+              std.map.userData.disposed = true;
+              std.map.dispose();
+            }
             m.dispose();
           });
         }
@@ -770,7 +841,22 @@ export class PlayerRig {
     }
   }
 
-  private mountHeadModel(headTemplates?: HeadTemplateMap): void {
+  public dispose(): void {
+    this.disposeAttachedModel();
+    this.fallbackCapsule.geometry.dispose();
+    (this.fallbackCapsule.material as THREE.Material).dispose();
+    this.joints.shadowDisc.geometry.dispose();
+    (this.joints.shadowDisc.material as THREE.Material).dispose();
+    this.joints.activeRing.geometry.dispose();
+    (this.joints.activeRing.material as THREE.Material).dispose();
+    this.joints.passTargetRing.geometry.dispose();
+    (this.joints.passTargetRing.material as THREE.Material).dispose();
+    const spriteMat = this.joints.nameSprite.material as THREE.SpriteMaterial;
+    spriteMat.map?.dispose();
+    spriteMat.dispose();
+  }
+
+  private mountHeadModel(headTemplates?: HeadTemplateMap, compactTextures = false): void {
     if (!this.boneHead) return;
     for (let i = this.boneHead.children.length - 1; i >= 0; i--) {
       const prev = this.boneHead.children[i];
@@ -787,7 +873,32 @@ export class PlayerRig {
     }
 
     const resolvedHeadKey = resolvePlayerHeadKey(this.profile);
-    const headTmpl = headTemplates?.[resolvedHeadKey] || headTemplates?.['head_custom'];
+    let activeHeadKey: HeadVariantKey = resolvedHeadKey;
+    let headTmpl = headTemplates?.[resolvedHeadKey];
+    if (!headTmpl && headTemplates) {
+      const skinCol = new THREE.Color(this.profile.appearance.skinHex || '#d4a17a');
+      const lum = skinCol.r * 0.299 + skinCol.g * 0.587 + skinCol.b * 0.114;
+      const fallbackOrder: HeadVariantKey[] =
+        lum < 0.34
+          ? ['head_afro_1', 'head_pele', 'head_latino_1', 'head_custom', 'head_euro_1']
+          : lum < 0.52
+          ? ['head_latino_1', 'head_messi', 'head_custom', 'head_euro_1', 'head_afro_1']
+          : ['head_euro_1', 'head_ronaldo', 'head_custom', 'head_latino_1', 'head_afro_1'];
+      for (const fk of fallbackOrder) {
+        if (headTemplates[fk]) {
+          headTmpl = headTemplates[fk];
+          activeHeadKey = fk;
+          break;
+        }
+      }
+      if (!headTmpl) {
+        const firstLoaded = Object.entries(headTemplates).find(([, val]) => Boolean(val));
+        if (firstLoaded) {
+          activeHeadKey = firstLoaded[0] as HeadVariantKey;
+          headTmpl = firstLoaded[1];
+        }
+      }
+    }
     if (!headTmpl) return;
 
     const headClone = headTmpl.clone(true);
@@ -795,61 +906,92 @@ export class PlayerRig {
     headClone.traverse((child) => {
       const m = child as THREE.Mesh;
       if (!m.isMesh) return;
-      m.castShadow = true;
+      m.castShadow = !compactTextures;
       m.receiveShadow = false;
       m.frustumCulled = false;
 
+      if (m.geometry && !m.geometry.attributes.normal) {
+        m.geometry.computeVertexNormals();
+      }
+      if (m.geometry) {
+        sanitizeGeometryNormals(m.geometry);
+      }
+
       const origMat = Array.isArray(m.material) ? m.material[0] : m.material;
-      if (origMat && (origMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-        const mat = (origMat as THREE.MeshStandardMaterial).clone();
-        const matName = (mat.name || '').toLowerCase();
-        if (PES_2021_HEADS.has(resolvedHeadKey)) {
+      if (origMat) {
+        const src = origMat as THREE.MeshStandardMaterial;
+        const matName = (src.name || '').toLowerCase();
+        const phong = new THREE.MeshPhongMaterial({
+          name: src.name,
+          color: src.color ? src.color.clone() : new THREE.Color('#ffffff'),
+          map: src.map || null,
+          opacity: src.opacity ?? 1,
+          transparent: src.transparent ?? false,
+          alphaTest: src.alphaTest ?? 0,
+          depthWrite: src.depthWrite ?? true,
+          side: src.side ?? THREE.FrontSide,
+          specular: new THREE.Color('#221814'),
+          shininess: 16,
+        });
+
+        if (PES_2021_HEADS.has(activeHeadKey)) {
           if (matName.includes('hair') || matName.includes('beard') || matName.includes('eyelash')) {
-            mat.alphaTest = matName.includes('cap') ? 0.2 : 0.24;
-            mat.transparent = false;
-            mat.depthWrite = true;
-            mat.side = THREE.DoubleSide;
-            mat.roughness = 0.76;
-            mat.metalness = 0.02;
+            phong.alphaTest = matName.includes('cap') ? 0.2 : 0.24;
+            phong.transparent = false;
+            phong.depthWrite = true;
+            phong.side = THREE.DoubleSide;
+            phong.shininess = 10;
+            phong.specular = new THREE.Color('#181818');
           } else if (matName.includes('eye')) {
-            mat.roughness = 0.22;
-            mat.metalness = 0.04;
-            mat.transparent = false;
+            phong.shininess = 46;
+            phong.specular = new THREE.Color('#94a3b8');
+            phong.transparent = false;
           } else {
-            mat.transparent = false;
-            mat.alphaTest = 0;
-            mat.roughness = Math.max(mat.roughness, 0.60);
-            mat.metalness = Math.min(mat.metalness, 0.03);
+            phong.transparent = false;
+            phong.alphaTest = 0;
+            phong.shininess = 14;
+            phong.specular = new THREE.Color('#1c1410');
           }
         } else {
-          mat.roughness = Math.max(mat.roughness, 0.62);
-          mat.metalness = Math.min(mat.metalness, 0.05);
-          if (resolvedHeadKey === 'head_custom') {
+          if (activeHeadKey === 'head_custom') {
             if (matName === 'head' || matName.includes('skin')) {
               const targetSkin = new THREE.Color(this.profile.appearance.skinHex);
-              mat.color.copy(targetSkin).lerp(new THREE.Color('#ffffff'), 0.42);
+              phong.color.copy(targetSkin).lerp(new THREE.Color('#ffffff'), 0.42);
             } else if (matName === 'eyes' && this.profile.appearance.eyeHex) {
               const targetEye = new THREE.Color(this.profile.appearance.eyeHex);
-              mat.color.copy(targetEye).lerp(new THREE.Color('#ffffff'), 0.45);
+              phong.color.copy(targetEye).lerp(new THREE.Color('#ffffff'), 0.45);
             } else if (matName === 'eyeao') {
-              mat.transparent = true;
+              phong.transparent = true;
             }
           }
         }
-        m.material = mat;
+
+        if (phong.map) {
+          phong.map.generateMipmaps = true;
+          phong.map.minFilter = THREE.LinearMipmapLinearFilter;
+          phong.map.magFilter = THREE.LinearFilter;
+          phong.map.anisotropy = 4;
+          phong.emissiveMap = phong.map;
+          phong.emissive = new THREE.Color('#ffffff');
+          phong.emissiveIntensity = 0.24;
+        } else {
+          phong.emissive = phong.color.clone();
+          phong.emissiveIntensity = 0.24;
+        }
+        m.material = makeSafePlayerMaterial(phong);
       }
     });
 
-    if (SELF_ALIGNED_HEADS.has(resolvedHeadKey)) {
+    if (SELF_ALIGNED_HEADS.has(activeHeadKey)) {
       headClone.scale.setScalar(1);
       headClone.position.set(0, 0, 0);
-    } else if (resolvedHeadKey === 'head_custom') {
+    } else if (activeHeadKey === 'head_custom') {
       headClone.scale.set(0.96, 0.96, 0.98);
       headClone.position.set(0, -0.078, 0.008);
-    } else if (resolvedHeadKey === 'head_youth_1' || resolvedHeadKey === 'head_youth_2') {
+    } else if (activeHeadKey === 'head_youth_1' || activeHeadKey === 'head_youth_2') {
       headClone.scale.set(1.18, 1.18, 1.18);
       headClone.position.set(0, 0.025, 0.008);
-    } else if (AVATAR_SDK_HEADS.has(resolvedHeadKey)) {
+    } else if (AVATAR_SDK_HEADS.has(activeHeadKey)) {
       headClone.scale.set(0.92, 0.92, 0.92);
       headClone.position.set(0, -0.032, 0.0);
     } else {
@@ -859,9 +1001,9 @@ export class PlayerRig {
     this.boneHead.add(headClone);
   }
 
-  public refreshHead(headTemplates?: HeadTemplateMap): boolean {
+  public refreshHead(headTemplates?: HeadTemplateMap, compactTextures = false): boolean {
     if (!this.mixer || !this.boneHead) return false;
-    this.mountHeadModel(headTemplates);
+    this.mountHeadModel(headTemplates, compactTextures);
     return true;
   }
 
@@ -874,67 +1016,112 @@ export class PlayerRig {
     templateScene: THREE.Group,
     clips: THREE.AnimationClip[],
     headTemplates?: HeadTemplateMap,
+    compactTextures = false,
   ): void {
     this.disposeAttachedModel();
     this.fallbackCapsule.visible = false;
 
     const cloned = cloneSkeleton(templateScene) as THREE.Group;
     const pesKitId = resolvePesKitKey(this.profile);
-    const jerseyTex = createJerseyStripTexture(this.profile, pesKitId);
-    const shortsTex = createPesKitPartTexture(
+    const jerseyTex = createJerseyStripTexture(this.profile, pesKitId, compactTextures);
+    const shortsTex = getSharedPesKitPartTexture(
       `/textures/kits/${pesKitId}_shorts.jpg`,
       this.profile.appearance.shortsHex,
     );
-    const socksTex = createPesKitPartTexture(
+    const socksTex = getSharedPesKitPartTexture(
       `/textures/kits/${pesKitId}_socks.jpg`,
       this.profile.appearance.socksHex,
     );
-    const bodyTex = createPlayerBodyTexture(this.profile);
 
     cloned.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = true;
+      mesh.castShadow = !compactTextures;
       mesh.receiveShadow = false;
       mesh.frustumCulled = false;
+      if (mesh.geometry && !mesh.geometry.attributes.normal) {
+        mesh.geometry.computeVertexNormals();
+      }
+      const nAttr = mesh.geometry?.attributes.normal;
+      if (nAttr) {
+        let fixed = false;
+        for (let ni = 0; ni < nAttr.count; ni++) {
+          const nx = nAttr.getX(ni);
+          const ny = nAttr.getY(ni);
+          const nz = nAttr.getZ(ni);
+          const len = Math.hypot(nx, ny, nz);
+          if (!Number.isFinite(len) || len < 1e-5) {
+            nAttr.setXYZ(ni, 0, 1, 0);
+            fixed = true;
+          }
+        }
+        if (fixed) nAttr.needsUpdate = true;
+      }
 
       const name = mesh.name;
       if (name === 'Player_Jersey') {
-        mesh.material = new THREE.MeshStandardMaterial({
-          map: jerseyTex,
-          roughness: 0.62,
-          metalness: 0.04,
-        });
+        mesh.material = makeSafePlayerMaterial(
+          new THREE.MeshPhongMaterial({
+            map: jerseyTex,
+            emissiveMap: jerseyTex,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveIntensity: 0.24,
+            specular: new THREE.Color('#1a1a1a'),
+            shininess: 10,
+          }),
+        );
       } else if (name === 'Player_Shorts') {
-        mesh.material = new THREE.MeshStandardMaterial({
-          map: shortsTex,
-          roughness: 0.64,
-          metalness: 0.03,
-        });
+        mesh.material = makeSafePlayerMaterial(
+          new THREE.MeshPhongMaterial({
+            map: shortsTex,
+            emissiveMap: shortsTex,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveIntensity: 0.22,
+            specular: new THREE.Color('#1a1a1a'),
+            shininess: 10,
+          }),
+        );
       } else if (name === 'Player_Socks') {
-        mesh.material = new THREE.MeshStandardMaterial({
-          map: socksTex,
-          roughness: 0.70,
-          metalness: 0.02,
-        });
+        mesh.material = makeSafePlayerMaterial(
+          new THREE.MeshPhongMaterial({
+            map: socksTex,
+            emissiveMap: socksTex,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveIntensity: 0.22,
+            specular: new THREE.Color('#141414'),
+            shininess: 8,
+          }),
+        );
       } else if (name === 'Ch38_Shoes') {
-        mesh.material = new THREE.MeshStandardMaterial({
-          color: this.profile.appearance.bootsHex,
-          roughness: 0.26,
-          metalness: 0.36,
-        });
+        const bootCol = new THREE.Color(this.profile.appearance.bootsHex);
+        mesh.material = makeSafePlayerMaterial(
+          new THREE.MeshPhongMaterial({
+            color: bootCol,
+            emissive: bootCol,
+            emissiveIntensity: 0.20,
+            specular: new THREE.Color('#64748b'),
+            shininess: 36,
+          }),
+        );
       } else if (name === 'Ch38_Hair') {
-        // Hide original Mixamo bald mannequin hair cap completely
+        // Remove unused Mixamo mannequin hair cap from scene graph so it doesn't allocate bone textures
         mesh.visible = false;
+        if ((mesh as THREE.SkinnedMesh).skeleton) {
+          (mesh as THREE.SkinnedMesh).skeleton.dispose();
+        }
       } else if (/body/i.test(name)) {
-        mesh.material = new THREE.MeshStandardMaterial({
-          map: bodyTex,
-          roughness: 0.58,
-          metalness: 0.02,
-        });
-        // Remove mannequin head above collar line (midY >= 1.502 && |midX| < 0.14),
-        // cleanly preserving neck collar, arms, hands, legs, and boots
-        if (mesh.geometry) {
+        const skinCol = new THREE.Color(this.profile.appearance.skinHex);
+        mesh.material = makeSafePlayerMaterial(
+          new THREE.MeshPhongMaterial({
+            color: skinCol,
+            emissive: skinCol,
+            emissiveIntensity: 0.24,
+            specular: new THREE.Color('#221814'),
+            shininess: 16,
+          }),
+        );
+        // Remove mannequin head above collar line once if not already stripped on template
+        if (mesh.geometry && !mesh.geometry.userData?.headStripped) {
           mesh.geometry = mesh.geometry.clone();
           const geom = mesh.geometry;
           const pos = geom.attributes.position;
@@ -946,14 +1133,8 @@ export class PlayerRig {
               const a = oldIndices[i];
               const b = oldIndices[i + 1];
               const c = oldIndices[i + 2];
-              const yA = pos.getY(a);
-              const yB = pos.getY(b);
-              const yC = pos.getY(c);
-              const xA = pos.getX(a);
-              const xB = pos.getX(b);
-              const xC = pos.getX(c);
-              const midY = (yA + yB + yC) / 3;
-              const midX = (xA + xB + xC) / 3;
+              const midY = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+              const midX = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
               if (midY >= 1.502 && Math.abs(midX) < 0.14) {
                 continue;
               }
@@ -961,7 +1142,22 @@ export class PlayerRig {
             }
             geom.setIndex(newIndices);
             geom.computeVertexNormals();
+            const bAttr = geom.attributes.normal;
+            if (bAttr) {
+              let bFixed = false;
+              for (let bi = 0; bi < bAttr.count; bi++) {
+                const bx = bAttr.getX(bi);
+                const by = bAttr.getY(bi);
+                const bz = bAttr.getZ(bi);
+                if (!Number.isFinite(bx) || Math.hypot(bx, by, bz) < 1e-5) {
+                  bAttr.setXYZ(bi, 0, 1, 0);
+                  bFixed = true;
+                }
+              }
+              if (bFixed) bAttr.needsUpdate = true;
+            }
           }
+          geom.userData.headStripped = true;
         }
       }
     });
@@ -980,20 +1176,29 @@ export class PlayerRig {
     this.boneRightFoot = getMixamoBone('RightFoot');
 
     // Attach real 3D Head model onto mixamorig5Head
-    this.mountHeadModel(headTemplates);
+    this.mountHeadModel(headTemplates, compactTextures);
 
     // 2. Padded goalkeeper gloves on LeftHand & RightHand for keepers
     if (this.profile.position === 'GK') {
       const gloveColor = this.profile.appearance.glovesHex || '#c8ff29';
-      const gloveMat = new THREE.MeshStandardMaterial({
-        color: gloveColor,
-        roughness: 0.42,
-        metalness: 0.08,
-      });
-      const cuffMat = new THREE.MeshStandardMaterial({
-        color: '#0f172a',
-        roughness: 0.65,
-      });
+      const gloveMat = makeSafePlayerMaterial(
+        new THREE.MeshPhongMaterial({
+          color: gloveColor,
+          emissive: new THREE.Color(gloveColor),
+          emissiveIntensity: 0.20,
+          specular: new THREE.Color('#475569'),
+          shininess: 22,
+        }),
+      );
+      const cuffMat = makeSafePlayerMaterial(
+        new THREE.MeshPhongMaterial({
+          color: '#1e293b',
+          emissive: new THREE.Color('#1e293b'),
+          emissiveIntensity: 0.16,
+          specular: new THREE.Color('#334155'),
+          shininess: 14,
+        }),
+      );
       for (const handSuffix of ['LeftHand', 'RightHand']) {
         const handBone = getMixamoBone(handSuffix);
         if (!handBone) continue;
