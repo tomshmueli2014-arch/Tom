@@ -284,6 +284,7 @@ export class OpenWorldEngine {
   // Walk-in Legends Arena Stadium Interior & Team Training
   private stadiumInterior!: WalkInStadiumRefs;
   private insideStadium = false;
+  private loggedFrameError = false;
   private stadiumExitCooldown = 0;
   private stadiumMatchCooldown = 0;
   private trainingActive = false;
@@ -2347,8 +2348,11 @@ export class OpenWorldEngine {
       try {
         this.update(dt);
         this.renderer.render(this.scene, this.camera);
-      } catch {
-        // Guard against transient driver errors so loop never crashes
+      } catch (err) {
+        if (!this.loggedFrameError) {
+          this.loggedFrameError = true;
+          console.error('[OpenWorldEngine] Frame error:', err);
+        }
       }
     }
 
@@ -2428,7 +2432,7 @@ export class OpenWorldEngine {
     this.updateSmoke(dt);
     updateStreetGoalNetBulge(this.practiceCourt, dt);
     updateStreetGoalNetBulge(this.duelCourt, dt);
-    updateStreetGoalNetBulge({ northNet: this.stadiumInterior.northNet, southNet: this.stadiumInterior.southNet } as unknown as StreetCourtRefs, dt);
+    updateStreetGoalNetBulge(this.stadiumInterior, dt);
 
     // Show crisp aim arrow along camera look direction whenever on a street court or stadium pitch!
     const showAim = !this.inCar && !this.activeBoat && this.isOnAnyPitch() && this.ballPos.distanceTo(this.playerPos) < 3.4;
@@ -2708,8 +2712,7 @@ export class OpenWorldEngine {
           southGoalZ: this.stadiumInterior.southGoalZ,
           goalHalfW: this.stadiumInterior.goalHalfW,
           goalH: this.stadiumInterior.goalH,
-          northNet: this.stadiumInterior.northNet,
-          southNet: this.stadiumInterior.southNet,
+          goalNets: this.stadiumInterior.goalNets,
         }
       : this.getCurrentCourt();
 
@@ -2823,10 +2826,7 @@ export class OpenWorldEngine {
   }
 
   private onStadiumTrainingGoal(side: 'north' | 'south'): void {
-    triggerStreetGoalNetBulge(
-      { northNet: this.stadiumInterior.northNet, southNet: this.stadiumInterior.southNet } as unknown as StreetCourtRefs,
-      side,
-    );
+    triggerStreetGoalNetBulge(this.stadiumInterior, side);
     this.streetBanner = side === 'north' ? 'TOP BINS! NORTH GOAL' : 'CLINICAL! SOUTH GOAL';
     this.streetBannerTimer = 1.6;
     this.ballPos.set(this.stadiumInterior.center.x, 0.22, this.stadiumInterior.center.z + (side === 'north' ? -10 : 10));

@@ -20,6 +20,7 @@ export interface WalkInStadiumRefs {
   goalH: number;
   northNet: StreetGoalNetRef;
   southNet: StreetGoalNetRef;
+  goalNets: { north: StreetGoalNetRef; south: StreetGoalNetRef };
   exitPos: { x: number; z: number };
   matchArchPos: { x: number; z: number };
   teammates: Array<{
@@ -363,6 +364,7 @@ export function buildWalkInStadiumInterior(clubPrimaryHex: string, clubSecondary
     goalH,
     northNet: ng.net,
     southNet: sg.net,
+    goalNets: { north: ng.net, south: sg.net },
     exitPos: STADIUM_EXIT_POS,
     matchArchPos: STADIUM_MATCH_ARCH_POS,
     teammates,

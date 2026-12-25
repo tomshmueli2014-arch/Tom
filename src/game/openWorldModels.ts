@@ -1768,13 +1768,15 @@ export function applyStreetGoalNetTextures(
   }
 }
 
-export function triggerStreetGoalNetBulge(court: StreetCourtRefs, side: 'north' | 'south'): void {
+export function triggerStreetGoalNetBulge(court: Pick<StreetCourtRefs, 'goalNets'>, side: 'north' | 'south'): void {
+  if (!court?.goalNets?.[side]) return;
   court.goalNets[side].bulgeEnergy = 1.0;
 }
 
-export function updateStreetGoalNetBulge(court: StreetCourtRefs, dt: number): void {
+export function updateStreetGoalNetBulge(court: Pick<StreetCourtRefs, 'goalNets'>, dt: number): void {
+  if (!court?.goalNets) return;
   for (const nr of [court.goalNets.north, court.goalNets.south]) {
-    if (nr.bulgeEnergy <= 0.004) continue;
+    if (!nr || nr.bulgeEnergy <= 0.004) continue;
     nr.bulgeEnergy = Math.max(0, nr.bulgeEnergy - dt * 1.45);
     const pos = nr.mesh.geometry.attributes.position as THREE.BufferAttribute;
     const arr = pos.array as Float32Array;

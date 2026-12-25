@@ -209,55 +209,60 @@ export const OpenWorldCareerView: React.FC<OpenWorldCareerViewProps> = ({
 
     const timer = window.setTimeout(() => {
       if (cancelled || !mountRef.current) return;
-      instance = new OpenWorldEngine(mountRef.current, playerProfile, worldStateRef.current, {
-        onHudUpdate: (snap) => setHud(snap),
-        onEnterStore: (store) => {
-          if (store !== 'none') setDrawer(store);
-        },
-        onBuyStoreItem: (item) => {
-          callbacksRef.current.onBuyStoreItem(item);
-        },
-        onRequestStadiumMatch: () => {
-          callbacksRef.current.onLaunchStadiumMatch();
-        },
-        onStreetGoalScored: (scorer, _rivalIdx, matchWon, rewardCash, repReward) => {
-          if (rewardCash > 0) callbacksRef.current.onAddCash(rewardCash);
-          setWorldState((prev) => {
-            const next: OpenWorldState = {
-              ...prev,
-              streetGoals: prev.streetGoals + (scorer === 'user' ? 1 : 0),
-              streetWins: prev.streetWins + (matchWon ? 1 : 0),
-              streetStreak: matchWon ? prev.streetStreak + 1 : prev.streetStreak,
-              streetRep: prev.streetRep + repReward,
-            };
-            saveOpenWorldState(next);
-            return next;
-          });
-        },
-        onIntroFinished: () => {
-          setWorldState((prev) => {
-            const next = { ...prev, seenIntroCutscene: true };
-            saveOpenWorldState(next);
-            return next;
-          });
-        },
-        onContextLost: () => {
-          setContextLost(true);
-        },
-        onDialogueChange: (payload) => {
-          setDialogue(payload);
-        },
-        onInspectDealershipCar: (carId) => {
-          setInspectedCarId(carId);
-        },
-        onStoryReward: (cashDelta, repDelta, npcId, bondDelta, advanceStory) => {
-          callbacksRef.current.onStoryReward(cashDelta, repDelta, npcId, bondDelta, advanceStory);
-        },
-        onTrainingReward: (cash, rep, drillTitle) => {
-          callbacksRef.current.onTrainingReward(cash, rep, drillTitle);
-        },
-      });
-      engineRef.current = instance;
+      try {
+        instance = new OpenWorldEngine(mountRef.current, playerProfile, worldStateRef.current, {
+          onHudUpdate: (snap) => setHud(snap),
+          onEnterStore: (store) => {
+            if (store !== 'none') setDrawer(store);
+          },
+          onBuyStoreItem: (item) => {
+            callbacksRef.current.onBuyStoreItem(item);
+          },
+          onRequestStadiumMatch: () => {
+            callbacksRef.current.onLaunchStadiumMatch();
+          },
+          onStreetGoalScored: (scorer, _rivalIdx, matchWon, rewardCash, repReward) => {
+            if (rewardCash > 0) callbacksRef.current.onAddCash(rewardCash);
+            setWorldState((prev) => {
+              const next: OpenWorldState = {
+                ...prev,
+                streetGoals: prev.streetGoals + (scorer === 'user' ? 1 : 0),
+                streetWins: prev.streetWins + (matchWon ? 1 : 0),
+                streetStreak: matchWon ? prev.streetStreak + 1 : prev.streetStreak,
+                streetRep: prev.streetRep + repReward,
+              };
+              saveOpenWorldState(next);
+              return next;
+            });
+          },
+          onIntroFinished: () => {
+            setWorldState((prev) => {
+              const next = { ...prev, seenIntroCutscene: true };
+              saveOpenWorldState(next);
+              return next;
+            });
+          },
+          onContextLost: () => {
+            setContextLost(true);
+          },
+          onDialogueChange: (payload) => {
+            setDialogue(payload);
+          },
+          onInspectDealershipCar: (carId) => {
+            setInspectedCarId(carId);
+          },
+          onStoryReward: (cashDelta, repDelta, npcId, bondDelta, advanceStory) => {
+            callbacksRef.current.onStoryReward(cashDelta, repDelta, npcId, bondDelta, advanceStory);
+          },
+          onTrainingReward: (cash, rep, drillTitle) => {
+            callbacksRef.current.onTrainingReward(cash, rep, drillTitle);
+          },
+        });
+        engineRef.current = instance;
+      } catch (err) {
+        console.error('[OpenWorldCareerView] Failed to initialize world:', err);
+        setContextLost(true);
+      }
     }, 60);
 
     return () => {
