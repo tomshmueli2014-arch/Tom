@@ -6,7 +6,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, isQuotaOrRateLimitError, OperationType } from '../firebase';
 import {
   CAREER_CLUBS,
   CAREER_STORAGE_KEY,
@@ -323,13 +323,19 @@ export async function recoverMissingLocalFromIndexedDb(): Promise<Partial<FullLo
 // FIRESTORE SANITIZATION & SMART MERGE
 // =========================================================================
 
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  if (!val || typeof val !== 'object') return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
 function stripUndefinedDeep<T>(val: T): T {
   if (Array.isArray(val)) {
     return val.map((item) => stripUndefinedDeep(item)) as unknown as T;
   }
-  if (val && typeof val === 'object') {
+  if (isPlainObject(val)) {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(val)) {
       if (v !== undefined) {
         out[k] = stripUndefinedDeep(v);
       }
@@ -648,6 +654,53 @@ export function mergeDivisionStates(
 
 type SaveCategory = 'club' | 'career' | 'division' | 'settings';
 
+function stableStringify(val: unknown, seen = new WeakSet<object>()): string {
+  if (val === null || val === undefined) {
+    return 'null';
+  }
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? String(val) : 'null';
+  }
+  if (typeof val !== 'object') {
+    return JSON.stringify(val) ?? 'null';
+  }
+  if (val instanceof Date) {
+    return JSON.stringify(val.toISOString());
+  }
+  if (typeof (val as { toMillis?: unknown }).toMillis === 'function') {
+    try {
+      return String((val as { toMillis: () => number }).toMillis());
+    } catch {
+      return '"[timestamp]"';
+    }
+  }
+  if (seen.has(val as object)) {
+    return '"[circular]"';
+  }
+  seen.add(val as object);
+  try {
+    if (Array.isArray(val)) {
+      return `[${val.map((item) => stableStringify(item, seen)).join(',')}]`;
+    }
+    if (!isPlainObject(val)) {
+      return JSON.stringify(String(val));
+    }
+    const keys = Object.keys(val)
+      .filter((k) => val[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(val[k], seen)}`).join(',')}}`;
+  } finally {
+    seen.delete(val as object);
+  }
+}
+
+const CLOUD_COOLDOWN_KEY = 'sl27_cloud_cooldown_until_v1';
+const TRANSIENT_RATE_COOLDOWN_MS = 5 * 60 * 1000;
+const DAILY_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
+const SAVE_DEBOUNCE_MS = 8000;
+const MIN_FLUSH_INTERVAL_MS = 15000;
+const MIN_BOOTSTRAP_INTERVAL_MS = 60000;
+
 class CloudAutosaveManager {
   private activeUid: string | null = null;
   private syncedInitialUid: string | null = null;
@@ -655,12 +708,59 @@ class CloudAutosaveManager {
   private lastSyncedHashes: Partial<Record<SaveCategory | 'daily', string>> = {};
   private timers: Partial<Record<SaveCategory, number>> = {};
   private latestBundle: FullLocalBundle | null = null;
+  private cooldownUntilMs = 0;
+  private lastFlushAtMs = 0;
+  private lastBootstrapUid: string | null = null;
+  private lastBootstrapAtMs = 0;
+  private inflightBootstrap: Promise<{ merged: FullLocalBundle; restoredFromCloud: boolean }> | null =
+    null;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(CLOUD_COOLDOWN_KEY);
+        const parsed = raw ? Number(raw) : 0;
+        if (Number.isFinite(parsed) && parsed > Date.now()) {
+          this.cooldownUntilMs = parsed;
+        }
+      } catch {
+        // ignore storage read errors
+      }
+    }
+  }
+
+  public isCooldownActive(): boolean {
+    return Date.now() < this.cooldownUntilMs;
+  }
+
+  private tripCooldown(error: unknown): void {
+    const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    const isDaily = msg.includes('daily') || msg.includes('quota exceeded');
+    const duration = isDaily ? DAILY_QUOTA_COOLDOWN_MS : TRANSIENT_RATE_COOLDOWN_MS;
+    const until = Date.now() + duration;
+    this.cooldownUntilMs = Math.max(this.cooldownUntilMs, until);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(CLOUD_COOLDOWN_KEY, String(this.cooldownUntilMs));
+      } catch {
+        // ignore storage write errors
+      }
+    }
+    for (const k of Object.keys(this.timers) as SaveCategory[]) {
+      const t = this.timers[k];
+      if (t !== undefined) window.clearTimeout(t);
+      delete this.timers[k];
+    }
+  }
 
   public resetSession(): void {
     this.activeUid = null;
     this.syncedInitialUid = null;
     this.existingDocIds.clear();
     this.lastSyncedHashes = {};
+    this.lastBootstrapUid = null;
+    this.lastBootstrapAtMs = 0;
+    this.inflightBootstrap = null;
     for (const k of Object.keys(this.timers) as SaveCategory[]) {
       const t = this.timers[k];
       if (t !== undefined) window.clearTimeout(t);
@@ -669,14 +769,22 @@ class CloudAutosaveManager {
   }
 
   private async ensureUserRootDoc(user: User): Promise<void> {
-    if (!db) return;
+    if (!db || this.isCooldownActive()) return;
     const path = `users/${user.uid}`;
     const ref = doc(db, 'users', user.uid);
     let snapExists = false;
+    let existingData: Record<string, unknown> = {};
     try {
       const snap = await getDoc(ref);
       snapExists = snap.exists();
+      if (snapExists) {
+        existingData = (snap.data() || {}) as Record<string, unknown>;
+      }
     } catch (error) {
+      if (isQuotaOrRateLimitError(error)) {
+        this.tripCooldown(error);
+        return;
+      }
       handleFirestoreError(error, OperationType.GET, path);
     }
 
@@ -695,22 +803,38 @@ class CloudAutosaveManager {
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
+        if (isQuotaOrRateLimitError(error)) {
+          this.tripCooldown(error);
+          return;
+        }
         handleFirestoreError(error, OperationType.CREATE, path);
       }
-    } else {
-      try {
-        await updateDoc(ref, {
-          ...profileFields,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, path);
+      return;
+    }
+
+    // Skip no-op profile updates to avoid wasted writes on every reload
+    const unchanged =
+      (profileFields.displayName ?? undefined) === (existingData.displayName ?? undefined) &&
+      (profileFields.email ?? undefined) === (existingData.email ?? undefined) &&
+      (profileFields.photoURL ?? undefined) === (existingData.photoURL ?? undefined);
+    if (unchanged) return;
+
+    try {
+      await updateDoc(ref, {
+        ...profileFields,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      if (isQuotaOrRateLimitError(error)) {
+        this.tripCooldown(error);
+        return;
       }
+      handleFirestoreError(error, OperationType.UPDATE, path);
     }
   }
 
   private async readSaveDoc<T>(uid: string, saveId: string): Promise<{ payload: T; selectedStar?: string } | null> {
-    if (!db) return null;
+    if (!db || this.isCooldownActive()) return null;
     const path = `users/${uid}/saves/${saveId}`;
     const ref = doc(db, 'users', uid, 'saves', saveId);
     try {
@@ -722,6 +846,10 @@ class CloudAutosaveManager {
       }
       return null;
     } catch (error) {
+      if (isQuotaOrRateLimitError(error)) {
+        this.tripCooldown(error);
+        return null;
+      }
       handleFirestoreError(error, OperationType.GET, path);
     }
   }
@@ -733,23 +861,28 @@ class CloudAutosaveManager {
     payload: Record<string, unknown>,
     selectedStar?: LegendId,
   ): Promise<void> {
-    if (!db) return;
+    if (!db || this.isCooldownActive()) return;
     const cal = getCaliforniaDateInfo();
     const path = `users/${uid}/saves/${saveId}`;
     const ref = doc(db, 'users', uid, 'saves', saveId);
 
-    const common = stripUndefinedDeep({
+    const cleanPayload = stripUndefinedDeep(payload);
+    const common: Record<string, unknown> = {
       dateKey: cal.dateKey,
       ...(selectedStar ? { selectedStar } : {}),
-      payload,
+      payload: cleanPayload,
       updatedAt: serverTimestamp(),
-    });
+    };
 
     if (this.existingDocIds.has(saveId)) {
       try {
         await updateDoc(ref, common);
         return;
       } catch (error) {
+        if (isQuotaOrRateLimitError(error)) {
+          this.tripCooldown(error);
+          return;
+        }
         const msg = error instanceof Error ? error.message : String(error);
         if (!msg.toLowerCase().includes('no document to update') && !msg.includes('not-found')) {
           handleFirestoreError(error, OperationType.UPDATE, path);
@@ -759,17 +892,18 @@ class CloudAutosaveManager {
     }
 
     try {
-      await setDoc(
-        ref,
-        stripUndefinedDeep({
-          ownerId: uid,
-          kind,
-          ...common,
-          createdAt: serverTimestamp(),
-        }),
-      );
+      await setDoc(ref, {
+        ownerId: uid,
+        kind,
+        ...common,
+        createdAt: serverTimestamp(),
+      });
       this.existingDocIds.add(saveId);
     } catch (error) {
+      if (isQuotaOrRateLimitError(error)) {
+        this.tripCooldown(error);
+        return;
+      }
       handleFirestoreError(error, OperationType.CREATE, path);
     }
   }
@@ -778,15 +912,43 @@ class CloudAutosaveManager {
     user: User,
     local: FullLocalBundle,
   ): Promise<{ merged: FullLocalBundle; restoredFromCloud: boolean }> {
-    if (!db) {
+    if (!db || this.isCooldownActive()) {
       return { merged: local, restoredFromCloud: false };
     }
+    if (
+      this.lastBootstrapUid === user.uid &&
+      Date.now() - this.lastBootstrapAtMs < MIN_BOOTSTRAP_INTERVAL_MS &&
+      this.syncedInitialUid === user.uid
+    ) {
+      return { merged: this.latestBundle || local, restoredFromCloud: false };
+    }
+    if (this.inflightBootstrap && this.activeUid === user.uid) {
+      return this.inflightBootstrap;
+    }
+    const promise = this.runBootstrap(user, local).finally(() => {
+      if (this.inflightBootstrap === promise) {
+        this.inflightBootstrap = null;
+      }
+    });
+    this.inflightBootstrap = promise;
+    return promise;
+  }
+
+  private async runBootstrap(
+    user: User,
+    local: FullLocalBundle,
+  ): Promise<{ merged: FullLocalBundle; restoredFromCloud: boolean }> {
     this.activeUid = user.uid;
     this.syncedInitialUid = null;
     this.existingDocIds.clear();
     this.lastSyncedHashes = {};
+    this.lastBootstrapUid = user.uid;
+    this.lastBootstrapAtMs = Date.now();
 
     await this.ensureUserRootDoc(user);
+    if (this.isCooldownActive()) {
+      return { merged: local, restoredFromCloud: false };
+    }
 
     const cal = getCaliforniaDateInfo();
     const dailyId = `daily_${cal.dateKey}`;
@@ -798,6 +960,9 @@ class CloudAutosaveManager {
       this.readSaveDoc<Partial<UserSettings>>(user.uid, 'settings'),
       this.readSaveDoc<Record<string, unknown>>(user.uid, dailyId),
     ]);
+    if (this.isCooldownActive()) {
+      return { merged: local, restoredFromCloud: false };
+    }
 
     const mergedClub = clubDoc ? mergeClubStates(local.club, clubDoc.payload) : local.club;
     const mergedCareer = careerDoc ? mergeCareerStates(local.career, careerDoc.payload) : local.career;
@@ -846,28 +1011,28 @@ class CloudAutosaveManager {
     const divPayload = sanitizeDivisionForCloud(mergedDiv);
     const settingsPayload = sanitizeSettingsForCloud(mergedSettings);
 
-    const clubHash = JSON.stringify(clubPayload);
-    const careerHash = JSON.stringify(careerPayload);
-    const divHash = JSON.stringify(divPayload);
-    const settingsHash = JSON.stringify(settingsPayload);
+    const clubHash = stableStringify(clubPayload);
+    const careerHash = stableStringify(careerPayload);
+    const divHash = stableStringify(divPayload);
+    const settingsHash = stableStringify(settingsPayload);
 
     const writes: Promise<void>[] = [];
-    if (!clubDoc || JSON.stringify(clubDoc.payload) !== clubHash) {
+    if (!clubDoc || stableStringify(clubDoc.payload) !== clubHash) {
       writes.push(this.writeSaveDoc(user.uid, 'club', 'club', clubPayload, mergedStar));
     }
     this.lastSyncedHashes.club = clubHash;
 
-    if (!careerDoc || JSON.stringify(careerDoc.payload) !== careerHash) {
+    if (!careerDoc || stableStringify(careerDoc.payload) !== careerHash) {
       writes.push(this.writeSaveDoc(user.uid, 'career', 'career', careerPayload, mergedStar));
     }
     this.lastSyncedHashes.career = careerHash;
 
-    if (!divDoc || JSON.stringify(divDoc.payload) !== divHash) {
+    if (!divDoc || stableStringify(divDoc.payload) !== divHash) {
       writes.push(this.writeSaveDoc(user.uid, 'division', 'division', divPayload, mergedStar));
     }
     this.lastSyncedHashes.division = divHash;
 
-    if (!settingsDoc || JSON.stringify(settingsDoc.payload) !== settingsHash) {
+    if (!settingsDoc || stableStringify(settingsDoc.payload) !== settingsHash) {
       writes.push(this.writeSaveDoc(user.uid, 'settings', 'settings', settingsPayload, mergedStar));
     }
     this.lastSyncedHashes.settings = settingsHash;
@@ -928,7 +1093,7 @@ class CloudAutosaveManager {
     bundle: FullLocalBundle,
   ): void {
     this.latestBundle = bundle;
-    if (!db || !user || !user.emailVerified) return;
+    if (!db || !user || !user.emailVerified || this.isCooldownActive()) return;
     if (this.activeUid !== user.uid || this.syncedInitialUid !== user.uid) return;
 
     const existingTimer = this.timers[category];
@@ -938,8 +1103,11 @@ class CloudAutosaveManager {
 
     this.timers[category] = window.setTimeout(() => {
       delete this.timers[category];
-      void this.flushCategory(user, category, this.latestBundle || bundle);
-    }, 1500);
+      this.flushCategory(user, category, this.latestBundle || bundle).catch((err) => {
+        console.warn('Background cloud save paused:', err);
+        this.tripCooldown(err);
+      });
+    }, SAVE_DEBOUNCE_MS);
   }
 
   private async flushCategory(
@@ -947,7 +1115,7 @@ class CloudAutosaveManager {
     category: SaveCategory,
     bundle: FullLocalBundle,
   ): Promise<void> {
-    if (!user.emailVerified || this.syncedInitialUid !== user.uid) return;
+    if (!user.emailVerified || this.syncedInitialUid !== user.uid || this.isCooldownActive()) return;
 
     const payload =
       category === 'club'
@@ -958,23 +1126,38 @@ class CloudAutosaveManager {
         ? sanitizeDivisionForCloud(bundle.divisionState)
         : sanitizeSettingsForCloud(bundle.settings);
 
-    const hash = JSON.stringify(payload);
+    const hash = stableStringify(payload);
     if (this.lastSyncedHashes[category] === hash) return;
 
-    await this.writeSaveDoc(user.uid, category, category, payload, bundle.selectedStar);
+    try {
+      await this.writeSaveDoc(user.uid, category, category, payload, bundle.selectedStar);
+    } catch (err) {
+      console.warn(`Cloud save skipped for ${category}:`, err);
+      this.tripCooldown(err);
+      return;
+    }
+    if (this.isCooldownActive()) return;
     this.lastSyncedHashes[category] = hash;
 
     // Also update daily checkpoint snapshot on club changes when a new California day begins
     const cal = getCaliforniaDateInfo();
     if (category === 'club' && this.lastSyncedHashes.daily !== cal.dateKey) {
-      await this.writeSaveDoc(
-        user.uid,
-        `daily_${cal.dateKey}`,
-        'daily_snapshot',
-        this.buildDailySnapshotPayload(bundle, cal.dateKey),
-        bundle.selectedStar,
-      );
-      this.lastSyncedHashes.daily = cal.dateKey;
+      try {
+        await this.writeSaveDoc(
+          user.uid,
+          `daily_${cal.dateKey}`,
+          'daily_snapshot',
+          this.buildDailySnapshotPayload(bundle, cal.dateKey),
+          bundle.selectedStar,
+        );
+        if (!this.isCooldownActive()) {
+          this.lastSyncedHashes.daily = cal.dateKey;
+        }
+      } catch (err) {
+        console.warn('Daily snapshot cloud save skipped:', err);
+        this.tripCooldown(err);
+        return;
+      }
     }
 
     const prevMeta = loadDailyAutosaveMeta();
@@ -993,7 +1176,21 @@ class CloudAutosaveManager {
     saveSelectedStar(bundle.selectedStar);
     await mirrorBundleToIndexedDb(bundle);
 
-    if (!db || !user || !user.emailVerified || this.syncedInitialUid !== user.uid) return;
+    if (
+      !db ||
+      !user ||
+      !user.emailVerified ||
+      this.syncedInitialUid !== user.uid ||
+      this.isCooldownActive()
+    ) {
+      return;
+    }
+
+    const now = Date.now();
+    if (!forceDailySnapshot && now - this.lastFlushAtMs < MIN_FLUSH_INTERVAL_MS) {
+      return;
+    }
+    this.lastFlushAtMs = now;
 
     for (const k of Object.keys(this.timers) as SaveCategory[]) {
       const t = this.timers[k];
@@ -1009,15 +1206,25 @@ class CloudAutosaveManager {
     ]);
 
     const cal = getCaliforniaDateInfo();
-    if (forceDailySnapshot || this.lastSyncedHashes.daily !== cal.dateKey) {
-      await this.writeSaveDoc(
-        user.uid,
-        `daily_${cal.dateKey}`,
-        'daily_snapshot',
-        this.buildDailySnapshotPayload(bundle, cal.dateKey),
-        bundle.selectedStar,
-      );
-      this.lastSyncedHashes.daily = cal.dateKey;
+    if (
+      !this.isCooldownActive() &&
+      (forceDailySnapshot || this.lastSyncedHashes.daily !== cal.dateKey)
+    ) {
+      try {
+        await this.writeSaveDoc(
+          user.uid,
+          `daily_${cal.dateKey}`,
+          'daily_snapshot',
+          this.buildDailySnapshotPayload(bundle, cal.dateKey),
+          bundle.selectedStar,
+        );
+        if (!this.isCooldownActive()) {
+          this.lastSyncedHashes.daily = cal.dateKey;
+        }
+      } catch (err) {
+        console.warn('Daily snapshot flush skipped:', err);
+        this.tripCooldown(err);
+      }
     }
   }
 }

@@ -196,19 +196,19 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
-      <div className="w-full max-w-5xl max-h-[94vh] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 bg-[#050B10]/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+      <div className="w-full max-w-5xl max-h-[94vh] bg-[#071119] fc-diagonal-slash border border-[#1DF59C]/45 shadow-[0_28px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col text-white">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50/80 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-white/12 bg-[#050B10] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <ClubCrest clubName={previewProfile.clubName} size="md" className="w-9 h-9" />
             <div className="min-w-0">
-              <div className="text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-emerald-700">
+              <div className="text-[10px] font-mono-tabular font-bold uppercase tracking-widest text-[#1DF59C]">
                 {mode === 'create'
                   ? 'FC 27 PLAYER CAREER · FIRST-TEAM PRO INTAKE'
                   : 'CAREER APPEARANCE & KIT CUSTOMIZER'}
               </div>
-              <h2 className="font-display text-2xl font-black uppercase tracking-wide text-slate-900 leading-tight truncate">
+              <h2 className="font-display text-2xl font-black italic uppercase tracking-wide text-white leading-tight truncate">
                 {mode === 'create' ? 'Create Your Pro Wonderkid' : 'Customize Player'}
               </h2>
             </div>
@@ -219,7 +219,7 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close Player Creator"
-              className="w-10 h-10 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 flex items-center justify-center cursor-pointer shrink-0"
+              className="w-9 h-9 bg-[#0C1923] border border-white/12 hover:border-[#1DF59C]/55 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -232,17 +232,17 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
           className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto"
         >
           {/* Left 3D Model Studio */}
-          <div className="lg:col-span-5 bg-gradient-to-b from-slate-50 via-white to-slate-100 border-b lg:border-b-0 lg:border-r border-slate-200 p-4 flex flex-col justify-between min-h-[360px]">
+          <div className="lg:col-span-5 bg-gradient-to-b from-[#07151F] via-[#050C12] to-[#04090E] border-b lg:border-b-0 lg:border-r border-white/12 p-4 flex flex-col justify-between min-h-[360px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-mono-tabular font-bold text-slate-600">
+              <div className="flex items-center gap-2 text-xs font-mono-tabular font-bold text-slate-300">
                 <NationFlag nationality={nationality} size="sm" />
                 <span>{nationality}</span>
                 <span>·</span>
                 <span>AGE {career.age}</span>
                 <span>·</span>
-                <span className="text-emerald-700">{position}</span>
+                <span className="text-[#1DF59C]">{position}</span>
               </div>
-              <div className="flex items-center gap-1 bg-slate-200/75 p-1 rounded-lg">
+              <div className="flex items-center gap-1 bg-[#050B10] border border-white/12 p-1">
                 {(
                   [
                     { id: 'full', label: 'Full', icon: User },
@@ -257,10 +257,10 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setCameraView(tab.id)}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors ${
+                      className={`min-h-[32px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-slate-900 text-white shadow-sm'
-                          : 'text-slate-700 hover:bg-white/70'
+                          ? 'bg-[#1DF59C] text-[#03120B]'
+                          : 'text-slate-300 hover:bg-white/10'
                       }`}
                     >
                       <Icon className="w-3 h-3" />
@@ -271,26 +271,26 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
               </div>
             </div>
 
-            <div className="relative flex-1 min-h-[270px] sm:min-h-[340px] my-2 rounded-xl overflow-hidden bg-[radial-gradient(circle_at_50%_38%,rgba(16,185,129,0.12),transparent_65%)] border border-slate-200/80">
+            <div className="relative flex-1 min-h-[270px] sm:min-h-[340px] my-2 overflow-hidden bg-[radial-gradient(circle_at_50%_38%,rgba(29,245,156,0.16),transparent_65%)] border border-white/12">
               <PlayerPreview3D profile={previewProfile} cameraView={cameraView} className="w-full h-full" />
-              <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-mono-tabular text-slate-500">
+              <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-mono-tabular text-slate-400">
                 <span>Drag model to rotate 360°</span>
-                <span className="font-bold text-slate-900">
+                <span className="font-bold text-white">
                   #{previewProfile.number} {previewProfile.shirtName}
                 </span>
               </div>
             </div>
 
-            <div className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-3 text-xs">
+            <div className="px-3.5 py-2.5 bg-[#050B10] border border-white/12 flex items-center justify-between gap-3 text-xs">
               <div>
-                <div className="font-bold text-slate-900">{previewProfile.clubName}</div>
-                <div className="text-slate-500">
+                <div className="font-bold text-white">{previewProfile.clubName}</div>
+                <div className="text-slate-400">
                   Ages +1 year every 20 California calendar days
                 </div>
               </div>
               <div className="text-right font-mono-tabular">
                 <div className="text-[10px] uppercase text-slate-400">Starting OVR</div>
-                <div className="text-lg font-black text-emerald-700 tabular-nums">
+                <div className="text-lg font-black text-[#1DF59C] tabular-nums">
                   {previewProfile.ovr}
                 </div>
               </div>
@@ -298,11 +298,11 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
           </div>
 
           {/* Right Customization Controls */}
-          <div className="lg:col-span-7 p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto">
+          <div className="lg:col-span-7 p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto bg-[#071119]">
             {/* Identity & Kit Number */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-5">
-                <label className="block text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1">
                   Player Full Name
                 </label>
                 <input
@@ -312,13 +312,13 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Leo Silva"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                  className="w-full px-3 py-2 bg-[#050B10] border border-white/15 text-sm font-semibold text-white focus:outline-none focus:border-[#1DF59C]"
                 />
               </div>
 
               <div className="sm:col-span-5">
-                <label className="block text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1">
-                  Jersey Back Name (Bold Black)
+                <label className="block text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Jersey Back Name
                 </label>
                 <input
                   type="text"
@@ -327,12 +327,12 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                   value={shirtName}
                   onChange={(e) => setShirtName(e.target.value.toUpperCase())}
                   placeholder="SILVA"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm font-black uppercase tracking-wider text-slate-900 focus:outline-none focus:border-emerald-600"
+                  className="w-full px-3 py-2 bg-[#050B10] border border-white/15 text-sm font-black uppercase tracking-wider text-white focus:outline-none focus:border-[#1DF59C]"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1">
                   Kit #
                 </label>
                 <input
@@ -342,7 +342,7 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                   required
                   value={number}
                   onChange={(e) => setNumber(Math.min(99, Math.max(1, Number(e.target.value) || 1)))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm font-mono-tabular font-black text-slate-900 focus:outline-none focus:border-emerald-600"
+                  className="w-full px-3 py-2 bg-[#050B10] border border-white/15 text-sm font-mono-tabular font-black text-white focus:outline-none focus:border-[#1DF59C]"
                 />
               </div>
             </div>
@@ -350,16 +350,16 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
             {/* Pitch Position & Origin Country */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1">
                   Pitch Position
                 </label>
                 <select
                   value={position}
                   onChange={(e) => setPosition(e.target.value as CareerPosition)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                  className="w-full min-h-[40px] px-3 py-2 bg-[#050B10] border border-white/15 text-sm font-semibold text-white focus:outline-none focus:border-[#1DF59C]"
                 >
                   {POSITIONS.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={p.id} value={p.id} className="bg-[#050B10] text-white">
                       {p.label}
                     </option>
                   ))}
@@ -367,18 +367,18 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1">
+                <label className="block text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1">
                   Origin / Country
                 </label>
-                <div className="flex items-center gap-2 px-3 py-1.5 min-h-[40px] rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600">
+                <div className="flex items-center gap-2 px-3 py-1.5 min-h-[40px] bg-[#050B10] border border-white/15 focus-within:border-[#1DF59C]">
                   <NationFlag nationality={nationality} size="sm" />
                   <select
                     value={nationality}
                     onChange={(e) => setNationality(e.target.value)}
-                    className="w-full bg-transparent text-sm font-semibold text-slate-900 focus:outline-none"
+                    className="w-full bg-transparent text-sm font-semibold text-white focus:outline-none"
                   >
                     {COUNTRIES.map((c) => (
-                      <option key={c} value={c}>
+                      <option key={c} value={c} className="bg-[#050B10] text-white">
                         {c}
                       </option>
                     ))}
@@ -390,13 +390,13 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
             {/* Real 3D Head Model Selection */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <div className="text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500">
-                  Real 3D Head Model ({HEAD_MODEL_OPTIONS.length} Real 3D Models)
+                <div className="text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400">
+                  Real 3D Head Model ({HEAD_MODEL_OPTIONS.length} Models)
                 </div>
                 <button
                   type="button"
                   onClick={() => setCameraView('face')}
-                  className="text-[11px] font-bold text-emerald-700 hover:text-emerald-600 cursor-pointer"
+                  className="text-[11px] font-bold text-[#1DF59C] hover:text-[#C8FF29] cursor-pointer"
                 >
                   Zoom to Head
                 </button>
@@ -409,17 +409,17 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                       key={h.id}
                       type="button"
                       onClick={() => setHeadVariant(h.id)}
-                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
+                      className={`p-2.5 border text-left cursor-pointer transition-all flex flex-col justify-between ${
                         active
-                          ? 'bg-emerald-50/90 border-emerald-600 text-emerald-950 ring-2 ring-emerald-500/25 shadow-sm'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                          ? 'bg-[#081F18] border-[#1DF59C] text-white'
+                          : 'bg-[#050B10] border-white/12 text-slate-300 hover:border-white/30'
                       }`}
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-xs font-black tracking-tight">{h.label}</span>
-                        {active && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                        {active && <Check className="w-3.5 h-3.5 text-[#1DF59C] shrink-0" />}
                       </div>
-                      <span className="text-[10px] text-slate-500 leading-tight">{h.desc}</span>
+                      <span className="text-[10px] text-slate-400 leading-tight">{h.desc}</span>
                     </button>
                   );
                 })}
@@ -428,7 +428,7 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
 
             {/* Skin Color */}
             <div>
-              <div className="text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              <div className="text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                 Skin Color
               </div>
               <div className="flex flex-wrap gap-2">
@@ -438,14 +438,14 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                     type="button"
                     onClick={() => setSkinHex(s.hex)}
                     title={s.label}
-                    className={`min-h-[38px] px-2.5 rounded-lg border flex items-center gap-2 text-xs font-semibold cursor-pointer ${
+                    className={`min-h-[36px] px-2.5 border flex items-center gap-2 text-xs font-semibold cursor-pointer ${
                       skinHex === s.hex
-                        ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-500/30'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        ? 'border-[#1DF59C] bg-[#081F18] text-white'
+                        : 'border-white/12 bg-[#050B10] text-slate-300 hover:border-white/30'
                     }`}
                   >
                     <span
-                      className="w-4 h-4 rounded-sm border border-black/15"
+                      className="w-4 h-4 rounded-sm border border-white/25"
                       style={{ backgroundColor: s.hex }}
                     />
                     <span>{s.label}</span>
@@ -457,7 +457,7 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
             {/* Eye Color & Goal Celebration */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
               <div className="sm:col-span-5">
-                <div className="text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                <div className="text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                   Eye Color (Custom Head)
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -467,14 +467,14 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                       type="button"
                       onClick={() => setEyeHex(e.hex)}
                       title={e.label}
-                      className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+                      className={`px-2.5 py-1.5 border flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
                         eyeHex === e.hex
-                          ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          ? 'border-[#1DF59C] bg-[#081F18] text-white'
+                          : 'border-white/12 bg-[#050B10] text-slate-300 hover:border-white/30'
                       }`}
                     >
                       <span
-                        className="w-3.5 h-3.5 rounded-full border border-black/15"
+                        className="w-3.5 h-3.5 rounded-full border border-white/25"
                         style={{ backgroundColor: e.hex }}
                       />
                       <span>{e.label}</span>
@@ -484,7 +484,7 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
               </div>
 
               <div className="sm:col-span-7">
-                <div className="text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                <div className="text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                   Goal Celebration
                 </div>
                 <div className="grid grid-cols-3 gap-2">
@@ -493,10 +493,10 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
                       key={c.id}
                       type="button"
                       onClick={() => setCelebration(c.id)}
-                      className={`py-2 px-2 rounded-lg border text-xs font-bold cursor-pointer ${
+                      className={`py-2 px-2 border text-xs font-bold cursor-pointer ${
                         celebration === c.id
-                          ? 'bg-amber-500 text-slate-950 border-amber-500'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          ? 'bg-[#F5D27A] text-[#1C1202] border-[#F5D27A]'
+                          : 'bg-[#050B10] text-slate-300 border-white/12 hover:border-white/30'
                       }`}
                     >
                       {c.label}
@@ -507,19 +507,19 @@ export const PlayerCreatorModal: React.FC<PlayerCreatorModalProps> = ({
             </div>
 
             {/* Submit Bar */}
-            <div className="pt-2 mt-auto border-t border-slate-200 flex items-center justify-end gap-3">
+            <div className="pt-3 mt-auto border-t border-white/12 flex items-center justify-end gap-3">
               {onClose && (
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-sm font-bold cursor-pointer"
+                  className="px-4 py-2.5 border border-white/15 bg-[#0C1923] text-slate-200 hover:border-white/35 text-sm font-display font-bold italic uppercase tracking-wider cursor-pointer"
                 >
                   Cancel
                 </button>
               )}
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-display text-lg font-black uppercase tracking-wide flex items-center gap-2 shadow-sm cursor-pointer"
+                className="px-6 py-2.5 fc-btn-primary text-lg flex items-center gap-2 cursor-pointer"
               >
                 <UserCheck className="w-5 h-5" />
                 {mode === 'create' ? `Sign ${previewProfile.clubName} Contract` : 'Save Player Look'}

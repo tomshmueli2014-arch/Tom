@@ -109,6 +109,23 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function isQuotaOrRateLimitError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  return (
+    code === 'resource-exhausted' ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('rate exceeded') ||
+    msg.includes('rate limit') ||
+    msg.includes('too many requests') ||
+    msg.includes('429')
+  );
+}
+
 export async function testConnection(): Promise<void> {
   if (!db) return;
   try {
@@ -119,8 +136,6 @@ export async function testConnection(): Promise<void> {
     }
   }
 }
-
-void testConnection();
 
 export async function signInWithGoogleCloud(): Promise<User | null> {
   if (!auth || !googleProvider) {

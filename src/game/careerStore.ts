@@ -2726,3 +2726,17 @@ export function buildCareerMatchPayload(career: CareerState): {
     opponentClub,
   };
 }
+
+export function adjustCareerBankBalance(
+  state: CareerState,
+  delta: number,
+): CareerState {
+  const nextBalance = Math.max(0, Math.round(state.bankBalance + delta));
+  const updated: CareerState = {
+    ...state,
+    bankBalance: nextBalance,
+  };
+  saveCareerState(updated);
+  return updated;
+}
+

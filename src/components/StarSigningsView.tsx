@@ -149,41 +149,41 @@ export const StarSigningsView: React.FC<StarSigningsViewProps> = ({
   };
 
   return (
-    <div className="pointer-events-auto flex-1 min-h-0 flex flex-col bg-[#080C12] text-white overflow-hidden select-none">
-      {/* Subtle Radial Teal/Emerald Stadium Gradient */}
+    <div className="pointer-events-auto flex-1 min-h-0 flex flex-col fc-shell-bg text-white overflow-hidden select-none">
+      {/* Subtle Diagonal Stadium Light Slash */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(circle_at_15%_30%,rgba(6,182,212,0.16),transparent_45%),radial-gradient(circle_at_85%_20%,rgba(0,224,114,0.12),transparent_45%),linear-gradient(180deg,#090E16_0%,#06090E_100%)]"
+        className="pointer-events-none fixed inset-0 -z-10 fc-diagonal-slash"
       />
 
-      {/* TOP HEADER BAR matching Star Signings Reference */}
-      <header className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-white/10 bg-[#0A1019]/95 shrink-0">
+      {/* TOP HEADER BAR */}
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-2.5 fc-header-bar shrink-0">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to Home"
-            className="w-9 h-9 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer transition-colors"
+            className="w-9 h-9 bg-[#0C1923] hover:bg-[#132939] border border-white/15 hover:border-[#1DF59C]/55 flex items-center justify-center text-white cursor-pointer transition-colors"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wide text-white leading-none">
-              STAR SIGNINGS
+            <h1 className="font-display text-2xl sm:text-3xl font-black italic uppercase tracking-wide text-white leading-none">
+              STAR <span className="text-[#38BDF8]">SIGNINGS</span>
             </h1>
-            <p className="text-[10px] font-mono-tabular uppercase tracking-widest text-[#38BDF8] mt-0.5">
-              Release Players for Shards · Sign 122–124 OVR Icons &amp; Promos
+            <p className="text-[10px] font-mono-tabular uppercase tracking-widest text-[#38BDF8]/90 mt-0.5">
+              Release Players for Shards · Sign Icons &amp; Promos
             </p>
           </div>
         </div>
 
-        {/* Currency & Quick Nav Pills matching screenshot top-right */}
+        {/* Currency & Quick Nav */}
         <div className="flex items-center gap-2">
           {toast && (
             <div
-              className={`hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider shadow-lg ${
+              className={`hidden md:flex items-center gap-1.5 px-3 py-1 text-xs font-display font-black italic uppercase tracking-wider shadow-lg ${
                 toast.tone === 'earn'
-                  ? 'bg-[#00E072] text-[#05120B]'
+                  ? 'bg-[#1DF59C] text-[#03120B]'
                   : 'bg-[#38BDF8] text-[#04121D]'
               }`}
             >
@@ -192,15 +192,15 @@ export const StarSigningsView: React.FC<StarSigningsViewProps> = ({
             </div>
           )}
 
-          {/* Shards Pill (Cyan Token matching reference screenshot) */}
+          {/* Shards Counter */}
           <div
             title="Star Shards Balance"
-            className="min-h-[34px] px-3 py-1 rounded-full bg-[#0E1E2B] border border-[#22D3EE]/60 flex items-center gap-1.5"
+            className="min-h-[34px] px-3 py-1 bg-[#081924] border border-[#38BDF8]/55 flex items-center gap-1.5 whitespace-nowrap"
           >
-            <span className="w-5 h-5 rounded-full bg-gradient-to-br from-[#22D3EE] to-[#0284C7] flex items-center justify-center text-[#03141E]">
+            <span className="w-5 h-5 bg-gradient-to-br from-[#38BDF8] to-[#0284C7] fc-crest-clip flex items-center justify-center text-[#03141E]">
               <Coins className="w-3 h-3" />
             </span>
-            <span className="font-mono-tabular text-xs font-black text-[#67E8F9] tabular-nums">
+            <span className="font-mono-tabular text-xs font-black text-[#7DD3FC] tabular-nums">
               {club.shards.toLocaleString()}
             </span>
             <span className="text-[10px] font-mono-tabular uppercase text-cyan-200/80 hidden sm:inline">

@@ -25,7 +25,6 @@ export const UPLOADED_ASSETS = {
   playerGlb: '/models/football-player.glb',
   playerAnimsGlb: '/models/player-animations.glb',
   stadiumGlb: '/models/stadium.glb',
-  goalGlb: '/models/goal.glb',
   pesGoalnetAlbedo: '/textures/goal/pes-goalnet-albedo.png',
   pesGoalnetNormal: '/textures/goal/pes-goalnet-normal.png',
   crowdGlb: '/models/crowd-spectator.glb',
@@ -168,12 +167,10 @@ let globalBallInflight: Promise<THREE.Group | null> | null = null;
 let globalStadiumCache: THREE.Group | null = null;
 let globalStadiumInflight: Promise<THREE.Group | null> | null = null;
 let globalGoalCache: {
-  model: THREE.Group;
   netAlbedo: THREE.Texture;
   netNormal: THREE.Texture;
 } | null = null;
 let globalGoalInflight: Promise<{
-  model: THREE.Group;
   netAlbedo: THREE.Texture;
   netNormal: THREE.Texture;
 } | null> | null = null;
@@ -758,28 +755,21 @@ export class AssetLoader {
   }
 
   public async loadGoalAsset(): Promise<{
-    model: THREE.Group;
     netAlbedo: THREE.Texture;
     netNormal: THREE.Texture;
   } | null> {
     if (globalGoalCache) {
       return {
-        model: globalGoalCache.model.clone(true),
         netAlbedo: globalGoalCache.netAlbedo,
         netNormal: globalGoalCache.netNormal,
       };
     }
     if (!globalGoalInflight) {
-      globalGoalInflight = this.withTimeout(
-        new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-          this.gltfLoader.load(UPLOADED_ASSETS.goalGlb, resolve, undefined, reject);
-        }),
-        15000,
-      )
-        .then((gltf) => {
-          const netAlbedo = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetAlbedo, 22, 8, true);
-          const netNormal = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetNormal, 22, 8, false);
-          globalGoalCache = { model: gltf.scene, netAlbedo, netNormal };
+      globalGoalInflight = Promise.resolve()
+        .then(() => {
+          const netAlbedo = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetAlbedo, 24, 9, true);
+          const netNormal = this.loadRepeatedTexture(UPLOADED_ASSETS.pesGoalnetNormal, 24, 9, false);
+          globalGoalCache = { netAlbedo, netNormal };
           return globalGoalCache;
         })
         .catch(() => null)
@@ -790,7 +780,6 @@ export class AssetLoader {
     const loaded = await globalGoalInflight;
     return loaded
       ? {
-          model: loaded.model.clone(true),
           netAlbedo: loaded.netAlbedo,
           netNormal: loaded.netNormal,
         }

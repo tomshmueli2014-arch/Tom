@@ -12,6 +12,7 @@ import {
   SkipForward,
   Star,
 } from 'lucide-react';
+import { getAcademyMissionByDrill } from '../game/academyStore';
 import { getSkillMoveDef } from '../game/clubStore';
 import { VsAttackOutcomeSummary } from '../game/divisionRivalsStore';
 import { getPositionOvrPenalty } from '../game/formations';
@@ -143,8 +144,18 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
   const awayPossPct = 100 - homePossPct;
 
   const sg = hud.mode === 'practice' ? hud.skillGame : null;
+  const academyMission = sg ? getAcademyMissionByDrill(sg.drill) : undefined;
   const swipe = sg?.swipe;
-  const nextSkillOrder: PracticeDrill[] = ['freekick', 'penalty', 'dribbling', 'passing'];
+  const nextSkillOrder: PracticeDrill[] = [
+    'passing',
+    'penalty',
+    'dribbling',
+    'freekick',
+    'finesse',
+    'power_shot',
+    'skills',
+    'counter',
+  ];
   const nextSkillDrill: PracticeDrill = sg
     ? nextSkillOrder[(nextSkillOrder.indexOf(sg.drill) + 1 + nextSkillOrder.length) % nextSkillOrder.length] || 'freekick'
     : 'freekick';
@@ -346,15 +357,15 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
       <div className="relative z-30 flex flex-col gap-2 w-full">
         <div className="flex items-center justify-between gap-2 w-full">
           {/* EA SPORTS FC Mobile 26 Broadcast Scorebug */}
-          <div className="pointer-events-auto flex items-center rounded-lg overflow-hidden bg-[#050C14]/92 border border-white/15 shadow-[0_6px_22px_rgba(0,0,0,0.55)] shrink-0">
+          <div className="pointer-events-auto flex items-stretch overflow-hidden bg-[#050B10]/94 border border-white/15 shadow-[0_8px_24px_rgba(0,0,0,0.6)] shrink-0">
             {hud.mode === 'vs_attack' ? (
               <>
-                <div className="px-2 sm:px-3 py-1.5 sm:py-2 bg-[#1DF59C] text-[#04120C] font-display text-xs sm:text-sm font-black uppercase tracking-wider whitespace-nowrap">
+                <div className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-gradient-to-r from-[#1DF59C] to-[#10B981] text-[#03120B] font-display text-xs sm:text-sm font-black italic uppercase tracking-wider whitespace-nowrap flex items-center">
                   VS ATK
                 </div>
-                <div className="px-2 sm:px-3 py-1.5 sm:py-2 bg-[#0B1C2B] flex items-center gap-1.5">
-                  <span className="w-1 h-4 rounded-sm bg-[#1DF59C]" />
-                  <span className="font-display text-sm sm:text-base font-extrabold tracking-wide text-white uppercase whitespace-nowrap">
+                <div className="px-2 sm:px-3 py-1.5 sm:py-2 bg-[#07141E] flex items-center gap-1.5">
+                  <span className="w-1 h-4 bg-[#1DF59C]" />
+                  <span className="font-display text-sm sm:text-base font-black italic tracking-wide text-white uppercase whitespace-nowrap">
                     YOU
                   </span>
                 </div>
@@ -390,7 +401,7 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
               </>
             ) : hud.mode === 'practice' ? (
               <>
-                <div className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-[#1DF59C] text-[#04120C] font-display text-xs sm:text-base font-black uppercase tracking-wider whitespace-nowrap">
+                <div className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-gradient-to-r from-[#1DF59C] to-[#C8FF29] text-[#03120B] font-display text-xs sm:text-base font-black italic uppercase tracking-wider whitespace-nowrap flex items-center">
                   {sg && sg.drill !== 'freeplay' && sg.drill !== 'finesse' ? 'SKILL GAME' : 'PRACTICE'}
                 </div>
                 {sg ? (
@@ -520,17 +531,17 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
             )}
           </div>
 
-          {/* Top Right: Clean Back-to-Menu + Pause Controls Only (all camera, audio, touch & rules live in Settings) */}
+          {/* Top Right: Crisp FC Mobile Menu + Pause Controls */}
           <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onExitToMenu}
               title="Back to Menu"
               aria-label="Back to Menu"
-              className="min-w-[38px] min-h-[38px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-[#050C14]/92 border border-white/14 text-slate-200 hover:text-white hover:border-[#1DF59C]/45 cursor-pointer"
+              className="min-w-[38px] min-h-[38px] px-2.5 flex items-center justify-center gap-1.5 bg-[#050B10]/94 border border-white/15 text-slate-200 hover:text-[#1DF59C] hover:border-[#1DF59C]/55 cursor-pointer transition-colors"
             >
               <Home className="w-4 h-4" />
-              <span className="hidden sm:inline font-display text-xs font-extrabold uppercase tracking-wider">
+              <span className="hidden sm:inline font-display text-xs font-black italic uppercase tracking-wider">
                 Menu
               </span>
             </button>
@@ -539,7 +550,7 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
               onClick={onTogglePause}
               title="Pause Match"
               aria-label="Pause Match"
-              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg bg-[#050C14]/92 border border-white/14 text-slate-200 hover:text-white hover:border-[#1DF59C]/45 cursor-pointer"
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center bg-[#050B10]/94 border border-white/15 text-slate-200 hover:text-[#1DF59C] hover:border-[#1DF59C]/55 cursor-pointer transition-colors"
             >
               <Pause className="w-4 h-4" />
             </button>
@@ -584,6 +595,11 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
                       <span className="text-[11px] sm:text-xs text-slate-300 truncate max-w-xl">
                         {sg.instruction}
                       </span>
+                      {academyMission && (
+                        <span className="hidden md:inline-block px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-mono-tabular font-bold text-emerald-200 max-w-md truncate">
+                          TIP: {academyMission.proTip}
+                        </span>
+                      )}
                     </div>
 
                     {/* Mode-Specific Scorecard / Progress */}
@@ -702,17 +718,23 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
       <div className="flex-1 flex flex-col items-center justify-start pt-2 sm:pt-4 gap-2 pointer-events-none">
         {hud.goalBanner && !hud.replay?.active && (
           <div
-            className={`px-4 sm:px-6 py-2.5 sm:py-3 rounded-2xl bg-[#050C14]/96 border-2 ${
-              hud.goalBanner.team === 'home' ? 'border-[#1DF59C]' : 'border-[#EF4444]'
-            } shadow-[0_18px_48px_rgba(0,0,0,0.78)] flex items-center gap-3.5 sm:gap-5 max-w-[94vw]`}
+            className={`relative overflow-hidden px-4 sm:px-6 py-2.5 sm:py-3 bg-[#050B10]/96 fc-diagonal-slash border-y-2 ${
+              hud.goalBanner.team === 'home' ? 'border-[#1DF59C]' : 'border-[#FF2E4C]'
+            } shadow-[0_18px_48px_rgba(0,0,0,0.82)] flex items-center gap-3.5 sm:gap-5 max-w-[94vw]`}
           >
+            <div
+              aria-hidden="true"
+              className={`w-1.5 self-stretch shrink-0 ${
+                hud.goalBanner.team === 'home' ? 'bg-[#1DF59C]' : 'bg-[#FF2E4C]'
+              }`}
+            />
             <div className="min-w-0 text-left">
               <div className="flex items-center gap-2 flex-wrap">
                 <span
-                  className={`px-2 py-0.5 rounded font-mono-tabular text-[10px] font-black uppercase tracking-widest ${
+                  className={`px-2 py-0.5 fc-crest-clip font-mono-tabular text-[10px] font-black uppercase tracking-widest ${
                     hud.goalBanner.team === 'home'
-                      ? 'bg-[#1DF59C] text-[#04120C]'
-                      : 'bg-[#EF4444] text-white'
+                      ? 'bg-[#1DF59C] text-[#03120B]'
+                      : 'bg-[#FF2E4C] text-white'
                   }`}
                 >
                   {hud.goalBanner.team === 'home'
@@ -821,12 +843,12 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
 
       {/* SKILL GAME COMPLETE CARD OVERLAY */}
       {sg?.finished && !hud.paused && !hud.fullTime && (
-        <div className="fixed inset-0 z-[35] pointer-events-auto bg-[#07090E]/82 flex items-center justify-center p-3 sm:p-6">
-          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#0F1624] border border-[#C8FF29]/55 p-5 sm:p-6 text-center shadow-2xl">
-            <div className="font-mono-tabular text-xs font-bold uppercase tracking-widest text-[#C8FF29]">
+        <div className="fixed inset-0 z-[35] pointer-events-auto bg-[#050B10]/88 flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#071119] fc-diagonal-slash border border-[#1DF59C]/55 p-5 sm:p-6 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)]">
+            <div className="inline-block px-3 py-0.5 fc-crest-clip bg-[#1DF59C] text-[#03120B] font-mono-tabular text-[10px] font-black uppercase tracking-widest">
               SKILL GAME COMPLETE
             </div>
-            <h2 className="font-display text-2xl sm:text-3xl font-black uppercase text-white mt-1">
+            <h2 className="font-display text-2xl sm:text-3xl font-black italic uppercase text-white mt-2">
               {sg.title}
             </h2>
 
@@ -914,17 +936,16 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
       {/* BOTTOM BAR (Walkout Cutscene Banner, Broadcast Replay Bar, Desktop HUD, or Mobile Touch Controls) */}
       {hud.walkoutCutscene?.active ? (
         <div className="flex flex-col items-center gap-2">
-          <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#070B14]/94 border border-[#C8FF29]/70 px-5 py-3.5 flex items-center justify-between gap-4 shadow-2xl">
+          <div className="pointer-events-auto w-full max-w-2xl bg-[#050B10]/95 fc-diagonal-slash border-y-2 border-[#1DF59C] px-5 py-3.5 flex items-center justify-between gap-4 shadow-2xl">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-mono-tabular font-bold uppercase tracking-widest text-[#C8FF29]">
-                <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              <div className="flex items-center gap-2 text-[11px] font-mono-tabular font-bold uppercase tracking-widest text-[#1DF59C]">
                 <span>{hud.walkoutCutscene.title}</span>
                 <span>·</span>
                 <span className="text-slate-300">{hud.walkoutCutscene.subtitle}</span>
               </div>
-              <div className="font-display text-2xl sm:text-3xl font-black uppercase text-white tracking-wide truncate mt-0.5">
+              <div className="font-display text-2xl sm:text-3xl font-black italic uppercase text-white tracking-wide truncate mt-0.5">
                 {hud.walkoutCutscene.homeClub}{' '}
-                <span className="text-slate-400 text-lg">vs</span>{' '}
+                <span className="text-slate-400 text-lg not-italic">vs</span>{' '}
                 {hud.walkoutCutscene.awayClub}
               </div>
             </div>
@@ -932,25 +953,25 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
               <button
                 type="button"
                 onClick={onSkipWalkout}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#C8FF29] hover:bg-[#d8ff66] text-[#07090E] font-display text-sm sm:text-base font-black uppercase tracking-wide flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="min-h-[42px] px-4 py-2 fc-btn-primary text-sm sm:text-base flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <SkipForward className="w-4 h-4 fill-current" />
                 Skip Walkout
               </button>
             )}
           </div>
-          <div className="px-3 py-1 rounded-md bg-[#070B14]/80 border border-white/10 text-[10px] font-mono-tabular uppercase tracking-wider text-slate-300">
+          <div className="px-3 py-1 bg-[#050B10]/85 border border-white/12 text-[10px] font-mono-tabular uppercase tracking-wider text-slate-300">
             Press SPACE or tap SKIP WALKOUT
           </div>
         </div>
       ) : hud.replay?.active ? (
         <div className="flex flex-col items-center gap-1.5">
-          <div className="pointer-events-auto w-full max-w-2xl rounded-2xl bg-[#070B14]/94 border border-[#C8FF29]/70 px-4 py-3 flex flex-col gap-2.5 shadow-2xl">
+          <div className="pointer-events-auto w-full max-w-2xl bg-[#050B10]/95 fc-diagonal-slash border-y-2 border-[#1DF59C] px-4 py-3 flex flex-col gap-2.5 shadow-2xl">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
-                    className={`px-2 py-0.5 rounded font-display text-xs font-extrabold uppercase tracking-wider ${
+                    className={`px-2.5 py-0.5 fc-crest-clip font-display text-xs font-black italic uppercase tracking-wider ${
                       hud.replay.triggerKind === 'foul'
                         ? hud.replay.cardEvent?.card === 'yellow'
                           ? 'bg-[#F5B82E] text-[#07090E]'
@@ -1393,24 +1414,24 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
             ? getPositionOvrPenalty(inPlayer.position, outPlayer.slotPosition || outPlayer.position)
             : 0;
         return (
-          <div className="fixed inset-0 z-[45] pointer-events-auto bg-[#06090F]/92 flex items-center justify-center p-3 sm:p-5">
-            <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-2xl bg-[#0B121E] border border-[#C8FF29]/55 shadow-2xl overflow-hidden text-white">
-              <div className="px-4 sm:px-6 py-3 bg-[#080D16] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+          <div className="fixed inset-0 z-[45] pointer-events-auto bg-[#050B10]/92 flex items-center justify-center p-3 sm:p-5">
+            <div className="w-full max-w-4xl max-h-[92dvh] flex flex-col bg-[#071119] fc-diagonal-slash border border-[#1DF59C]/50 shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden text-white">
+              <div className="px-4 sm:px-6 py-3 bg-[#050B10] border-b border-white/12 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="font-mono-tabular text-[11px] font-black uppercase tracking-widest text-[#C8FF29]">
+                  <div className="font-mono-tabular text-[11px] font-black uppercase tracking-widest text-[#1DF59C]">
                     {subState.postGoalPromptActive
                       ? 'EVERY 3 GOALS · TACTICAL SUBSTITUTION WINDOW'
                       : 'IN-MATCH TEAM MANAGEMENT'}
                   </div>
-                  <h2 className="font-display text-xl sm:text-2xl font-black uppercase tracking-wide text-white leading-none mt-0.5">
+                  <h2 className="font-display text-xl sm:text-2xl font-black italic uppercase tracking-wide text-white leading-none mt-0.5">
                     {subState.postGoalPromptActive
                       ? 'Make a Substitution Before Kickoff?'
                       : 'Live Squad Substitutions'}
                   </h2>
                 </div>
                 <div className="flex items-center gap-2 font-mono-tabular text-xs font-extrabold">
-                  <span className="px-2.5 py-1 rounded bg-[#122238] border border-white/15 text-slate-200 whitespace-nowrap">
-                    SUBS USED: <strong className="text-[#C8FF29]">{subState.subsUsed}/{subState.maxSubs}</strong>
+                  <span className="px-2.5 py-1 bg-[#0C1C26] border border-[#1DF59C]/35 text-slate-200 whitespace-nowrap">
+                    SUBS USED: <strong className="text-[#1DF59C]">{subState.subsUsed}/{subState.maxSubs}</strong>
                   </span>
                 </div>
               </div>
@@ -1602,10 +1623,10 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
 
       {/* PAUSE OR FULL-TIME MATCH REPORT OVERLAY */}
       {(hud.paused || hud.fullTime) && !subModalVisible && (
-        <div className="fixed inset-0 z-40 pointer-events-auto bg-[#07090E]/85 flex items-center justify-center p-3 sm:p-6">
-          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#0F1624] border border-white/15 p-4 sm:p-5">
-            <div className="text-center border-b border-white/10 pb-4">
-              <div className="text-xs font-mono-tabular uppercase tracking-widest text-[#C8FF29]">
+        <div className="fixed inset-0 z-40 pointer-events-auto bg-[#050B10]/88 flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#071119] fc-diagonal-slash border border-[#1DF59C]/45 shadow-[0_24px_64px_rgba(0,0,0,0.85)] p-4 sm:p-5">
+            <div className="text-center border-b border-white/12 pb-4">
+              <div className="inline-block px-3 py-0.5 fc-crest-clip bg-[#1DF59C] text-[#03120B] text-[10px] font-mono-tabular font-black uppercase tracking-widest">
                 {hud.fullTime
                   ? hud.isFriendMatch
                     ? `FRIEND MATCH FULL TIME · ROOM ${hud.friendRoomCode || ''}`
@@ -1725,7 +1746,7 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
               )}
             </div>
 
-            <div className="mt-4 flex flex-col gap-2 text-xs font-mono-tabular">
+            <div className="mt-4 flex flex-col gap-1.5 text-xs font-mono-tabular">
               {[
                 ['Possession', `${homePossPct}%`, `${awayPossPct}%`],
                 ['Shots (On Target)', `${hud.stats.homeShots} (${hud.stats.homeOnTarget})`, `${hud.stats.awayShots} (${hud.stats.awayOnTarget})`],
@@ -1735,11 +1756,11 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
               ].map(([label, left, right]) => (
                 <div
                   key={label}
-                  className="grid grid-cols-3 items-center py-2 px-3 rounded-lg bg-[#090D16] border border-white/8"
+                  className="grid grid-cols-3 items-center py-2 px-3 bg-[#050B10]/90 border border-white/10"
                 >
-                  <span className="font-bold text-[#C8FF29]">{left}</span>
-                  <span className="text-center text-slate-400 font-sans font-medium">{label}</span>
-                  <span className="text-right font-bold text-white">{right}</span>
+                  <span className="font-bold text-[#1DF59C] tabular-nums">{left}</span>
+                  <span className="text-center text-slate-300 font-sans font-semibold">{label}</span>
+                  <span className="text-right font-bold text-white tabular-nums">{right}</span>
                 </div>
               ))}
             </div>
@@ -1749,7 +1770,7 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
                 <button
                   type="button"
                   onClick={onTogglePause}
-                  className="min-h-[44px] py-2.5 px-4 rounded-xl bg-[#C8FF29] text-[#07090E] font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="min-h-[44px] py-2.5 px-4 fc-btn-primary text-lg flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
                   Resume
@@ -1759,7 +1780,7 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
                 <button
                   type="button"
                   onClick={() => setSubDrawerOpen(true)}
-                  className="min-h-[44px] py-2.5 px-4 rounded-xl bg-[#0D2330] text-[#38BDF8] border border-[#38BDF8]/45 hover:border-[#38BDF8] font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="min-h-[44px] py-2.5 px-4 bg-[#072030] text-[#38BDF8] border border-[#38BDF8]/50 hover:border-[#38BDF8] font-display text-lg font-black italic uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <ArrowLeftRight className="w-4 h-4 shrink-0" />
                   Subs ({subState.maxSubs - subState.subsUsed})
@@ -1769,10 +1790,10 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
                 <button
                   type="button"
                   onClick={onRestartMatch}
-                  className={`min-h-[44px] py-2.5 px-4 rounded-xl font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[44px] py-2.5 px-4 font-display text-lg font-black italic uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     hud.fullTime
-                      ? 'sm:col-span-2 lg:col-span-2 bg-[#C8FF29] text-[#07090E]'
-                      : 'bg-[#162033] text-white border border-white/10 hover:border-white/25'
+                      ? 'sm:col-span-2 lg:col-span-2 fc-btn-primary'
+                      : 'bg-[#0C1923] text-white border border-white/15 hover:border-[#1DF59C]/55'
                   }`}
                 >
                   <RotateCcw className="w-4 h-4 shrink-0" />
@@ -1782,7 +1803,7 @@ export const MatchHUD: React.FC<MatchHUDProps> = ({
               <button
                 type="button"
                 onClick={onExitToMenu}
-                className="min-h-[44px] py-2.5 px-4 rounded-xl bg-[#162033] text-white border border-white/10 hover:border-white/25 font-display text-lg font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[44px] py-2.5 px-4 bg-[#0C1923] text-white border border-white/15 hover:border-[#1DF59C]/55 font-display text-lg font-black italic uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Home className="w-4 h-4 shrink-0" />
                 {hud.isFriendMatch ? 'Leave Match' : 'Main Menu'}

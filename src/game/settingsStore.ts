@@ -12,6 +12,9 @@ export type ShadowsQualitySetting = 'auto' | 'off' | 'medium' | 'high';
 export type CrowdQualitySetting = 'auto' | 'off' | 'low' | 'medium' | 'high';
 export type GrassBladesSetting = 'auto' | 'on' | 'off';
 export type AppThemeId =
+  | 'daylight_white'
+  | 'sky_arena'
+  | 'emerald_day'
   | 'midnight_teal'
   | 'fc_royal'
   | 'ballondor_gold'
@@ -22,9 +25,13 @@ export interface AppThemeOption {
   id: AppThemeId;
   name: string;
   subtitle: string;
+  isLight?: boolean;
   bgHex: string;
   surfaceHex: string;
   surfaceAltHex: string;
+  headerBg: string;
+  heroOverlay: string;
+  cardBg: string;
   accentHex: string;
   accentFgHex: string;
   secondaryHex: string;
@@ -36,12 +43,72 @@ export interface AppThemeOption {
 
 export const APP_THEMES: AppThemeOption[] = [
   {
+    id: 'daylight_white',
+    name: 'Daylight Stadium',
+    subtitle: 'Bright Clean Light',
+    isLight: true,
+    bgHex: '#F1F5F9',
+    surfaceHex: '#FFFFFF',
+    surfaceAltHex: '#E2E8F0',
+    headerBg: 'rgba(255,255,255,0.92)',
+    heroOverlay: 'linear-gradient(150deg, rgba(255,255,255,0.22) 0%, rgba(15,23,42,0.18) 52%, rgba(15,23,42,0.72) 100%)',
+    cardBg: 'rgba(255,255,255,0.92)',
+    accentHex: '#059669',
+    accentFgHex: '#FFFFFF',
+    secondaryHex: '#0284C7',
+    borderHex: 'rgba(15,23,42,0.14)',
+    textHex: '#0F172A',
+    mutedHex: '#475569',
+    glowRgba: 'rgba(5,150,105,0.18)',
+  },
+  {
+    id: 'sky_arena',
+    name: 'Skyline Blue',
+    subtitle: 'Bright Broadcast Day',
+    isLight: true,
+    bgHex: '#E0F2FE',
+    surfaceHex: '#F8FAFC',
+    surfaceAltHex: '#DBEAFE',
+    headerBg: 'rgba(240,249,255,0.93)',
+    heroOverlay: 'linear-gradient(150deg, rgba(224,242,254,0.25) 0%, rgba(14,116,144,0.25) 55%, rgba(12,74,110,0.78) 100%)',
+    cardBg: 'rgba(248,250,252,0.92)',
+    accentHex: '#0284C7',
+    accentFgHex: '#FFFFFF',
+    secondaryHex: '#10B981',
+    borderHex: 'rgba(2,132,199,0.2)',
+    textHex: '#0C4A6E',
+    mutedHex: '#334155',
+    glowRgba: 'rgba(2,132,199,0.2)',
+  },
+  {
+    id: 'emerald_day',
+    name: 'Sunlit Pitch',
+    subtitle: 'Crisp Turf Daylight',
+    isLight: true,
+    bgHex: '#ECFDF5',
+    surfaceHex: '#FFFFFF',
+    surfaceAltHex: '#D1FAE5',
+    headerBg: 'rgba(236,253,245,0.94)',
+    heroOverlay: 'linear-gradient(150deg, rgba(236,253,245,0.24) 0%, rgba(5,150,105,0.24) 55%, rgba(6,78,59,0.8) 100%)',
+    cardBg: 'rgba(255,255,255,0.92)',
+    accentHex: '#10B981',
+    accentFgHex: '#FFFFFF',
+    secondaryHex: '#059669',
+    borderHex: 'rgba(6,95,70,0.18)',
+    textHex: '#064E3B',
+    mutedHex: '#047857',
+    glowRgba: 'rgba(16,185,129,0.2)',
+  },
+  {
     id: 'midnight_teal',
     name: 'Pitch Volt',
     subtitle: 'Signature Dark',
     bgHex: '#07090E',
     surfaceHex: '#0F1623',
     surfaceAltHex: '#152033',
+    headerBg: 'rgba(5,11,16,0.92)',
+    heroOverlay: 'linear-gradient(150deg, rgba(7,12,16,0.52) 0%, rgba(14,12,8,0.42) 45%, rgba(5,9,13,0.92) 100%)',
+    cardBg: 'rgba(9,22,34,0.9)',
     accentHex: '#C8FF29',
     accentFgHex: '#07090E',
     secondaryHex: '#00E072',
@@ -57,6 +124,9 @@ export const APP_THEMES: AppThemeOption[] = [
     bgHex: '#060B1A',
     surfaceHex: '#0D1730',
     surfaceAltHex: '#132247',
+    headerBg: 'rgba(6,11,26,0.92)',
+    heroOverlay: 'linear-gradient(150deg, rgba(6,11,26,0.52) 0%, rgba(13,23,48,0.44) 45%, rgba(4,9,20,0.92) 100%)',
+    cardBg: 'rgba(13,23,48,0.9)',
     accentHex: '#38BDF8',
     accentFgHex: '#041224',
     secondaryHex: '#60A5FA',
@@ -72,6 +142,9 @@ export const APP_THEMES: AppThemeOption[] = [
     bgHex: '#0B0905',
     surfaceHex: '#18130B',
     surfaceAltHex: '#231C10',
+    headerBg: 'rgba(11,9,5,0.92)',
+    heroOverlay: 'linear-gradient(150deg, rgba(11,9,5,0.52) 0%, rgba(24,19,11,0.42) 45%, rgba(11,9,5,0.92) 100%)',
+    cardBg: 'rgba(24,19,11,0.9)',
     accentHex: '#F5D27A',
     accentFgHex: '#1A1102',
     secondaryHex: '#F59E0B',
@@ -87,6 +160,9 @@ export const APP_THEMES: AppThemeOption[] = [
     bgHex: '#0D060B',
     surfaceHex: '#190C14',
     surfaceAltHex: '#26131F',
+    headerBg: 'rgba(13,6,11,0.92)',
+    heroOverlay: 'linear-gradient(150deg, rgba(13,6,11,0.52) 0%, rgba(25,12,20,0.44) 45%, rgba(13,6,11,0.92) 100%)',
+    cardBg: 'rgba(25,12,20,0.9)',
     accentHex: '#FB7185',
     accentFgHex: '#1C050C',
     secondaryHex: '#F43F5E',
@@ -102,6 +178,9 @@ export const APP_THEMES: AppThemeOption[] = [
     bgHex: '#050E0B',
     surfaceHex: '#0B1D17',
     surfaceAltHex: '#122B22',
+    headerBg: 'rgba(5,14,11,0.92)',
+    heroOverlay: 'linear-gradient(150deg, rgba(5,14,11,0.52) 0%, rgba(11,29,23,0.42) 45%, rgba(5,14,11,0.92) 100%)',
+    cardBg: 'rgba(11,29,23,0.9)',
     accentHex: '#00E072',
     accentFgHex: '#03150B',
     secondaryHex: '#34D399',
@@ -121,9 +200,13 @@ export function applyAppTheme(themeId: AppThemeId | undefined): AppThemeOption {
   if (typeof document !== 'undefined') {
     const root = document.documentElement;
     root.dataset.theme = opt.id;
+    root.dataset.themeMode = opt.isLight ? 'light' : 'dark';
     root.style.setProperty('--app-bg', opt.bgHex);
     root.style.setProperty('--app-surface', opt.surfaceHex);
     root.style.setProperty('--app-surface-alt', opt.surfaceAltHex);
+    root.style.setProperty('--app-header-bg', opt.headerBg);
+    root.style.setProperty('--app-hero-overlay', opt.heroOverlay);
+    root.style.setProperty('--app-card-bg', opt.cardBg);
     root.style.setProperty('--app-accent', opt.accentHex);
     root.style.setProperty('--app-accent-fg', opt.accentFgHex);
     root.style.setProperty('--app-secondary', opt.secondaryHex);
@@ -216,7 +299,10 @@ export function loadUserSettings(): UserSettings {
         parsed.practiceDrill === 'dribbling' ||
         parsed.practiceDrill === 'passing' ||
         parsed.practiceDrill === 'freeplay' ||
-        parsed.practiceDrill === 'finesse'
+        parsed.practiceDrill === 'finesse' ||
+        parsed.practiceDrill === 'power_shot' ||
+        parsed.practiceDrill === 'skills' ||
+        parsed.practiceDrill === 'counter'
           ? parsed.practiceDrill
           : DEFAULT_USER_SETTINGS.practiceDrill,
       practicePlayerId:
@@ -276,6 +362,9 @@ export function loadUserSettings(): UserSettings {
           ? parsed.grassBladesQuality
           : DEFAULT_USER_SETTINGS.grassBladesQuality,
       theme:
+        parsed.theme === 'daylight_white' ||
+        parsed.theme === 'sky_arena' ||
+        parsed.theme === 'emerald_day' ||
         parsed.theme === 'midnight_teal' ||
         parsed.theme === 'fc_royal' ||
         parsed.theme === 'ballondor_gold' ||

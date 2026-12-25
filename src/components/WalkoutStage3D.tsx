@@ -65,11 +65,18 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
     const w = container.clientWidth || 960;
     const h = container.clientHeight || 540;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: perf.antialias && !isSoftwareGl,
-      alpha: false,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: perf.antialias && !isSoftwareGl,
+        alpha: false,
+        powerPreference: 'high-performance',
+      });
+    } catch (err) {
+      console.warn('WalkoutStage3D WebGL unavailable:', err);
+      onFirstFrameRef.current?.();
+      return;
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.88;
@@ -83,6 +90,17 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     container.appendChild(renderer.domElement);
+
+    let contextLostFlag = false;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLostFlag = true;
+    };
+    const onContextRestored = () => {
+      contextLostFlag = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const activeTier = tierRef.current;
     const isPoolA = activeTier === 'icon';
@@ -532,6 +550,7 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
     let rafId = 0;
     let softTimeoutId = 0;
     let prev = performance.now();
+    let appHidden = typeof document !== 'undefined' && document.hidden;
     let elapsed = 0;
     let doorSlide = 0;
     let walkZ = -4.6;
@@ -539,10 +558,10 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
     const lookCur = new THREE.Vector3(0, 1.25, -4);
 
     const scheduleNext = () => {
-      if (disposed) return;
+      if (disposed || appHidden) return;
       if (isSoftwareGl) {
         softTimeoutId = window.setTimeout(() => {
-          if (!disposed) rafId = requestAnimationFrame(tick);
+          if (!disposed && !appHidden) rafId = requestAnimationFrame(tick);
         }, 72);
       } else {
         rafId = requestAnimationFrame(tick);
@@ -550,7 +569,10 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
     };
 
     const tick = (now: number) => {
-      if (disposed) return;
+      if (disposed || appHidden) {
+        rafId = 0;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
       prev = now;
       elapsed += dt;
@@ -691,7 +713,13 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
       lookCur.z = THREE.MathUtils.damp(lookCur.z, targetLookZ, 6.0, dt);
       camera.lookAt(lookCur);
 
-      renderer.render(scene, camera);
+      if (!contextLostFlag) {
+        try {
+          renderer.render(scene, camera);
+        } catch (err) {
+          console.warn('WalkoutStage3D frame warning:', err);
+        }
+      }
       if (!sentFirstFrame) {
         sentFirstFrame = true;
         onFirstFrameRef.current?.();
@@ -699,7 +727,30 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
       scheduleNext();
     };
 
-    rafId = requestAnimationFrame(tick);
+    const handleVisibility = () => {
+      const nextHidden = typeof document !== 'undefined' && document.hidden;
+      if (nextHidden === appHidden) return;
+      appHidden = nextHidden;
+      if (appHidden) {
+        cancelAnimationFrame(rafId);
+        clearTimeout(softTimeoutId);
+        rafId = 0;
+      } else if (!disposed) {
+        prev = performance.now();
+        if (rafId === 0) rafId = requestAnimationFrame(tick);
+      }
+    };
+    const handlePageHide = () => {
+      appHidden = true;
+      cancelAnimationFrame(rafId);
+      clearTimeout(softTimeoutId);
+      rafId = 0;
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    if (!appHidden) {
+      rafId = requestAnimationFrame(tick);
+    }
 
     return () => {
       disposed = true;
@@ -707,6 +758,10 @@ export const WalkoutStage3D: React.FC<WalkoutStage3DProps> = ({
       clearTimeout(softTimeoutId);
       if (resizeRafId) cancelAnimationFrame(resizeRafId);
       ro.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());

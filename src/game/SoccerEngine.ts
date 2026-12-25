@@ -3,6 +3,7 @@ import { AssetLoader, HeadVariantKey, PlayerTemplateAsset } from './AssetLoader'
 import { AudioEngine } from './AudioEngine';
 import { applyShotDistanceDispersion, computeBallAirAccel } from './BallAerodynamics';
 import { CommentaryEngine } from './CommentaryEngine';
+import { recordAcademyResult } from './academyStore';
 import { GamepadManager } from './GamepadManager';
 import { GoalkeeperController } from './GoalkeeperAI';
 import {
@@ -282,6 +283,13 @@ export class SoccerEngine {
   private tpHasActive = false;
   private readonly _tpDummy = new THREE.Object3D();
   private readonly _tpColor = new THREE.Color();
+  private readonly _grassTrampleScratch: Array<{ x: number; z: number }> = [
+    { x: 0, z: -100 },
+    { x: 0, z: -100 },
+    { x: 0, z: -100 },
+    { x: 0, z: -100 },
+  ];
+  private readonly _grassTrampleDistSq = [1e9, 1e9, 1e9, 1e9];
 
   // Pooled zero-GC aerodynamic ball vapor trail InstancedMesh
   private static readonly MAX_TRAIL_PARTICLES = 36;
@@ -396,6 +404,7 @@ export class SoccerEngine {
   private readonly _solCross = new THREE.Vector3();
 
   private paused = false;
+  private appHidden = false;
   private fullTime = false;
   private isGoldenGoal = false;
   private homeScore = 0;
@@ -434,6 +443,8 @@ export class SoccerEngine {
   private replayPaused = false;
   private replayAngleMode: 'auto' | 'orbit' | 'zoom' | 'ball' = 'auto';
   private replayAngleCutApplied = false;
+  private replayLastAutoCut = -1;
+  private replayManualSpeedOverride = false;
   private replayLastNetIdx = -1;
   private replayScoringTeam: TeamSide = 'home';
   private replayScorerName = '';
@@ -474,6 +485,7 @@ export class SoccerEngine {
     | 'none'
     | 'pass'
     | 'lob_pass'
+    | 'driven_pass'
     | 'pass_and_go'
     | 'through'
     | 'lob_through'
@@ -491,6 +503,23 @@ export class SoccerEngine {
   private bufferedShotPower = 0.42;
   private pendingRainbowPlayerId: PlayerId | null = null;
   private pendingRainbowTimer = 0;
+  private activeSkillCarry: {
+    playerId: PlayerId;
+    kind:
+      | 'rainbow_flick'
+      | 'roulette_spin'
+      | 'stepover'
+      | 'elastico_whip'
+      | 'heel_chop'
+      | 'lane_change'
+      | 'fake_shot';
+    elapsed: number;
+    duration: number;
+    dirX: number;
+    dirZ: number;
+    side: 1 | -1;
+    baseSpeed: number;
+  } | null = null;
   private canvasPointerId: number | null = null;
   private mouseSteerX = 0; // subtle aim offset
 
@@ -499,6 +528,11 @@ export class SoccerEngine {
   private readonly camLookCurrent = new THREE.Vector3(0, 1, 0);
   private readonly camLookTarget = new THREE.Vector3(0, 1, 0);
   private shotCamKick = 0;
+  private hitstopTimer = 0;
+  private camShakeTrauma = 0;
+  private powerZoomAmount = 0;
+  private ballTrailKind: 'pass' | 'power' | 'finesse' | 'driven' | 'chip' = 'pass';
+  private dribbleStridePhase = 0;
 
   // Web asset & custom career/club state
   private skyLoaded = false;
@@ -563,6 +597,7 @@ export class SoccerEngine {
   // Loop & HUD callback
   private frameId = 0;
   private disposed = false;
+  private contextLost = false;
   private lastTime = performance.now();
   private smoothedDt = 1 / 60;
   private elapsed = 0;
@@ -745,13 +780,30 @@ export class SoccerEngine {
     this.aimChevron.visible = false;
     this.scene.add(this.aimChevron);
 
-    // Pre-allocated pooled turf dust / grass-spray InstancedMesh
+    // Pre-allocated pooled PES grass-blade clippings & soil-fleck InstancedMesh
+    const bladeGeom = new THREE.BufferGeometry();
+    bladeGeom.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [
+          -0.011, 0.0, 0.0,
+           0.011, 0.0, 0.0,
+          -0.008, 0.048, 0.006,
+           0.008, 0.048, 0.006,
+           0.0,   0.098, 0.016,
+        ],
+        3,
+      ),
+    );
+    bladeGeom.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+    bladeGeom.computeVertexNormals();
     this.turfParticlesMesh = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(0.055, 0),
+      bladeGeom,
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
-        roughness: 0.85,
-        metalness: 0.02,
+        roughness: 0.72,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
       }),
       SoccerEngine.MAX_TURF_PARTICLES,
     );
@@ -760,7 +812,10 @@ export class SoccerEngine {
     this._tpDummy.updateMatrix();
     for (let i = 0; i < SoccerEngine.MAX_TURF_PARTICLES; i++) {
       this.turfParticlesMesh.setMatrixAt(i, this._tpDummy.matrix);
-      this._tpColor.setHex(i % 3 === 0 ? 0x856d47 : i % 2 === 0 ? 0x4ade80 : 0x22c55e);
+      const r = i % 7;
+      this._tpColor.setHex(
+        r === 0 ? 0x6a5534 : r === 1 || r === 2 ? 0x68b33b : r === 3 || r === 4 ? 0x368224 : 0x1c4f17,
+      );
       this.turfParticlesMesh.setColorAt(i, this._tpColor);
     }
     this.turfParticlesMesh.instanceMatrix.needsUpdate = true;
@@ -942,7 +997,7 @@ export class SoccerEngine {
         ...this.fieldPlayers.map((p) => p.rig.profile),
         ...this.goalkeepers.map((g) => g.rig.profile),
       ]);
-    });
+    }).catch(() => {});
 
     this.assetLoader.loadUploadedBallModel().then((uploadedBall) => {
       if (this.disposed || !uploadedBall) return;
@@ -951,29 +1006,29 @@ export class SoccerEngine {
       }
       this.ballRoot.add(uploadedBall);
       this.ballModelLoaded = true;
-    });
+    }).catch(() => {});
 
     this.assetLoader.loadGoalAsset().then((goalAsset) => {
       if (this.disposed || !goalAsset) return;
       this.stadium.attachGoalAsset(goalAsset);
-    });
+    }).catch(() => {});
 
     this.assetLoader.loadSkillArenaAssets().then((skillAssets) => {
       if (this.disposed) return;
       this.skillArena.attachWebAssets(skillAssets);
-    });
+    }).catch(() => {});
 
     this.assetLoader.loadCrowdSpectatorAsset().then((crowdAsset) => {
       if (this.disposed || !crowdAsset) return;
       this.stadium.attachCrowdSpectatorAsset(crowdAsset);
-    });
+    }).catch(() => {});
 
     // Skip heavy 14MB / 50-texture stadium.glb download on mobile to preserve VRAM and sub-second load
     if (!this.perfProfile.isMobile) {
       this.assetLoader.loadStadiumBowlModel().then((stadiumBowl) => {
         if (this.disposed || !stadiumBowl) return;
         this.stadium.attachStadiumBowlModel(stadiumBowl);
-      });
+      }).catch(() => {});
     }
   }
 
@@ -2193,6 +2248,7 @@ export class SoccerEngine {
     this.bufferedActionTimer = 0;
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
+    this.activeSkillCarry = null;
     this.canvasPointerId = null;
   }
 
@@ -2216,6 +2272,7 @@ export class SoccerEngine {
 
   public setReplaySpeed(speed: 0.25 | 0.5 | 1): void {
     this.replaySpeed = speed;
+    this.replayManualSpeedOverride = true;
   }
 
   public toggleReplayPause(): void {
@@ -2305,9 +2362,11 @@ export class SoccerEngine {
       | 'fake_shot'
       | 'pass'
       | 'lob_pass'
+      | 'driven_pass'
       | 'pass_and_go'
       | 'through'
       | 'lob_through'
+      | 'trigger_run'
       | 'sprint_hold'
       | 'sprint_boost'
       | 'skill'
@@ -2341,7 +2400,20 @@ export class SoccerEngine {
         this.sprintBoostTimer = 1.65;
         this.sprintBoostCooldown = 3.2;
         const activeBoostPlayer = this.getActiveUserPlayer();
-        this.spawnTurfBurst(activeBoostPlayer.pos.x, activeBoostPlayer.pos.z, 8, 3.4);
+        const boostDirX = Math.sin(activeBoostPlayer.yaw);
+        const boostDirZ = Math.cos(activeBoostPlayer.yaw);
+        activeBoostPlayer.vel.x += boostDirX * 2.2;
+        activeBoostPlayer.vel.z += boostDirZ * 2.2;
+        // Crisp knock-on touch ahead if dribbling with the ball
+        if (activeBoostPlayer.pos.distanceTo(this.physics.ballPos) < 1.9 && !this.isOpponentControllingBall(activeBoostPlayer)) {
+          this.physics.ballPos.x += boostDirX * 0.42;
+          this.physics.ballPos.z += boostDirZ * 0.42;
+          this.physics.ballVel.x = activeBoostPlayer.vel.x * 1.18;
+          this.physics.ballVel.z = activeBoostPlayer.vel.z * 1.18;
+        }
+        this.shotCamKick = Math.max(this.shotCamKick, 0.42);
+        this.camShakeTrauma = Math.max(this.camShakeTrauma, 0.14);
+        this.spawnTurfBurst(activeBoostPlayer.pos.x, activeBoostPlayer.pos.z, 10, 4.0);
         this.audio.playSkillFlick();
         this.showTransientEvent('SPEED BOOST!', 'gold', 1.0);
       }
@@ -2495,11 +2567,23 @@ export class SoccerEngine {
         } else if (!nearBall && active.tackleTimer <= 0) {
           this.triggerTackleLunge(active);
         }
-      } else if (action === 'pass' || action === 'lob_pass' || action === 'pass_and_go') {
+      } else if (
+        action === 'pass' ||
+        action === 'lob_pass' ||
+        action === 'driven_pass' ||
+        action === 'pass_and_go'
+      ) {
         if (oppHasBall) {
           if (active.tackleTimer <= 0) this.triggerTackleLunge(active);
         } else if (nearBall) {
-          const variant = action === 'lob_pass' ? 'lob' : action === 'pass_and_go' ? 'pass_and_go' : 'normal';
+          const variant =
+            action === 'lob_pass'
+              ? 'lob'
+              : action === 'driven_pass'
+              ? 'driven'
+              : action === 'pass_and_go'
+              ? 'pass_and_go'
+              : 'normal';
           this.executePass(active, false, variant);
         } else if (dist < oneTouchBufferRange) {
           this.bufferedAction = action;
@@ -2508,6 +2592,8 @@ export class SoccerEngine {
         } else if (active.tackleTimer <= 0) {
           this.triggerTackleLunge(active);
         }
+      } else if (action === 'trigger_run') {
+        this.executeTriggerRun(active);
       } else if (action === 'through' || action === 'lob_through') {
         if (oppHasBall) {
           if (active.tackleTimer <= 0) this.triggerTackleLunge(active);
@@ -2619,6 +2705,7 @@ export class SoccerEngine {
     this.bufferedActionTimer = 0;
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
+    this.activeSkillCarry = null;
 
     // Reset Skill Game scoring & timers
     this.skillScore = 0;
@@ -2683,7 +2770,7 @@ export class SoccerEngine {
       this.skillArena.resetPassingCourse();
       this.setupPassingRound();
       this.showTransientEvent('PRECISION PASSING ZONES · J GROUND · K LOFTED');
-    } else {
+    } else if (drill === 'power_shot' || drill === 'finesse' || drill === 'freeplay') {
       this.skillTimeLeftSec = null;
       this.skillAttemptsLeft = null;
       this.fieldPlayers.forEach((fp) => {
@@ -2694,8 +2781,11 @@ export class SoccerEngine {
           fp.rig.joints.root.visible = true;
           fp.rig.setActiveIndicator(true);
           if (drill === 'finesse') {
-            fp.pos.set(8.2, 0, -PITCH.HALF_LENGTH + 15.5);
-            fp.yaw = Math.PI + 0.35;
+            fp.pos.set(8.2, 0, -this.activePitch.HALF_LENGTH + 15.8);
+            fp.yaw = Math.PI + 0.36;
+          } else if (drill === 'power_shot') {
+            fp.pos.set(0, 0, -this.activePitch.HALF_LENGTH + 20.5);
+            fp.yaw = Math.PI;
           } else {
             fp.pos.set(0, 0, -14.0);
             fp.yaw = Math.PI;
@@ -2724,8 +2814,106 @@ export class SoccerEngine {
         active.pos.z - 0.75,
       );
       this.showTransientEvent(
-        drill === 'finesse' ? 'TOP-BINS FINESSE DRILL (HOLD E)' : 'FREE PLAY ARENA',
+        drill === 'finesse'
+          ? 'FINESSE CURLER · HOLD E TOWARD FAR POST'
+          : drill === 'power_shot'
+          ? 'POWER SHOT LAB · HOLD SPACE 85%+ OR POWER SHOT'
+          : 'FREE PLAY ARENA',
       );
+    } else if (drill === 'skills') {
+      this.skillTimeLeftSec = null;
+      this.skillAttemptsLeft = null;
+      const awayShown = [0, 1];
+      let awayIdx = 0;
+      const awaySpots: [number, number][] = [
+        [0.4, -this.activePitch.HALF_LENGTH + 14.5],
+        [-3.6, -this.activePitch.HALF_LENGTH + 10.5],
+      ];
+      this.fieldPlayers.forEach((fp) => {
+        fp.vel.set(0, 0, 0);
+        fp.stamina = 100;
+        fp.sentOff = false;
+        if (fp.id === this.activeUserPlayerId) {
+          fp.rig.joints.root.visible = true;
+          fp.rig.setActiveIndicator(true);
+          fp.pos.set(0, 0, -this.activePitch.HALF_LENGTH + 21.5);
+          fp.yaw = Math.PI;
+        } else if (fp.team === 'away' && awayShown.includes(awayIdx) && awaySpots[awayIdx]) {
+          fp.rig.joints.root.visible = true;
+          fp.rig.setActiveIndicator(false);
+          fp.pos.set(awaySpots[awayIdx][0], 0, awaySpots[awayIdx][1]);
+          fp.yaw = 0;
+          awayIdx++;
+        } else {
+          fp.rig.joints.root.visible = false;
+          fp.rig.setActiveIndicator(false);
+        }
+        fp.prevPos.copy(fp.pos);
+        fp.prevYaw = fp.yaw;
+        fp.rig.joints.root.position.copy(fp.pos);
+        fp.rig.joints.root.rotation.y = fp.yaw;
+      });
+      this.goalkeepers.forEach((gk) => {
+        gk.reset();
+        gk.manualSaveOnly = false;
+        gk.manualControl = false;
+        gk.rig.joints.root.visible = gk.side === 'away';
+      });
+      const active = this.getActiveUserPlayer();
+      this.physics.resetBall(active.pos.x, PITCH.BALL_RADIUS, active.pos.z - 0.72);
+      this.showTransientEvent('SKILL MOVES LAB · PRESS F FOR RAINBOW / ROULETTE / MORE');
+    } else if (drill === 'counter') {
+      this.skillTimeLeftSec = null;
+      this.skillAttemptsLeft = null;
+      let homeExtra = 0;
+      let awayExtra = 0;
+      const homeSlots: [number, number][] = [
+        [-8.5, -2.5],
+        [8.5, -1.8],
+      ];
+      const awaySlots: [number, number][] = [
+        [-2.8, -this.activePitch.HALF_LENGTH + 18.0],
+        [3.6, -this.activePitch.HALF_LENGTH + 14.5],
+      ];
+      this.fieldPlayers.forEach((fp) => {
+        fp.vel.set(0, 0, 0);
+        fp.stamina = 100;
+        fp.sentOff = false;
+        if (fp.id === this.activeUserPlayerId) {
+          fp.rig.joints.root.visible = true;
+          fp.rig.setActiveIndicator(true);
+          fp.pos.set(0, 0, 1.5);
+          fp.yaw = Math.PI;
+        } else if (fp.team === 'home' && homeExtra < homeSlots.length) {
+          fp.rig.joints.root.visible = true;
+          fp.rig.setActiveIndicator(false);
+          fp.pos.set(homeSlots[homeExtra][0], 0, homeSlots[homeExtra][1]);
+          fp.yaw = Math.PI;
+          homeExtra++;
+        } else if (fp.team === 'away' && awayExtra < awaySlots.length) {
+          fp.rig.joints.root.visible = true;
+          fp.rig.setActiveIndicator(false);
+          fp.pos.set(awaySlots[awayExtra][0], 0, awaySlots[awayExtra][1]);
+          fp.yaw = 0;
+          awayExtra++;
+        } else {
+          fp.rig.joints.root.visible = false;
+          fp.rig.setActiveIndicator(false);
+        }
+        fp.prevPos.copy(fp.pos);
+        fp.prevYaw = fp.yaw;
+        fp.rig.joints.root.position.copy(fp.pos);
+        fp.rig.joints.root.rotation.y = fp.yaw;
+      });
+      this.goalkeepers.forEach((gk) => {
+        gk.reset();
+        gk.manualSaveOnly = false;
+        gk.manualControl = false;
+        gk.rig.joints.root.visible = gk.side === 'away';
+      });
+      const active = this.getActiveUserPlayer();
+      this.physics.resetBall(active.pos.x, PITCH.BALL_RADIUS, active.pos.z - 0.78);
+      this.showTransientEvent('FAST COUNTER ATTACK · 3V2 BREAK — THROUGH PASS (L) & FINISH!');
     }
 
     this.snapSkillCameraImmediate();
@@ -2968,6 +3156,7 @@ export class SoccerEngine {
     this.bufferedActionTimer = 0;
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
+    this.activeSkillCarry = null;
 
     if (this.activeTeamSize === 11) {
       let homeIdx = 0;
@@ -3152,6 +3341,7 @@ export class SoccerEngine {
     this.manualPassTargetTimer = 0;
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
+    this.activeSkillCarry = null;
     this.vsAttackSaveGraceTimer = 0;
     this.vsAttackOutcomeText = outcomeText;
     this.vsAttackPreFadeTimer = preFadeHold;
@@ -3181,6 +3371,7 @@ export class SoccerEngine {
     this.manualPassTargetTimer = 0;
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
+    this.activeSkillCarry = null;
     this.resetReplayRing();
 
     const kind = scenarioIdx % 6;
@@ -3478,13 +3669,19 @@ export class SoccerEngine {
       return;
     }
     const homePlayers = this.fieldPlayers.filter((p) => p.team === 'home' && !p.sentOff);
-    // Pick player closest to ball who isn't current, or cycle cleanly
+    // Goal-side smart switching when defending; closest-to-ball when attacking/loose
     const others = homePlayers.filter((p) => p.id !== this.activeUserPlayerId);
-    others.sort(
-      (a, b) =>
-        a.pos.distanceToSquared(this.physics.ballPos) -
-        b.pos.distanceToSquared(this.physics.ballPos),
-    );
+    const defending = this.physics.lastTouchTeam === 'away';
+    const ballPos = this.physics.ballPos;
+    others.sort((a, b) => {
+      const distA = a.pos.distanceTo(ballPos);
+      const distB = b.pos.distanceTo(ballPos);
+      if (!defending) return distA - distB;
+      // Favor defenders already goal-side of the ball (higher Z toward home goal)
+      const goalSideBonusA = a.pos.z >= ballPos.z - 0.5 ? -3.4 : 2.2;
+      const goalSideBonusB = b.pos.z >= ballPos.z - 0.5 ? -3.4 : 2.2;
+      return distA + goalSideBonusA - (distB + goalSideBonusB);
+    });
     if (others[0]) {
       this.activeUserPlayerId = others[0].id;
       this.fieldPlayers.forEach((p) =>
@@ -4284,20 +4481,34 @@ export class SoccerEngine {
     if (this.mode !== 'menu') e.preventDefault();
   };
 
-  public applyPerformanceProfile(profile: DevicePerformanceProfile): void {
+  public applyPerformanceProfile(
+    profile: DevicePerformanceProfile,
+    opts?: { skipGpuRealloc?: boolean },
+  ): void {
     this.perfProfile = profile;
     const isMobile11 = profile.isMobile && this.activeTeamSize === 11;
     const nativeDpr = window.devicePixelRatio || 1;
     const targetDpr = profile.forcePixelRatio
       ? profile.maxPixelRatio
       : Math.min(nativeDpr, Math.max(1.35, profile.maxPixelRatio));
-    this.currentPixelRatio = targetDpr;
-    this.renderer.setPixelRatio(targetDpr);
+    if (
+      !this.contextLost &&
+      !opts?.skipGpuRealloc &&
+      Math.abs(this.currentPixelRatio - targetDpr) > 0.01
+    ) {
+      this.currentPixelRatio = targetDpr;
+      this.renderer.setPixelRatio(targetDpr);
+    }
 
     const shadowsOn = !profile.isSoftwareGl && profile.shadowsEnabled && !isMobile11;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.keyLight.castShadow = shadowsOn;
-    if (shadowsOn && this.keyLight.shadow.mapSize.x !== profile.shadowMapSize) {
+    if (
+      !this.contextLost &&
+      !opts?.skipGpuRealloc &&
+      shadowsOn &&
+      this.keyLight.shadow.mapSize.x !== profile.shadowMapSize
+    ) {
       this.keyLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
       this.keyLight.shadow.map?.dispose();
       this.keyLight.shadow.map = null;
@@ -4316,66 +4527,130 @@ export class SoccerEngine {
 
   private readonly onWebglContextLost = (e: Event): void => {
     e.preventDefault();
+    this.contextLost = true;
   };
 
   private readonly onWebglContextRestored = (): void => {
     if (this.disposed) return;
-    this.scene.environment = this.assetLoader.getDefaultEnv();
-    this.scene.traverse((obj) => {
-      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
-        const sm = obj as THREE.SkinnedMesh;
-        if (sm.skeleton) {
-          if (sm.skeleton.boneTexture) {
-            sm.skeleton.boneTexture.dispose();
-            sm.skeleton.boneTexture = null;
+    this.contextLost = false;
+    try {
+      this.scene.environment = this.assetLoader.getDefaultEnv();
+      this.scene.traverse((obj) => {
+        if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          const sm = obj as THREE.SkinnedMesh;
+          if (sm.skeleton) {
+            if (sm.skeleton.boneTexture) {
+              sm.skeleton.boneTexture.dispose();
+              sm.skeleton.boneTexture = null;
+            }
+            sm.skeleton.computeBoneTexture();
+            sm.skeleton.update();
           }
-          sm.skeleton.computeBoneTexture();
-          sm.skeleton.update();
         }
-      }
-      const m = obj as THREE.Mesh;
-      if (!m.isMesh) return;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      mats.forEach((mat) => {
-        if (!mat) return;
-        const anyMat = mat as THREE.Material & {
-          map?: THREE.Texture;
-          normalMap?: THREE.Texture;
-          roughnessMap?: THREE.Texture;
-          emissiveMap?: THREE.Texture;
-        };
-        if (anyMat.map) anyMat.map.needsUpdate = true;
-        if (anyMat.normalMap) anyMat.normalMap.needsUpdate = true;
-        if (anyMat.roughnessMap) anyMat.roughnessMap.needsUpdate = true;
-        if (anyMat.emissiveMap) anyMat.emissiveMap.needsUpdate = true;
-        mat.needsUpdate = true;
+        const m = obj as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        mats.forEach((mat) => {
+          if (!mat) return;
+          const anyMat = mat as THREE.Material & {
+            map?: THREE.Texture;
+            normalMap?: THREE.Texture;
+            roughnessMap?: THREE.Texture;
+            emissiveMap?: THREE.Texture;
+          };
+          if (anyMat.map) anyMat.map.needsUpdate = true;
+          if (anyMat.normalMap) anyMat.normalMap.needsUpdate = true;
+          if (anyMat.roughnessMap) anyMat.roughnessMap.needsUpdate = true;
+          if (anyMat.emissiveMap) anyMat.emissiveMap.needsUpdate = true;
+          mat.needsUpdate = true;
+        });
       });
-    });
 
-    const t = this.playerTemplate;
-    const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
-    if (t) {
-      this.fieldPlayers.forEach((fp) => fp.rig.refreshHead(t.headTemplates, compact));
-      this.goalkeepers.forEach((gk) => gk.rig.refreshHead(t.headTemplates, compact));
+      const t = this.playerTemplate;
+      const compact = this.perfProfile.isMobile || this.activeTeamSize === 11;
+      if (t) {
+        this.fieldPlayers.forEach((fp) => fp.rig.refreshHead(t.headTemplates, compact));
+        this.goalkeepers.forEach((gk) => gk.rig.refreshHead(t.headTemplates, compact));
+      }
+
+      void this.applyAtmosphere(this.atmosphere);
+      this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      console.warn('WebGL context restore warning:', err);
     }
-
-    void this.applyAtmosphere(this.atmosphere);
-    this.renderer.render(this.scene, this.camera);
   };
 
   private readonly onResize = (): void => {
+    if (this.disposed || this.contextLost) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    if (w <= 0 || h <= 0) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     const nativeDpr = window.devicePixelRatio || 1;
-    this.currentPixelRatio = this.perfProfile.forcePixelRatio
+    const targetDpr = this.perfProfile.forcePixelRatio
       ? this.perfProfile.maxPixelRatio
       : Math.min(nativeDpr, Math.max(1.35, this.perfProfile.maxPixelRatio));
-    this.renderer.setPixelRatio(this.currentPixelRatio);
+    if (Math.abs(this.currentPixelRatio - targetDpr) > 0.01) {
+      this.currentPixelRatio = targetDpr;
+      this.renderer.setPixelRatio(this.currentPixelRatio);
+    }
     this.renderer.render(this.scene, this.camera);
   };
+
+  private externalSuspended = false;
+
+  public setSuspended(suspended: boolean): void {
+    this.externalSuspended = suspended;
+    if (suspended) {
+      this.setAppHidden(true);
+    } else if (typeof document === 'undefined' || !document.hidden) {
+      this.setAppHidden(false);
+    }
+  }
+
+  private onVisibilityChange = (): void => {
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    this.setAppHidden(hidden || this.externalSuspended);
+  };
+
+  private onPageHide = (): void => {
+    this.setAppHidden(true);
+  };
+
+  private onPageShow = (): void => {
+    if (typeof document !== 'undefined' && !document.hidden && !this.externalSuspended) {
+      this.setAppHidden(false);
+    }
+  };
+
+  private setAppHidden(hidden: boolean): void {
+    if (this.appHidden === hidden) return;
+    this.appHidden = hidden;
+    if (hidden) {
+      // Stop animation loop, release stuck inputs, and suspend audio while screen is off / app is backgrounded
+      cancelAnimationFrame(this.frameId);
+      clearTimeout(this.frameId);
+      this.frameId = 0;
+      this.keys.clear();
+      this.touchJoyX = 0;
+      this.touchJoyY = 0;
+      this.touchSprinting = false;
+      this.buttonSprinting = false;
+      this.audio.suspend();
+      this.commentary.suspend();
+    } else if (!this.disposed) {
+      this.lastTime = performance.now();
+      this.smoothedDt = 1 / 60;
+      this.simAccumulator = 0;
+      this.audio.resume();
+      this.commentary.resume();
+      if (this.frameId === 0) {
+        this.startLoop();
+      }
+    }
+  }
 
   private bindEvents(): void {
     window.addEventListener('keydown', this.onKeyDown);
@@ -4385,6 +4660,9 @@ export class SoccerEngine {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('pagehide', this.onPageHide);
+    window.addEventListener('pageshow', this.onPageShow);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     if (typeof ResizeObserver !== 'undefined') {
@@ -4573,71 +4851,214 @@ export class SoccerEngine {
       fp.rig.joints.root.rotation.y = fp.yaw;
     }
 
-    // Stage 1 (0..0.11s): Trap & heel-pin crouch — cradle ball smoothly behind player's heel
     const curSpeed = Math.hypot(fp.vel.x, fp.vel.z);
-    const burstSpeed = THREE.MathUtils.clamp(curSpeed + 1.0, 4.8, 8.2);
-    fp.vel.set(fwdX * burstSpeed, 0, fwdZ * burstSpeed);
+    const carrySpeed = THREE.MathUtils.clamp(curSpeed + 1.4, 5.6, 8.1);
+    fp.vel.set(fwdX * carrySpeed, 0, fwdZ * carrySpeed);
 
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x - fwdX * 0.14, 0.72),
-      PITCH.BALL_RADIUS + 0.08,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z - fwdZ * 0.14, 0.72),
-    );
-    this.physics.ballVel.set(fp.vel.x, 1.4, fp.vel.z);
+    // Clear any legacy pending launch — activeSkillCarry handles cradle, overhead arc, auto-movement & soft re-trap
+    this.pendingRainbowPlayerId = null;
+    this.pendingRainbowTimer = 0;
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'rainbow_flick',
+      elapsed: 0,
+      duration: 0.78,
+      dirX: fwdX,
+      dirZ: fwdZ,
+      side: 1,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballPos.set(fp.pos.x - fwdX * 0.16, PITCH.BALL_RADIUS + 0.06, fp.pos.z - fwdZ * 0.16);
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
 
-    this.pendingRainbowPlayerId = fp.id;
-    this.pendingRainbowTimer = 0.11;
+    // Give defenders close in front a brief stunned hesitation as the ball arcs over them
+    for (let i = 0; i < this.fieldPlayers.length; i++) {
+      const opp = this.fieldPlayers[i];
+      if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 3.8 * 3.8) {
+        opp.vel.multiplyScalar(0.30);
+        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.76);
+      }
+    }
 
     fp.rig.triggerRainbowFlick();
-    fp.kickCooldown = 0.50;
+    fp.kickCooldown = 0.24;
     this.audio.playSkillFlick();
     this.commentary.announceSkill(fp.id, 'rainbow');
-    if (fp.team === 'home') {
-      this.gamepad.rumble(0.18, 0.28, 65);
-      this.showTransientEvent('RAINBOW FLICK!');
+    if (isUser) {
+      this.gamepad.rumble(0.20, 0.32, 75);
+      this.showTransientEvent('RAINBOW FLICK!', 'gold', 1.15);
     }
   }
 
   private updatePendingRainbowFlick(dt: number): void {
+    // 1. Unified active skill-move ball tether & automatic player carry
+    if (this.activeSkillCarry) {
+      const sc = this.activeSkillCarry;
+      const fp = this.fieldPlayers.find((p) => p.id === sc.playerId && !p.sentOff);
+      if (!fp || this.goalkeepers.some((gk) => gk.state === 'HOLDING' || gk.state === 'THROWING')) {
+        this.activeSkillCarry = null;
+      } else {
+        sc.elapsed += dt;
+        const u = THREE.MathUtils.clamp(sc.elapsed / sc.duration, 0, 1);
+        const isUser = fp.id === this.activeUserPlayerId && fp.team === 'home';
+
+        // Allow subtle player steering nudge while still automatically moving with the ball even with zero input!
+        if (isUser && sc.kind !== 'roulette_spin') {
+          const inp = this.getInputMoveDir();
+          const mag = Math.hypot(inp.x, inp.y);
+          if (mag > 0.16) {
+            const ix = inp.x / mag;
+            const iz = inp.y / mag;
+            const dot = sc.dirX * ix + sc.dirZ * iz;
+            if (dot > 0.2) {
+              sc.dirX = THREE.MathUtils.lerp(sc.dirX, ix, Math.min(1, dt * 3.2));
+              sc.dirZ = THREE.MathUtils.lerp(sc.dirZ, iz, Math.min(1, dt * 3.2));
+              const norm = Math.max(0.01, Math.hypot(sc.dirX, sc.dirZ));
+              sc.dirX /= norm;
+              sc.dirZ /= norm;
+            }
+          }
+        }
+
+        // Compute speed profile for each skill move (player moves smoothly WITH the ball!)
+        let moveSpd = sc.baseSpeed;
+        if (sc.kind === 'rainbow_flick') {
+          // Coil slightly at start, accelerate underneath overhead arc, smooth stride catch
+          moveSpd = u < 0.22 ? sc.baseSpeed * 0.80 : u < 0.84 ? sc.baseSpeed * 1.15 : sc.baseSpeed * 0.98;
+        } else if (sc.kind === 'fake_shot') {
+          // Dramatic wind-up brake then explosive diagonal cut
+          moveSpd = u < 0.42 ? sc.baseSpeed * 0.46 : sc.baseSpeed * 1.18;
+        } else if (sc.kind === 'roulette_spin') {
+          moveSpd = sc.baseSpeed * (0.92 + 0.20 * Math.sin(u * Math.PI));
+        } else {
+          // Stepover / Elastico / Heel Chop / Lane Change: crisp surge accelerating out of move
+          moveSpd = sc.baseSpeed * (0.88 + u * 0.28);
+        }
+
+        fp.vel.set(sc.dirX * moveSpd, 0, sc.dirZ * moveSpd);
+        fp.pos.addScaledVector(fp.vel, dt);
+        this.clampPlayerToArena(fp);
+        fp.yaw = this.dampAngle(fp.yaw, Math.atan2(sc.dirX, sc.dirZ), 20, dt);
+        fp.animState = 'dribble';
+
+        // Local right-hand lateral vector perpendicular to skill direction
+        const latX = sc.dirZ;
+        const latZ = -sc.dirX;
+
+        let fwdOff = 0.36;
+        let latOff = 0;
+        let heightY = PITCH.BALL_RADIUS;
+
+        if (sc.kind === 'rainbow_flick') {
+          if (u < 0.22) {
+            // Cradle behind heel while crouching
+            const p = u / 0.22;
+            fwdOff = THREE.MathUtils.lerp(-0.18, -0.10, p);
+            heightY = PITCH.BALL_RADIUS + 0.06 + p * 0.16;
+            if (p > 0.92 && Math.abs(sc.elapsed - 0.17) < dt * 1.2) {
+              this.audio.playKick(0.28);
+              this.gamepad.rumble(0.24, 0.38, 70);
+            }
+          } else if (u < 0.86) {
+            // Overhead rainbow arc right over the moving player's head!
+            const p = (u - 0.22) / 0.64;
+            const arc = Math.sin(p * Math.PI);
+            fwdOff = THREE.MathUtils.lerp(-0.10, 0.56, p);
+            heightY = PITCH.BALL_RADIUS + 0.22 * (1 - p) + arc * 1.92;
+            this.physics.ballSpin.set(sc.dirZ * 16, 0, -sc.dirX * 16);
+          } else {
+            // Soft magnetic re-trap back onto boots right ahead of player!
+            const p = (u - 0.86) / 0.14;
+            fwdOff = THREE.MathUtils.lerp(0.56, 0.34, p);
+            heightY = THREE.MathUtils.lerp(PITCH.BALL_RADIUS + 0.16, PITCH.BALL_RADIUS, p);
+          }
+        } else if (sc.kind === 'roulette_spin') {
+          // Ball stays glued inside pivot orbit (front -> side/back -> clean front exit) while body spins 360°
+          const ang = sc.side * u * Math.PI * 2;
+          const radius = 0.38 + Math.sin(u * Math.PI) * 0.05;
+          fwdOff = Math.cos(ang) * radius * 0.72 + 0.14;
+          latOff = Math.sin(ang) * radius * 0.82;
+        } else if (sc.kind === 'stepover') {
+          // Ball sits calm & tight right under the scissoring boot, then eases slightly forward on exit
+          fwdOff = THREE.MathUtils.lerp(0.30, 0.40, u);
+          latOff = sc.side * Math.sin(u * Math.PI) * 0.14;
+        } else if (sc.kind === 'elastico_whip') {
+          // Iconic outside whip -> snappy inside cut right on the toe
+          if (u < 0.44) {
+            const p = u / 0.44;
+            latOff = -sc.side * Math.sin(p * Math.PI * 0.5) * 0.42;
+            fwdOff = 0.34;
+          } else {
+            const p = (u - 0.44) / 0.56;
+            latOff = THREE.MathUtils.lerp(-sc.side * 0.42, sc.side * 0.06, p * p * (3 - 2 * p));
+            fwdOff = THREE.MathUtils.lerp(0.34, 0.40, p);
+          }
+        } else if (sc.kind === 'heel_chop') {
+          // Tucks cleanly behind standing heel before snapping into cut lane
+          if (u < 0.38) {
+            const p = u / 0.38;
+            fwdOff = THREE.MathUtils.lerp(0.24, -0.18, p);
+            latOff = -sc.side * Math.sin(p * Math.PI) * 0.18;
+          } else {
+            const p = (u - 0.38) / 0.62;
+            fwdOff = THREE.MathUtils.lerp(-0.18, 0.38, p * p * (3 - 2 * p));
+            latOff = THREE.MathUtils.lerp(-sc.side * 0.10, 0, p);
+          }
+        } else if (sc.kind === 'lane_change') {
+          // Smooth La Croqueta side-to-side sole shuffle
+          const s = Math.sin(u * Math.PI);
+          latOff = THREE.MathUtils.lerp(-sc.side * 0.24, sc.side * 0.26, u) * (0.45 + 0.55 * s);
+          fwdOff = 0.35;
+        } else if (sc.kind === 'fake_shot') {
+          // Hold ball glued right beside standing foot on wind-up, then tuck cleanly into cut
+          fwdOff = THREE.MathUtils.lerp(0.28, 0.38, u);
+          latOff = sc.side * Math.sin(u * Math.PI) * 0.12;
+        }
+
+        const targetBallX = fp.pos.x + sc.dirX * fwdOff + latX * latOff;
+        const targetBallZ = fp.pos.z + sc.dirZ * fwdOff + latZ * latOff;
+        const prevBX = this.physics.ballPos.x;
+        const prevBZ = this.physics.ballPos.z;
+        const snap = u < 0.16 ? 0.62 : 0.88;
+        this.physics.ballPos.set(
+          THREE.MathUtils.lerp(prevBX, targetBallX, snap),
+          heightY,
+          THREE.MathUtils.lerp(prevBZ, targetBallZ, snap),
+        );
+        // Set ballVel <= fp.vel so physics.step advances the ball right WITH the player (zero roll-away!)
+        this.physics.ballVel.set(fp.vel.x * 0.98, sc.kind === 'rainbow_flick' && u >= 0.22 && u < 0.86 ? 0 : Math.min(0, this.physics.ballVel.y), fp.vel.z * 0.98);
+        this.physics.lastTouchPlayerId = fp.id;
+        this.physics.lastTouchTeam = fp.team;
+        this.physics.shotActive = false;
+
+        // Keep rolling spin authentic on ground skills
+        if (sc.kind !== 'rainbow_flick' || u < 0.22 || u >= 0.86) {
+          this.physics.ballSpin.x = fp.vel.z / PITCH.BALL_RADIUS;
+          this.physics.ballSpin.z = -fp.vel.x / PITCH.BALL_RADIUS;
+          this.physics.ballSpin.y *= Math.max(0, 1 - 6 * dt);
+        }
+
+        if (u >= 1) {
+          // Clean exit: ballVel matches player stride EXACTLY so it never rolls out ahead of legs!
+          this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
+          this.physics.ballPos.set(
+            fp.pos.x + sc.dirX * 0.34,
+            PITCH.BALL_RADIUS,
+            fp.pos.z + sc.dirZ * 0.34,
+          );
+          this.activeSkillCarry = null;
+        }
+      }
+      return;
+    }
+
     if (!this.pendingRainbowPlayerId) return;
-    const fp = this.fieldPlayers.find((p) => p.id === this.pendingRainbowPlayerId);
-    if (!fp) {
-      this.pendingRainbowPlayerId = null;
-      this.pendingRainbowTimer = 0;
-      return;
-    }
-
-    const fwdX = Math.sin(fp.yaw);
-    const fwdZ = Math.cos(fp.yaw);
-    this.pendingRainbowTimer -= dt;
-
-    if (this.pendingRainbowTimer > 0) {
-      // Keep ball neatly cradled behind the trapping heel as it lifts
-      const t = 1 - this.pendingRainbowTimer / 0.11;
-      this.physics.ballPos.set(
-        fp.pos.x - fwdX * (0.14 - t * 0.08),
-        PITCH.BALL_RADIUS + 0.08 + t * 0.18,
-        fp.pos.z - fwdZ * (0.14 - t * 0.08),
-      );
-      this.physics.ballVel.set(fp.vel.x, 1.8, fp.vel.z);
-      return;
-    }
-
-    // Stage 2 (0.11s heel snap): Launch high overhead arc with clean forward topspin
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
-
-    const curSpeed = Math.hypot(fp.vel.x, fp.vel.z);
-    const horizSpeed = THREE.MathUtils.clamp(curSpeed * 0.85 + 2.85, 4.4, 6.8);
-    const vel = this._v1.set(fwdX * horizSpeed, 6.75, fwdZ * horizSpeed);
-    this._shotSpin.set(fwdZ * 8.5, 0, -fwdX * 8.5);
-
-    this.physics.kickBall(vel, this._shotSpin, fp.id, fp.team, false);
-    this.audio.playKick(0.32);
-    this.gamepad.rumble(0.28, 0.42, 95);
   }
 
   private executeFakeShot(fp: FieldPlayer): void {
@@ -4646,13 +5067,14 @@ export class SoccerEngine {
     const input = isUser ? this.getInputMoveDir() : null;
     let cutX = Math.sin(fp.yaw);
     let cutZ = Math.cos(fp.yaw);
+    let cutSide: 1 | -1 = 1;
 
     if (input && Math.hypot(input.x, input.y) > 0.14) {
       const len = Math.hypot(input.x, input.y);
       cutX = input.x / len;
       cutZ = input.y / len;
+      cutSide = cutX >= 0 ? 1 : -1;
     } else {
-      // Sharp diagonal cut inside away from closest defender
       let nearOppX = fp.pos.x;
       let nearDist = 99;
       for (let i = 0; i < this.fieldPlayers.length; i++) {
@@ -4664,28 +5086,38 @@ export class SoccerEngine {
           nearOppX = opp.pos.x;
         }
       }
-      const awaySign = nearOppX >= fp.pos.x ? -1 : 1;
+      const awaySign: 1 | -1 = nearOppX >= fp.pos.x ? -1 : 1;
+      cutSide = awaySign;
       cutX = awaySign * 0.78;
       cutZ = fp.team === 'home' ? -0.62 : 0.62;
+      const len = Math.max(0.01, Math.hypot(cutX, cutZ));
+      cutX /= len;
+      cutZ /= len;
     }
 
+    const carrySpeed = THREE.MathUtils.clamp(Math.hypot(fp.vel.x, fp.vel.z) + 0.8, 6.2, 8.2);
     fp.yaw = Math.atan2(cutX, cutZ);
     fp.rig.joints.root.rotation.y = fp.yaw;
-    fp.vel.set(cutX * 7.6, 0, cutZ * 7.6);
-    fp.rig.triggerPass();
+    fp.vel.set(cutX * carrySpeed, 0, cutZ * carrySpeed);
+    fp.rig.triggerFakeShot(cutSide);
     fp.kickCooldown = 0.24;
 
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + cutX * 0.42, 0.85),
-      PITCH.BALL_RADIUS,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + cutZ * 0.42, 0.85),
-    );
-    this.physics.ballVel.set(cutX * 7.8, 0, cutZ * 7.8);
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'fake_shot',
+      elapsed: 0,
+      duration: 0.52,
+      dirX: cutX,
+      dirZ: cutZ,
+      side: cutSide,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
 
-    // Briefly unbalance/freeze nearby defenders biting on the strike feint
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const opp = this.fieldPlayers[i];
       if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 3.4 * 3.4) {
@@ -4715,8 +5147,7 @@ export class SoccerEngine {
       dirZ = input.y / len;
     }
 
-    // Lateral La Croqueta step intelligently choosing open side past nearest front defender
-    let latSide = fp.pos.x >= 0 ? -1 : 1;
+    let latSide: 1 | -1 = fp.pos.x >= 0 ? -1 : 1;
     let nearestOppDistSq = 3.6 * 3.6;
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const opp = this.fieldPlayers[i];
@@ -4726,7 +5157,7 @@ export class SoccerEngine {
           nearestOppDistSq = dSq;
           latSide = opp.pos.x >= fp.pos.x ? -1 : 1;
           opp.vel.multiplyScalar(0.32);
-          opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.55);
+          opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.58);
         }
       }
     }
@@ -4737,19 +5168,26 @@ export class SoccerEngine {
     const norm = Math.max(0.01, Math.hypot(burstX, burstZ));
     const bx = burstX / norm;
     const bz = burstZ / norm;
+    const carrySpeed = THREE.MathUtils.clamp(Math.hypot(fp.vel.x, fp.vel.z) + 1.2, 6.4, 8.8);
 
     fp.yaw = Math.atan2(bx, bz);
     fp.rig.joints.root.rotation.y = fp.yaw;
-    fp.vel.set(bx * 9.6, 0, bz * 9.6);
-    fp.rig.triggerPass();
+    fp.vel.set(bx * carrySpeed, 0, bz * carrySpeed);
+    fp.rig.triggerLaneChange(latSide);
     fp.kickCooldown = 0.20;
 
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + bx * 0.45, 0.84),
-      PITCH.BALL_RADIUS,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + bz * 0.45, 0.84),
-    );
-    this.physics.ballVel.set(bx * 9.8, 0, bz * 9.8);
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'lane_change',
+      elapsed: 0,
+      duration: 0.44,
+      dirX: bx,
+      dirZ: bz,
+      side: latSide,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
@@ -4773,13 +5211,13 @@ export class SoccerEngine {
       dirX = input.x / len;
       dirZ = input.y / len;
     }
-    let exitSide = fp.pos.x >= 0 ? -1 : 1;
+    let exitSide: 1 | -1 = fp.pos.x >= 0 ? -1 : 1;
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const opp = this.fieldPlayers[i];
       if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 3.8 * 3.8) {
         exitSide = opp.pos.x >= fp.pos.x ? -1 : 1;
         opp.vel.multiplyScalar(0.30);
-        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.52);
+        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.56);
       }
     }
     const latX = dirZ * exitSide;
@@ -4789,18 +5227,26 @@ export class SoccerEngine {
     const norm = Math.max(0.01, Math.hypot(bx, bz));
     const nx = bx / norm;
     const nz = bz / norm;
+    const carrySpeed = THREE.MathUtils.clamp(Math.hypot(fp.vel.x, fp.vel.z) + 1.4, 6.6, 9.2);
 
     fp.yaw = Math.atan2(nx, nz);
     fp.rig.joints.root.rotation.y = fp.yaw;
-    fp.vel.set(nx * 10.1, 0, nz * 10.1);
-    fp.rig.triggerStepover();
+    fp.vel.set(nx * carrySpeed, 0, nz * carrySpeed);
+    fp.rig.triggerStepover(exitSide);
     fp.kickCooldown = 0.20;
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + nx * 0.44, 0.84),
-      PITCH.BALL_RADIUS,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + nz * 0.44, 0.84),
-    );
-    this.physics.ballVel.set(nx * 10.3, 0, nz * 10.3);
+
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'stepover',
+      elapsed: 0,
+      duration: 0.46,
+      dirX: nx,
+      dirZ: nz,
+      side: exitSide,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
@@ -4827,33 +5273,40 @@ export class SoccerEngine {
       dirX = input.x / len;
       dirZ = input.y / len;
     }
-    const sideSign = explicitDir === 'left' ? -1 : 1;
-    // Screen-relative crisp cut left or right combined with forward burst
+    const sideSign: 1 | -1 = explicitDir === 'left' ? -1 : 1;
     const bx = dirX * 0.55 + sideSign * 0.82;
     const bz = dirZ * 0.72;
     const norm = Math.max(0.01, Math.hypot(bx, bz));
     const nx = bx / norm;
     const nz = bz / norm;
+    const carrySpeed = THREE.MathUtils.clamp(Math.hypot(fp.vel.x, fp.vel.z) + 1.2, 6.4, 8.8);
 
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const opp = this.fieldPlayers[i];
       if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 3.4 * 3.4) {
         opp.vel.multiplyScalar(0.32);
-        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.50);
+        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.54);
       }
     }
 
     fp.yaw = Math.atan2(nx, nz);
     fp.rig.joints.root.rotation.y = fp.yaw;
-    fp.vel.set(nx * 9.5, 0, nz * 9.5);
-    fp.rig.triggerPass();
+    fp.vel.set(nx * carrySpeed, 0, nz * carrySpeed);
+    fp.rig.triggerLaneChange(sideSign);
     fp.kickCooldown = 0.20;
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + nx * 0.44, 0.84),
-      PITCH.BALL_RADIUS,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + nz * 0.44, 0.84),
-    );
-    this.physics.ballVel.set(nx * 9.8, 0, nz * 9.8);
+
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'lane_change',
+      elapsed: 0,
+      duration: 0.44,
+      dirX: nx,
+      dirZ: nz,
+      side: sideSign,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
@@ -4868,15 +5321,21 @@ export class SoccerEngine {
   private executeRouletteSkill(fp: FieldPlayer): void {
     if (fp.kickCooldown > 0) return;
     const isUser = fp.id === this.activeUserPlayerId && fp.team === 'home';
-    const dirX = Math.sin(fp.yaw);
-    const dirZ = Math.cos(fp.yaw);
+    const input = isUser ? this.getInputMoveDir() : null;
+    let dirX = Math.sin(fp.yaw);
+    let dirZ = Math.cos(fp.yaw);
+    if (input && Math.hypot(input.x, input.y) > 0.14) {
+      const len = Math.hypot(input.x, input.y);
+      dirX = input.x / len;
+      dirZ = input.y / len;
+    }
     let spinDir: -1 | 1 = fp.pos.x >= 0 ? -1 : 1;
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const opp = this.fieldPlayers[i];
       if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 3.6 * 3.6) {
         spinDir = opp.pos.x >= fp.pos.x ? -1 : 1;
         opp.vel.multiplyScalar(0.22);
-        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.65);
+        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.72);
       }
     }
     const bx = THREE.MathUtils.clamp(dirX * 0.85 + spinDir * 0.42, -1, 1);
@@ -4884,17 +5343,25 @@ export class SoccerEngine {
     const norm = Math.max(0.01, Math.hypot(bx, bz));
     const nx = bx / norm;
     const nz = bz / norm;
+    const carrySpeed = THREE.MathUtils.clamp(Math.hypot(fp.vel.x, fp.vel.z) + 1.0, 5.8, 8.6);
 
     fp.yaw = Math.atan2(nx, nz);
-    fp.vel.set(nx * 9.8, 0, nz * 9.8);
+    fp.vel.set(nx * carrySpeed, 0, nz * carrySpeed);
     fp.rig.triggerRouletteSpin(spinDir);
     fp.kickCooldown = 0.24;
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + nx * 0.42, 0.86),
-      PITCH.BALL_RADIUS,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + nz * 0.42, 0.86),
-    );
-    this.physics.ballVel.set(nx * 10.0, 0, nz * 10.0);
+
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'roulette_spin',
+      elapsed: 0,
+      duration: 0.68,
+      dirX: nx,
+      dirZ: nz,
+      side: spinDir,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
@@ -4909,13 +5376,13 @@ export class SoccerEngine {
   private executeElasticoSkill(fp: FieldPlayer): void {
     if (fp.kickCooldown > 0) return;
     const isUser = fp.id === this.activeUserPlayerId && fp.team === 'home';
-    let whipSide = fp.pos.x >= 0 ? -1 : 1;
+    let whipSide: -1 | 1 = fp.pos.x >= 0 ? -1 : 1;
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const opp = this.fieldPlayers[i];
       if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 3.8 * 3.8) {
         whipSide = opp.pos.x >= fp.pos.x ? -1 : 1;
         opp.vel.multiplyScalar(0.18);
-        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.68);
+        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.72);
       }
     }
     const dirX = Math.sin(fp.yaw);
@@ -4925,18 +5392,26 @@ export class SoccerEngine {
     const norm = Math.max(0.01, Math.hypot(bx, bz));
     const nx = bx / norm;
     const nz = bz / norm;
+    const carrySpeed = THREE.MathUtils.clamp(Math.hypot(fp.vel.x, fp.vel.z) + 1.6, 6.8, 9.5);
 
     fp.yaw = Math.atan2(nx, nz);
     fp.rig.joints.root.rotation.y = fp.yaw;
-    fp.vel.set(nx * 10.6, 0, nz * 10.6);
-    fp.rig.triggerElastico();
+    fp.vel.set(nx * carrySpeed, 0, nz * carrySpeed);
+    fp.rig.triggerElastico(whipSide);
     fp.kickCooldown = 0.22;
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + nx * 0.48, 0.88),
-      PITCH.BALL_RADIUS,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + nz * 0.48, 0.88),
-    );
-    this.physics.ballVel.set(nx * 10.9, 0, nz * 10.9);
+
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'elastico_whip',
+      elapsed: 0,
+      duration: 0.48,
+      dirX: nx,
+      dirZ: nz,
+      side: whipSide,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
@@ -4951,33 +5426,41 @@ export class SoccerEngine {
   private executeHeelChopSkill(fp: FieldPlayer): void {
     if (fp.kickCooldown > 0) return;
     const isUser = fp.id === this.activeUserPlayerId && fp.team === 'home';
-    const insideSide = fp.pos.x >= 0 ? -1 : 1;
+    const insideSide: -1 | 1 = fp.pos.x >= 0 ? -1 : 1;
     const dirZ = fp.team === 'home' ? -0.68 : 0.68;
     const bx = insideSide * 0.74;
     const bz = dirZ;
     const norm = Math.max(0.01, Math.hypot(bx, bz));
     const nx = bx / norm;
     const nz = bz / norm;
+    const carrySpeed = THREE.MathUtils.clamp(Math.hypot(fp.vel.x, fp.vel.z) + 1.5, 6.6, 9.3);
 
     for (let i = 0; i < this.fieldPlayers.length; i++) {
       const opp = this.fieldPlayers[i];
       if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 3.6 * 3.6) {
         opp.vel.multiplyScalar(0.18);
-        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.68);
+        opp.tackleCooldown = Math.max(opp.tackleCooldown, 0.72);
       }
     }
 
     fp.yaw = Math.atan2(nx, nz);
     fp.rig.joints.root.rotation.y = fp.yaw;
-    fp.vel.set(nx * 10.4, 0, nz * 10.4);
-    fp.rig.triggerHeelChop();
+    fp.vel.set(nx * carrySpeed, 0, nz * carrySpeed);
+    fp.rig.triggerHeelChop(insideSide);
     fp.kickCooldown = 0.22;
-    this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + nx * 0.45, 0.88),
-      PITCH.BALL_RADIUS,
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + nz * 0.45, 0.88),
-    );
-    this.physics.ballVel.set(nx * 10.6, 0, nz * 10.6);
+
+    this.activeSkillCarry = {
+      playerId: fp.id,
+      kind: 'heel_chop',
+      elapsed: 0,
+      duration: 0.46,
+      dirX: nx,
+      dirZ: nz,
+      side: insideSide,
+      baseSpeed: carrySpeed,
+    };
+
+    this.physics.ballVel.set(fp.vel.x, 0, fp.vel.z);
     this.physics.lastTouchPlayerId = fp.id;
     this.physics.lastTouchTeam = fp.team;
     this.physics.shotActive = false;
@@ -5028,7 +5511,10 @@ export class SoccerEngine {
     this.chargingKind = 'none';
     this.chargeLevel = 0;
 
-    if (fp.pos.distanceTo(this.physics.ballPos) > 2.95 || this.physics.ballPos.y > 1.85) return;
+    if (fp.pos.distanceTo(this.physics.ballPos) > 2.95 || this.physics.ballPos.y > 2.35) return;
+    if (this.activeSkillCarry?.playerId === fp.id) {
+      this.activeSkillCarry = null;
+    }
 
     const prof = this.getProfile(fp.id);
     const shootFactor = prof.stats.shooting / 95;
@@ -5095,13 +5581,20 @@ export class SoccerEngine {
       THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + dir.z * 0.30, 0.72),
     );
 
+    // Body-orientation finishing bonus: striking cleanly facing goal adds punch & crispness
+    const faceDirX = Math.sin(fp.yaw);
+    const faceDirZ = Math.cos(fp.yaw);
+    const bodyAlign = THREE.MathUtils.clamp(faceDirX * dir.x + faceDirZ * dir.z, -1, 1);
+    const bodyBonus = bodyAlign > 0.45 ? 1.06 : bodyAlign < -0.25 ? 0.94 : 1.0;
+
     const ovrFactor = THREE.MathUtils.clamp((prof.ovr - 75) / 45, -0.35, 1.0);
-    // Punchy FC Mobile shot velocity (power shot = thunderbolt, driven = low bullet, chip = lofted arc)
-    const speedMult = isPower ? 1.22 : isDriven ? 1.15 : finesse ? 0.95 : 1.08;
+    // Punchy FC Mobile shot velocity (power shot = thunderbolt, driven = low bullet, finesse = bending curler, chip = lofted arc)
+    const speedMult = isPower ? 1.30 : isDriven ? 1.21 : finesse ? 0.99 : 1.11;
     const speed = isChip
       ? THREE.MathUtils.clamp(14.5 + power * 5.2 + longRange * 4.5, 14.5, 22.5)
-      : (24.5 + power * 15.6) *
+      : (24.5 + power * 15.8) *
         speedMult *
+        bodyBonus *
         (0.92 + 0.09 * shootFactor + ovrFactor * 0.065) *
         (1 - longRange * 0.10);
     const vel = dir.multiplyScalar(speed);
@@ -5111,24 +5604,26 @@ export class SoccerEngine {
     if (isChip) {
       vel.y += 0.5 * PITCH.GRAVITY * flightTime * 0.94 + 2.35;
     } else if (isDriven) {
-      vel.y += 0.5 * PITCH.GRAVITY * flightTime * 0.44;
+      vel.y += 0.5 * PITCH.GRAVITY * flightTime * 0.42;
+    } else if (finesse) {
+      vel.y += 0.5 * PITCH.GRAVITY * flightTime * 0.79;
     } else {
       vel.y += 0.5 * PITCH.GRAVITY * flightTime * 0.74;
     }
 
-    // Spin vector (rad/s) — 100% deterministic skill-based bend, topspin dip, and driven knuckle
+    // Spin vector (rad/s) — clear FC Mobile separation between Finesse curler & Power rocket
     const spin = this._shotSpin;
     if (isChip) {
       spin.set(-10.5, 0, 0);
     } else if (finesse) {
-      // Curve away from the center/keeper toward the far post
+      // Whip unmistakable curve around the keeper toward the far post
       const bendSign = goalTargetX <= 0 ? 1 : -1;
-      vel.x -= bendSign * 3.05 * curveFactor;
-      spin.set(vel.z * 0.30, bendSign * (19.0 + power * 9.0) * curveFactor, -vel.x * 0.22);
+      vel.x -= bendSign * 3.85 * curveFactor;
+      spin.set(vel.z * 0.35, bendSign * (25.0 + power * 11.5) * curveFactor, -vel.x * 0.25);
     } else if (isPower) {
-      spin.set(-0.75, 0, 0);
+      spin.set(-0.65, 0, 0);
     } else if (isDriven) {
-      spin.set(-4.9, 0, 0);
+      spin.set(-5.1, 0, 0);
     } else if (power > 0.86) {
       spin.set(-0.9, 0, 0);
     } else {
@@ -5136,12 +5631,31 @@ export class SoccerEngine {
     }
 
     fp.rig.triggerKick(finesse || isChip);
-    fp.kickCooldown = 0.24;
+    fp.kickCooldown = 0.20;
     this.physics.kickBall(vel, spin, fp.id, fp.team, true);
-    this.shotCamKick = Math.max(this.shotCamKick, isPower ? 1.15 : 0.35 + power * 0.95);
-    this.audio.playKick(isChip ? 0.48 : isPower ? 0.98 : power);
-    this.spawnTurfBurst(this.physics.ballPos.x, this.physics.ballPos.z, isPower ? 12 : 8, isPower ? 4.2 : 3.2);
-    this.gamepad.rumble(0.35 + power * 0.45, 0.2 + power * 0.3, isPower ? 140 : 110);
+    this.ballTrailKind = isPower
+      ? 'power'
+      : finesse
+      ? 'finesse'
+      : isDriven
+      ? 'driven'
+      : isChip
+      ? 'chip'
+      : 'pass';
+    this.shotCamKick = Math.max(this.shotCamKick, isPower ? 1.82 : isDriven ? 1.02 : 0.42 + power * 1.0);
+    this.camShakeTrauma = Math.max(
+      this.camShakeTrauma,
+      isPower ? 0.74 : isDriven ? 0.36 : power > 0.78 ? 0.28 : 0.14,
+    );
+    if (isPower) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.060);
+      this.audio.playKick(1.0);
+      this.audio.playPowerShotBoom();
+    } else {
+      this.audio.playKick(isChip ? 0.48 : isDriven ? 0.84 : power);
+    }
+    this.spawnTurfBurst(this.physics.ballPos.x, this.physics.ballPos.z, isPower ? 16 : isDriven ? 11 : 8, isPower ? 4.8 : 3.4);
+    this.gamepad.rumble(0.35 + power * 0.45, 0.2 + power * 0.3, isPower ? 160 : 110);
 
     // Stats tracking
     this.stats.homeShots++;
@@ -5172,10 +5686,14 @@ export class SoccerEngine {
   private executePass(
     fp: FieldPlayer,
     isThrough: boolean,
-    variant: 'normal' | 'lob' | 'pass_and_go' = 'normal',
+    variant: 'normal' | 'lob' | 'driven' | 'pass_and_go' = 'normal',
     explicitTarget?: FieldPlayer | null,
   ): void {
+    if (this.activeSkillCarry?.playerId === fp.id) {
+      this.activeSkillCarry = null;
+    }
     const isLob = variant === 'lob';
+    const isDrivenPass = variant === 'driven';
     // Precision Passing Zones Skill Game: fire crisp aimed ground or lofted passes directly toward targets
     if (this.mode === 'practice' && this.practiceDrill === 'passing') {
       const passInput = this.getInputMoveDir();
@@ -5191,15 +5709,20 @@ export class SoccerEngine {
         Math.max(PITCH.BALL_RADIUS, this.physics.ballPos.y),
         THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + passDir.z * 0.28, 0.75),
       );
-      const passSpeed = isThrough ? 18.2 : 22.8;
+      const passSpeed = isThrough ? 14.8 : 16.4;
       const passVel = passDir.multiplyScalar(passSpeed);
       if (isThrough) {
-        passVel.y = 4.65;
+        passVel.y = 3.85;
       }
+      const passSpin = this._shotSpin.set(
+        passVel.z / PITCH.BALL_RADIUS,
+        0,
+        -passVel.x / PITCH.BALL_RADIUS,
+      );
       fp.rig.triggerPass();
       fp.kickCooldown = 0.24;
-      this.physics.kickBall(passVel, this._zeroVec, fp.id, fp.team, false);
-      this.audio.playKick(isThrough ? 0.52 : 0.40);
+      this.physics.kickBall(passVel, passSpin, fp.id, fp.team, false);
+      this.audio.playKick(isThrough ? 0.50 : 0.36);
       this.stats.homePasses++;
       this.stats.practiceAttempts++;
       this.passingReloadTimer = 1.65;
@@ -5307,9 +5830,11 @@ export class SoccerEngine {
           runDirX /= rn;
           runDirZ /= rn;
         }
-        const matePaceBonus = THREE.MathUtils.clamp(this.getProfile(mate.id).stats.pace / 95, 0.82, 1.16);
-        let estSpeed = THREE.MathUtils.clamp(Math.sqrt(112 + 22.0 * rawDist), 17.8, 31.0);
-        let estTime = THREE.MathUtils.clamp(rawDist / estSpeed, 0.08, 0.92);
+        const matePaceBonus = THREE.MathUtils.clamp(this.getProfile(mate.id).stats.pace / 95, 0.85, 1.15);
+        let estSpeed = isLob
+          ? THREE.MathUtils.clamp(Math.sqrt(84 + 14.0 * rawDist), 12.0, 21.8)
+          : THREE.MathUtils.clamp(Math.sqrt(92 + 14.5 * rawDist), 11.5, 22.5);
+        let estTime = THREE.MathUtils.clamp(rawDist / Math.max(8, estSpeed * 0.86), 0.14, 1.35);
         // Check nearest defender ahead along runner's lane to stretch or tighten the pocket
         let defBlockFactor = 1.0;
         for (let k = 0; k < this.fieldPlayers.length; k++) {
@@ -5317,27 +5842,31 @@ export class SoccerEngine {
           if (opp.team === fp.team || opp.sentOff || !opp.rig.joints.root.visible) continue;
           const aheadZ = (opp.pos.z - mate.pos.z) * attackDirZ;
           if (aheadZ > 0.4 && aheadZ < 11.0 && Math.abs(opp.pos.x - mate.pos.x) < 4.0) {
-            defBlockFactor = 1.18; // push ball slightly wider/further into channel behind defender
+            defBlockFactor = 1.12;
             break;
           }
         }
         for (let it = 0; it < 2; it++) {
-          const leadTime = THREE.MathUtils.clamp(estTime * 0.95 * matePaceBonus, 0.18, 0.98);
-          const dynamicBurst = (2.8 + mateSpeed * 0.42) * leadTime * defBlockFactor;
+          const leadTime = THREE.MathUtils.clamp(estTime * 0.88 * matePaceBonus, 0.22, 1.15);
+          const dynamicBurst = (1.9 + mateSpeed * 0.36) * leadTime * defBlockFactor;
           targetPos.set(
-            mate.pos.x + mate.vel.x * leadTime * 0.55 + runDirX * dynamicBurst,
+            mate.pos.x + mate.vel.x * leadTime * 0.52 + runDirX * dynamicBurst,
             0,
-            mate.pos.z + mate.vel.z * leadTime * 0.55 + runDirZ * dynamicBurst,
+            mate.pos.z + mate.vel.z * leadTime * 0.52 + runDirZ * dynamicBurst,
           );
           const iterDist = targetPos.distanceTo(this.physics.ballPos);
-          estSpeed = THREE.MathUtils.clamp(Math.sqrt(112 + 22.0 * iterDist), 17.8, 31.0);
-          estTime = THREE.MathUtils.clamp(iterDist / estSpeed, 0.08, 0.92);
+          estSpeed = isLob
+            ? THREE.MathUtils.clamp(Math.sqrt(84 + 14.0 * iterDist), 12.0, 21.8)
+            : THREE.MathUtils.clamp(Math.sqrt(92 + 14.5 * iterDist), 11.5, 22.5);
+          estTime = THREE.MathUtils.clamp(iterDist / Math.max(8, estSpeed * 0.86), 0.14, 1.35);
         }
       } else {
-        // Crisp FC Mobile ground pass that leads a moving teammate cleanly into stride
-        const estSpeed = THREE.MathUtils.clamp(Math.sqrt(128 + 27.0 * rawDist), 19.2, 33.5);
-        const estTime = THREE.MathUtils.clamp(rawDist / estSpeed, 0.03, 0.55);
-        const strideLead = Math.min(0.36, estTime * 0.58);
+        // Crisp FC Mobile ground pass that predicts receiver stride cleanly using true rolling speed
+        const estSpeed = isDrivenPass
+          ? THREE.MathUtils.clamp(Math.sqrt(155 + 22.0 * rawDist), 15.5, 28.5)
+          : THREE.MathUtils.clamp(Math.sqrt(84 + 13.5 * rawDist), 10.8, 21.5);
+        const estTime = THREE.MathUtils.clamp(rawDist / Math.max(7.5, estSpeed * 0.85), 0.08, 1.15);
+        const strideLead = Math.min(0.68, estTime * 0.72);
         targetPos.copy(mate.pos).addScaledVector(mate.vel, strideLead);
       }
       targetPos.x = THREE.MathUtils.clamp(targetPos.x, -this.activePitch.HALF_WIDTH + 1.5, this.activePitch.HALF_WIDTH - 1.5);
@@ -5349,43 +5878,85 @@ export class SoccerEngine {
     const dist = Math.max(1.5, dir.length());
     dir.normalize();
 
+    // Subtle inside-of-the-foot curve when bending a pass around a nearby defender in the lane
+    let passCurlY = 0;
+    if (!isLob && bestMate) {
+      for (let k = 0; k < this.fieldPlayers.length; k++) {
+        const opp = this.fieldPlayers[k];
+        if (opp.team === fp.team || opp.sentOff || !opp.rig.joints.root.visible) continue;
+        const relX = opp.pos.x - this.physics.ballPos.x;
+        const relZ = opp.pos.z - this.physics.ballPos.z;
+        const proj = relX * dir.x + relZ * dir.z;
+        if (proj > 1.2 && proj < dist - 1.2) {
+          const signedPerp = relX * dir.z - relZ * dir.x;
+          if (Math.abs(signedPerp) < 1.8) {
+            passCurlY = signedPerp >= 0 ? 3.8 : -3.8;
+            break;
+          }
+        }
+      }
+    }
+
     const passYaw = Math.atan2(dir.x, dir.z);
-    fp.yaw = this.dampAngle(fp.yaw, passYaw, 40, 0.08);
+    fp.yaw = this.dampAngle(fp.yaw, passYaw, 38, 0.08);
     fp.rig.joints.root.rotation.y = fp.yaw;
     this.physics.ballPos.set(
-      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + dir.x * 0.28, 0.76),
+      THREE.MathUtils.lerp(this.physics.ballPos.x, fp.pos.x + dir.x * 0.30, 0.42),
       Math.max(PITCH.BALL_RADIUS, this.physics.ballPos.y),
-      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + dir.z * 0.28, 0.76),
+      THREE.MathUtils.lerp(this.physics.ballPos.z, fp.pos.z + dir.z * 0.30, 0.42),
     );
 
     const passProf = this.getProfile(fp.id);
     const passOvrNorm = THREE.MathUtils.clamp((passProf.ovr - 75) / 45, -0.35, 1.0);
-    const passStatFactor = THREE.MathUtils.clamp(passProf.stats.passing / 92, 0.68, 1.15);
-    const baseSpeed = isThrough
-      ? THREE.MathUtils.clamp(Math.sqrt(112 + 22.0 * dist), 17.8, 31.0)
-      : isLob
-      ? THREE.MathUtils.clamp(Math.sqrt(104 + 21.0 * dist), 17.2, 29.0)
-      : THREE.MathUtils.clamp(Math.sqrt(128 + 27.0 * dist), 19.2, 33.5);
+    const passStatFactor = THREE.MathUtils.clamp(passProf.stats.passing / 92, 0.72, 1.14);
+    const baseSpeed = isLob
+      ? THREE.MathUtils.clamp(Math.sqrt(84 + 14.0 * dist), 11.8, 21.8)
+      : isThrough
+      ? THREE.MathUtils.clamp(Math.sqrt(92 + 14.5 * dist), 11.5, 22.5)
+      : isDrivenPass
+      ? THREE.MathUtils.clamp(Math.sqrt(155 + 22.0 * dist), 15.5, 28.5)
+      : THREE.MathUtils.clamp(Math.sqrt(84 + 13.5 * dist), 10.8, 21.5);
     const speed =
       baseSpeed *
       (aiDiff ? aiDiff.passSpeedScale : 1.0) *
-      (0.92 + 0.06 * passStatFactor + passOvrNorm * 0.045);
+      (0.94 + 0.05 * passStatFactor + passOvrNorm * 0.035);
     const vel = dir.multiplyScalar(speed);
-    if (isLob) {
-      vel.y = THREE.MathUtils.clamp(3.35 + dist * 0.088, 3.55, 6.4);
-    } else if (isThrough) {
-      vel.y = THREE.MathUtils.clamp(2.05 + dist * 0.052, 2.15, 3.85);
+    if (isLob && isThrough) {
+      // Soft lofted through ball over the defensive line
+      vel.y = THREE.MathUtils.clamp(3.2 + dist * 0.095, 3.4, 6.8);
+    } else if (isLob) {
+      // Crisp floating lobbed pass / switch
+      vel.y = THREE.MathUtils.clamp(3.6 + dist * 0.11, 3.8, 7.6);
+    } else if (isDrivenPass) {
+      // Razor-flat bullet ground pass
+      vel.y = 0.08;
+    } else {
+      // Ground pass & ground through ball stay smoothly glued to the turf (no awkward pop!)
+      vel.y = 0;
     }
 
+    // Authentic natural rolling spin on turf passes (omega = v / R) + gentle bend around defenders
+    const passSpin = this._shotSpin.set(
+      isLob ? -2.8 : vel.z / PITCH.BALL_RADIUS,
+      passCurlY,
+      isLob ? 0 : -vel.x / PITCH.BALL_RADIUS,
+    );
+
     fp.rig.triggerPass();
-    fp.kickCooldown = 0.16;
-    this.physics.kickBall(vel, this._zeroVec, fp.id, fp.team, false);
-    this.audio.playKick(isLob ? 0.46 : 0.38);
+    fp.kickCooldown = 0.14;
+    this.ballTrailKind = isDrivenPass ? 'driven' : isLob ? 'chip' : 'pass';
+    this.physics.kickBall(vel, passSpin, fp.id, fp.team, false);
+    this.audio.playKick(isDrivenPass ? 0.62 : isLob ? 0.44 : 0.34);
+    if (isDrivenPass) {
+      this.spawnTurfBurst(this.physics.ballPos.x, this.physics.ballPos.z, 5, 2.2);
+      this.showTransientEvent('DRIVEN PASS', 'neutral', 0.9);
+    }
     this.commentary.announcePass(fp.id, isThrough);
 
     if (variant === 'pass_and_go' && fp.team === 'home') {
       this.passAndGoRunnerId = fp.id;
-      this.passAndGoTimer = 2.8;
+      this.passAndGoTimer = 3.0;
+      this.audio.playTriggerRunCue();
       this.showTransientEvent('PASS & GO', 'neutral', 1.0);
     }
 
@@ -5406,14 +5977,43 @@ export class SoccerEngine {
     }
   }
 
+  private executeTriggerRun(active: FieldPlayer): void {
+    let bestRunner: FieldPlayer | null = null;
+    let bestScore = -999;
+    for (let i = 0; i < this.fieldPlayers.length; i++) {
+      const m = this.fieldPlayers[i];
+      if (m.team !== 'home' || m.id === active.id || m.sentOff || !m.rig.joints.root.visible) continue;
+      const dist = m.pos.distanceTo(active.pos);
+      if (dist > 34 || dist < 2.2) continue;
+      const aheadScore = (active.pos.z - m.pos.z) * 0.45; // prefer teammates ahead toward -Z goal
+      const centerBonus = -Math.abs(m.pos.x - active.pos.x) * 0.14;
+      const score = aheadScore + centerBonus - dist * 0.08;
+      if (score > bestScore) {
+        bestScore = score;
+        bestRunner = m;
+      }
+    }
+    if (!bestRunner) return;
+    this.passAndGoRunnerId = bestRunner.id;
+    this.passAndGoTimer = 3.2;
+    this.spawnTurfBurst(bestRunner.pos.x, bestRunner.pos.z, 6, 2.5);
+    this.audio.playTriggerRunCue();
+    this.showTransientEvent(`${this.getProfile(bestRunner.id).shirtName} RUN!`, 'gold', 1.0);
+  }
+
   // ==================== MAIN GAME LOOP ====================
 
   private startLoop(): void {
+    let lastLoopErrAt = 0;
     const tick = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.appHidden) {
+        this.frameId = 0;
+        return;
+      }
 
       const now = performance.now();
-      const rawDt = (now - this.lastTime) / 1000;
+      const rawDtRaw = (now - this.lastTime) / 1000;
+      const rawDt = Number.isFinite(rawDtRaw) ? rawDtRaw : 1 / 60;
       this.lastTime = now;
       const clampedDt = Math.min(Math.max(rawDt, 0.001), 0.045);
       // Smooth minor frame-interval jitter so camera pans and dribble motion feel fluid
@@ -5421,20 +6021,20 @@ export class SoccerEngine {
         rawDt > 0.09
           ? clampedDt
           : THREE.MathUtils.lerp(this.smoothedDt, clampedDt, 0.35);
-      const dt = this.smoothedDt;
+      const dt = Number.isFinite(this.smoothedDt) ? this.smoothedDt : 1 / 60;
       this.elapsed += dt;
 
       if (rawDt > 0.001) {
         const instFps = 1 / rawDt;
         this.fpsAvg = this.fpsAvg * 0.9 + instFps * 0.1;
-        if (!this.isSoftwareGl) {
+        if (!this.isSoftwareGl && !this.contextLost) {
           if (this.fpsAvg < 20) {
             this.lowFpsTimer += dt;
             if (this.lowFpsTimer > 8.0) {
               this.lowFpsTimer = 0;
               const stepped = getDowngradedProfile(this.perfProfile);
               if (stepped) {
-                this.applyPerformanceProfile(stepped);
+                this.applyPerformanceProfile(stepped, { skipGpuRealloc: true });
               }
             }
           } else if (this.fpsAvg > 45) {
@@ -5443,11 +6043,24 @@ export class SoccerEngine {
         }
       }
 
-      if (!this.paused || this.isFriendMatch) {
-        this.update(dt);
-      }
+      try {
+        if (!this.paused || this.isFriendMatch) {
+          if (this.hitstopTimer > 0) {
+            this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
+          } else {
+            this.update(dt);
+          }
+        }
 
-      this.renderer.render(this.scene, this.camera);
+        if (!this.contextLost) {
+          this.renderer.render(this.scene, this.camera);
+        }
+      } catch (err) {
+        if (now - lastLoopErrAt > 2000) {
+          lastLoopErrAt = now;
+          console.warn('Recovered from transient engine frame error:', err);
+        }
+      }
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -5464,11 +6077,27 @@ export class SoccerEngine {
   }
 
   private afterDraw(cb: () => void): void {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext | null;
+    if (
+      !gl ||
+      this.contextLost ||
+      (typeof gl.isContextLost === 'function' && gl.isContextLost()) ||
+      typeof gl.fenceSync !== 'function'
+    ) {
+      this.frameId = window.setTimeout(cb, 22);
+      return;
+    }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
-      if (this.disposed) return;
+      if (this.disposed) {
+        if (sync && !gl.isContextLost?.()) gl.deleteSync(sync);
+        return;
+      }
+      if (this.contextLost || gl.isContextLost?.()) {
+        this.frameId = window.setTimeout(cb, 22);
+        return;
+      }
       const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
       if (state === gl.UNSIGNALED) {
         this.frameId = window.setTimeout(poll, 4);
@@ -5656,6 +6285,7 @@ export class SoccerEngine {
 
     if (this.mode === 'menu') {
       this.updateMenuShowcase(dt);
+      this.syncStadiumGrassFocus();
       this.stadium.update(dt, this.elapsed);
       this.syncBallVisuals();
       this.emitHud(dt);
@@ -5669,6 +6299,7 @@ export class SoccerEngine {
 
     if (this.walkoutTimer > 0) {
       this.updateWalkoutCutscene(dt);
+      this.syncStadiumGrassFocus();
       this.stadium.update(dt, this.elapsed);
       this.syncBallVisuals();
       this.emitHud(dt);
@@ -5681,6 +6312,7 @@ export class SoccerEngine {
       const effScale = this.replayPaused ? 0 : this.replaySpeed;
       this.updateTurfParticles(dt * effScale);
       this.updateBallTrail(dt * effScale, false);
+      this.syncStadiumGrassFocus();
       this.stadium.update(dt * Math.max(0.15, effScale), this.elapsed);
       this.syncBallVisuals();
       this.emitHud(dt);
@@ -5735,6 +6367,7 @@ export class SoccerEngine {
       }
       this.updateTurfParticles(dt);
       this.updateBallTrail(dt, false);
+      this.syncStadiumGrassFocus();
       this.stadium.update(dt, this.elapsed);
       this.syncBallVisuals();
       this.updateCamera(dt);
@@ -5774,6 +6407,7 @@ export class SoccerEngine {
         this.goalkeepers.forEach((gk) => gk.syncVisual(1, dt));
         this.updateTurfParticles(dt);
         this.updateBallTrail(dt, true);
+        this.syncStadiumGrassFocus();
         this.stadium.update(dt, this.elapsed);
         this.syncBallVisuals();
         this.updateCamera(dt);
@@ -5836,16 +6470,17 @@ export class SoccerEngine {
             !this.physics.shotActive &&
             this.physics.ballPos.y < 0.75
           ) {
+            // Very subtle late assist only when ball is already arriving close (no fake heat-seeking curve)
             const recv = this.fieldPlayers.find((p) => p.id === this.incomingPassReceiverId && !p.sentOff);
             if (recv && recv.team === this.physics.lastTouchTeam) {
               const bSpd = Math.hypot(this.physics.ballVel.x, this.physics.ballVel.z);
               const toRx = recv.pos.x - this.physics.ballPos.x;
               const toRz = recv.pos.z - this.physics.ballPos.z;
               const distR = Math.hypot(toRx, toRz);
-              if (bSpd > 2.2 && distR > 0.55 && distR < 46) {
+              if (bSpd > 2.2 && distR > 0.6 && distR < 5.5) {
                 const desiredVx = (toRx / distR) * bSpd;
                 const desiredVz = (toRz / distR) * bSpd;
-                const steer = Math.min(1, dt * 12.5);
+                const steer = Math.min(1, dt * 1.1);
                 this.physics.ballVel.x = THREE.MathUtils.lerp(this.physics.ballVel.x, desiredVx, steer);
                 this.physics.ballVel.z = THREE.MathUtils.lerp(this.physics.ballVel.z, desiredVz, steer);
               }
@@ -5853,10 +6488,13 @@ export class SoccerEngine {
           }
         }
 
-        // Fixed-timestep simulation decoupled from display refresh rate
-        this.simAccumulator += Math.min(dt, 0.05);
-        while (this.simAccumulator >= SoccerEngine.FIXED_SIM_DT) {
+        // Fixed-timestep simulation decoupled from display refresh rate (capped against spiral-of-death)
+        const safeStepDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 1 / 60;
+        this.simAccumulator += safeStepDt;
+        let simSteps = 0;
+        while (this.simAccumulator >= SoccerEngine.FIXED_SIM_DT && simSteps < 8) {
           this.simAccumulator -= SoccerEngine.FIXED_SIM_DT;
+          simSteps++;
           for (let i = 0; i < this.fieldPlayers.length; i++) {
             const fp = this.fieldPlayers[i];
             fp.prevPos.copy(fp.pos);
@@ -5869,6 +6507,9 @@ export class SoccerEngine {
           this.updatePendingRainbowFlick(SoccerEngine.FIXED_SIM_DT);
           this.updateGoalkeepers(SoccerEngine.FIXED_SIM_DT);
           this.checkTackleFouls();
+        }
+        if (simSteps >= 8) {
+          this.simAccumulator = 0;
         }
         this.recordReplayFrame(dt);
 
@@ -5910,6 +6551,7 @@ export class SoccerEngine {
 
     this.updateTurfParticles(dt);
     this.updateBallTrail(dt, !this.fullTime && !this.setPiece);
+    this.syncStadiumGrassFocus();
     this.stadium.update(dt, this.elapsed);
     this.syncBallVisuals();
     this.updateCamera(dt);
@@ -5969,10 +6611,35 @@ export class SoccerEngine {
 
   private updateBallTrail(dt: number, emit: boolean): void {
     if (this.isSoftwareGl || !this.perfProfile.trailsEnabled) return;
-    if (emit && (this.physics.shotActive || this.physics.ballVel.lengthSq() > 196)) {
+    const isPower = this.ballTrailKind === 'power' && this.physics.shotActive;
+    const isFinesse = this.ballTrailKind === 'finesse' && this.physics.shotActive;
+    const isDriven = this.ballTrailKind === 'driven' && this.physics.ballVel.lengthSq() > 260;
+    const isChip = this.ballTrailKind === 'chip' && this.physics.shotActive;
+    // Keep normal ground passes clean & photorealistic (no distracting lime dot trail)
+    const shouldEmit = emit && (this.physics.shotActive || isDriven);
+    if (shouldEmit) {
+      const mat = this.ballTrailMesh.material as THREE.MeshBasicMaterial;
+      if (isPower) {
+        mat.color.setHex(0xff6a1a);
+        mat.opacity = 0.62;
+      } else if (isFinesse) {
+        mat.color.setHex(0x38bdf8);
+        mat.opacity = 0.56;
+      } else if (isDriven) {
+        mat.color.setHex(0xf8fafc);
+        mat.opacity = 0.24;
+      } else if (isChip) {
+        mat.color.setHex(0xe0f2fe);
+        mat.opacity = 0.36;
+      } else {
+        mat.color.setHex(0xf8fafc);
+        mat.opacity = 0.28;
+      }
+
       this.trailEmitAccum += dt;
-      while (this.trailEmitAccum >= 0.018) {
-        this.trailEmitAccum -= 0.018;
+      const emitStep = isPower ? 0.013 : 0.017;
+      while (this.trailEmitAccum >= emitStep) {
+        this.trailEmitAccum -= emitStep;
         const idx = this.trailCursor;
         this.trailCursor = (this.trailCursor + 1) % SoccerEngine.MAX_TRAIL_PARTICLES;
         const i3 = idx * 3;
@@ -5980,11 +6647,18 @@ export class SoccerEngine {
         this.trailPos[i3] = this.physics.visualBallPos.x;
         this.trailPos[i3 + 1] = this.physics.visualBallPos.y;
         this.trailPos[i3 + 2] = this.physics.visualBallPos.z;
-        const maxL = this.physics.shotActive ? 0.28 : 0.18;
+        const maxL = isPower ? 0.34 : isFinesse ? 0.31 : isDriven ? 0.24 : this.physics.shotActive ? 0.28 : 0.18;
         this.trailLife[idx] = maxL;
         this.trailMaxLife[idx] = maxL;
-        this.trailScale[idx] =
-          Math.abs(this.physics.ballSpin.y) > 8 ? 1.15 : this.physics.shotActive ? 0.92 : 0.65;
+        this.trailScale[idx] = isPower
+          ? 1.28
+          : isFinesse || Math.abs(this.physics.ballSpin.y) > 8
+          ? 1.15
+          : isDriven
+          ? 1.0
+          : this.physics.shotActive
+          ? 0.92
+          : 0.64;
         this.trailHasActive = true;
       }
     }
@@ -6163,6 +6837,7 @@ export class SoccerEngine {
     this.bufferedActionTimer = 0;
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
+    this.activeSkillCarry = null;
 
     const isGoalKick = kind === 'goal_kick';
     const gkTaker = isGoalKick ? this.goalkeepers.find((g) => g.side === team) : undefined;
@@ -6679,11 +7354,13 @@ export class SoccerEngine {
     this.replayIntroTimer = SoccerEngine.REPLAY_INTRO_DURATION;
     this.replayPaused = false;
     this.replaySpeed = 0.5;
+    this.replayManualSpeedOverride = false;
     this.replayAngleMode = 'auto';
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
     this.replayTimeCursor = 0;
     this.replayAngleCutApplied = false;
+    this.replayLastAutoCut = -1;
     this.replayLastNetIdx = -1;
     this.replayLastOneShotSeq.clear();
     this.replayHeadline = `${this.replayScorerName} · ${this.replayShotKmh} KM/H`;
@@ -6732,11 +7409,13 @@ export class SoccerEngine {
     this.replayIntroTimer = SoccerEngine.REPLAY_INTRO_DURATION;
     this.replayPaused = false;
     this.replaySpeed = 0.5;
+    this.replayManualSpeedOverride = false;
     this.replayAngleMode = 'auto';
     this.pendingRainbowPlayerId = null;
     this.pendingRainbowTimer = 0;
     this.replayTimeCursor = 0;
     this.replayAngleCutApplied = false;
+    this.replayLastAutoCut = -1;
     this.replayLastNetIdx = -1;
     this.replayLastOneShotSeq.clear();
     this.replayScorerName = tacklerName;
@@ -6787,10 +7466,22 @@ export class SoccerEngine {
   }
 
   private updateGoalReplay(dt: number): void {
+    const rawProgress = THREE.MathUtils.clamp(this.replayTimeCursor / Math.max(0.01, this.replayTotalDuration), 0, 1);
+    const autoGoalSpeed =
+      this.replayTriggerKind === 'goal' && this.replayAngleMode === 'auto' && !this.replayManualSpeedOverride
+        ? rawProgress < 0.30
+          ? 0.72
+          : rawProgress < 0.58
+          ? 0.34
+          : rawProgress < 0.82
+          ? 0.48
+          : 0.78
+        : this.replaySpeed;
+
     if (this.replayIntroTimer > 0) {
       this.replayIntroTimer = Math.max(0, this.replayIntroTimer - dt);
     } else if (!this.replayPaused) {
-      this.replayTimeCursor += dt * this.replaySpeed;
+      this.replayTimeCursor += dt * autoGoalSpeed;
     }
 
     if (this.replayTimeCursor >= this.replayTotalDuration) {
@@ -6886,32 +7577,81 @@ export class SoccerEngine {
           this.dampCamera(dt, 8);
         }
       }
-    } else if (progress < 0.58) {
-      this.camPosTarget.set(
-        THREE.MathUtils.clamp(bp.x * 0.72 + 4.4, -22, 22),
-        2.15,
-        THREE.MathUtils.clamp(bp.z + defDir * 6.8, -this.activePitch.HALF_LENGTH - 4, this.activePitch.HALF_LENGTH + 4),
-      );
-      this.camLookTarget.set(bp.x * 0.85, Math.max(0.55, bp.y + 0.15), bp.z - defDir * 2.2);
-      this.setCameraFovSmooth(42, 6, dt);
-      this.dampCamera(dt, 9);
     } else {
-      const netCamX = bp.x >= 0 ? -6.8 : 6.8;
-      const netCamZ = defGoalZ - defDir * 4.0;
-      this.camPosTarget.set(netCamX, 2.05, netCamZ);
-      this.camLookTarget.set(bp.x * 0.6, Math.max(0.7, bp.y), bp.z + defDir * 2.8);
-
-      if (!this.replayAngleCutApplied) {
+      // FC Mobile 4-cut cinematic post-goal broadcast replay sequence
+      const cutIdx = progress < 0.32 ? 0 : progress < 0.60 ? 1 : progress < 0.83 ? 2 : 3;
+      const isNewCut = cutIdx !== this.replayLastAutoCut;
+      if (isNewCut) {
+        this.replayLastAutoCut = cutIdx;
         this.replayAngleCutApplied = true;
+      }
+
+      const vx = sample.ballVel.x;
+      const vz = sample.ballVel.z;
+      const vLen = Math.hypot(vx, vz);
+      const backX = vLen > 1.2 ? -vx / vLen : 0;
+      const backZ = vLen > 1.2 ? -vz / vLen : defDir;
+      const scorerActor = this.celebrationScorerId
+        ? (() => {
+            for (let i = 0; i < sample.actorCount; i++) {
+              if (sample.actors[i].id === this.celebrationScorerId) return sample.actors[i];
+            }
+            return null;
+          })()
+        : null;
+
+      let targetFov = 38;
+      if (cutIdx === 0) {
+        // Cut 1: Low behind-the-striker hero action cam tracking wind-up & shot curl
+        const tx = THREE.MathUtils.clamp(bp.x + backX * 4.6 + (bp.x >= 0 ? -1.4 : 1.4), -24, 24);
+        const tz = THREE.MathUtils.clamp(bp.z + backZ * 5.2, -this.activePitch.HALF_LENGTH - 3, this.activePitch.HALF_LENGTH + 3);
+        this.camPosTarget.set(tx, Math.max(1.25, bp.y + 0.95), tz);
+        this.camLookTarget.set(bp.x * 0.6, Math.max(0.65, bp.y + 0.2), THREE.MathUtils.lerp(bp.z, defGoalZ, 0.38));
+        targetFov = 39;
+      } else if (cutIdx === 1) {
+        // Cut 2: Sideline telephoto broadcast sweep tracking ball past diving keeper
+        const sideSign = bp.x >= 0 ? -1 : 1;
+        this.camPosTarget.set(
+          THREE.MathUtils.clamp(bp.x * 0.3 + sideSign * 11.2, -26, 26),
+          2.25,
+          THREE.MathUtils.clamp(THREE.MathUtils.lerp(bp.z, defGoalZ, 0.35) + defDir * 4.8, -this.activePitch.HALF_LENGTH - 4, this.activePitch.HALF_LENGTH + 4),
+        );
+        this.camLookTarget.set(bp.x * 0.72, Math.max(0.75, bp.y + 0.15), THREE.MathUtils.lerp(bp.z, defGoalZ, 0.45));
+        targetFov = 30;
+      } else if (cutIdx === 2) {
+        // Cut 3: Signature FC Mobile inside-the-goal reverse net cam looking past billowing mesh
+        const insideDir = -defDir; // Goal extends toward insideDir relative to goal line
+        const netCamX = THREE.MathUtils.clamp(
+          (bp.x >= 0 ? -1 : 1) * (this.activePitch.GOAL_HALF_WIDTH - 0.55),
+          -this.activePitch.GOAL_HALF_WIDTH + 0.45,
+          this.activePitch.GOAL_HALF_WIDTH - 0.45,
+        );
+        const netCamZ = defGoalZ + insideDir * (this.activePitch.GOAL_DEPTH - 0.42);
+        this.camPosTarget.set(netCamX, 1.38, netCamZ);
+        this.camLookTarget.set(bp.x * 0.55, Math.max(0.72, bp.y + 0.12), defGoalZ + defDir * 4.5);
+        targetFov = 48;
+      } else {
+        // Cut 4: Low hero scorer close-up orbit
+        const fx = scorerActor ? scorerActor.x : bp.x;
+        const fz = scorerActor ? scorerActor.z : bp.z;
+        const orbitT = (progress - 0.83) / 0.17;
+        const ang = orbitT * 1.1 + 0.35;
+        this.camPosTarget.set(fx + Math.sin(ang) * 4.8, 1.72, fz + Math.cos(ang) * 4.8);
+        this.camLookTarget.set(fx, 1.05, fz);
+        targetFov = 35;
+      }
+
+      if (isNewCut) {
         this.camera.position.copy(this.camPosTarget);
         this.camLookCurrent.copy(this.camLookTarget);
-        if (Math.abs(this.camera.fov - 38) > 0.02) {
-          this.camera.fov = 38;
+        if (Math.abs(this.camera.fov - targetFov) > 0.02) {
+          this.camera.fov = targetFov;
           this.camera.updateProjectionMatrix();
         }
         this.camera.lookAt(this.camLookCurrent);
       } else {
-        this.dampCamera(dt, 7);
+        this.setCameraFovSmooth(targetFov, 7, dt);
+        this.dampCamera(dt, cutIdx === 2 ? 10 : 8.5);
       }
     }
   }
@@ -7245,6 +7985,7 @@ export class SoccerEngine {
     // 2. Playback Goal Replay if active
     if (this.replayActive) {
       this.updateGoalReplay(dt);
+      this.syncStadiumGrassFocus();
       this.stadium.update(dt * 0.55, this.elapsed);
       this.syncBallVisuals();
       this.emitHud(dt);
@@ -7304,6 +8045,7 @@ export class SoccerEngine {
         this.replayTailFramesLeft--;
         this.recordReplayFrame(dt);
       }
+      this.syncStadiumGrassFocus();
       this.stadium.update(dt, this.elapsed);
       this.syncBallVisuals();
       this.updateCamera(dt);
@@ -7319,6 +8061,7 @@ export class SoccerEngine {
     }
 
     this.updateTurfParticles(dt);
+    this.syncStadiumGrassFocus();
     this.stadium.update(dt, this.elapsed);
     this.syncBallVisuals();
     this.updateCamera(dt);
@@ -7447,6 +8190,12 @@ export class SoccerEngine {
       const maxWalkSpeed = 6.6 * walkPaceScale;
       const maxSprintSpeed = 9.5 * sprintPaceScale;
 
+      if (this.activeSkillCarry?.playerId === fp.id) {
+        // Skill-carry tether drives player velocity, heading, and ball choreography smoothly this step
+        fp.animState = 'dribble';
+        continue;
+      }
+
       if (fp.tackleTimer > 0) {
         fp.tackleTimer = Math.max(0, fp.tackleTimer - dt);
         const targetSpd = fp.tackleTimer > 0.14 ? 9.6 : 2.6;
@@ -7485,25 +8234,28 @@ export class SoccerEngine {
         let dirInputX = moveMag > 0.04 ? input.x / moveMag : 0;
         let dirInputY = moveMag > 0.04 ? input.y / moveMag : 0;
 
-        // FC Mobile Press Mark: holding Sprint & Tackle when defending tracks the ball carrier automatically
+        // FC Mobile Press Mark / Jockey Contain: stays goal-side inside shooting lane instead of lunging past
         if (this.pressMarkHeld && oppHasBallNow && moveMag < 0.14) {
-          const toBallX = ballPos.x - fp.pos.x;
-          const toBallZ = ballPos.z + 0.35 - fp.pos.z;
+          const distToBall = Math.hypot(ballPos.x - fp.pos.x, ballPos.z - fp.pos.z);
+          const goalContainZ = distToBall < 3.6 ? ballPos.z + 0.85 : ballPos.z + 0.42;
+          const goalContainX = distToBall < 3.6 ? ballPos.x * 0.92 : ballPos.x;
+          const toBallX = goalContainX - fp.pos.x;
+          const toBallZ = goalContainZ - fp.pos.z;
           const distB = Math.hypot(toBallX, toBallZ);
-          if (distB > 0.15) {
+          if (distB > 0.2) {
             dirInputX = toBallX / distB;
             dirInputY = toBallZ / distB;
-            moveMag = 1.0;
+            moveMag = distToBall < 1.85 ? 0.72 : 1.0;
           }
         }
 
         if (moveMag > 0.04) {
           const boostActive = sprinting && this.sprintBoostTimer > 0;
-          if (sprinting && !boostActive) fp.stamina = Math.max(0, fp.stamina - 16 * dt);
-          else if (!sprinting) fp.stamina = Math.min(100, fp.stamina + 10 * dt);
+          if (sprinting && !boostActive) fp.stamina = Math.max(0, fp.stamina - 14.5 * dt);
+          else if (!sprinting) fp.stamina = Math.min(100, fp.stamina + 11 * dt);
 
           const analogScale = THREE.MathUtils.clamp(moveMag, 0.35, 1.0);
-          const targetSpeed = (sprinting ? maxSprintSpeed * (boostActive ? 1.22 : 1.0) : maxWalkSpeed) * analogScale;
+          const targetSpeed = (sprinting ? maxSprintSpeed * (boostActive ? 1.26 : 1.0) : maxWalkSpeed) * analogScale;
           const inputDirX = dirInputX;
           const inputDirZ = dirInputY;
           const targetVx = inputDirX * targetSpeed;
@@ -7511,25 +8263,28 @@ export class SoccerEngine {
           const curHoriz = Math.hypot(fp.vel.x, fp.vel.z);
           const alignDot =
             curHoriz > 0.5 ? (fp.vel.x * inputDirX + fp.vel.z * inputDirZ) / curHoriz : 1;
-          // Realistic Player Acceleration: gradual stride build-up from standstill + sharp-turn inertia braking + turbo boost
+          // Crisp FC Mobile stop-and-turn dribbling when not sprinting; weighty sprint momentum when turboing
+          const dribBonus = THREE.MathUtils.clamp((prof.stats.dribbling - 70) / 30, 0, 1);
           const speedProgress = THREE.MathUtils.clamp(curHoriz / Math.max(1, maxSprintSpeed), 0, 1);
           const baseAccel = boostActive
-            ? 24.0
+            ? 28.5
             : sprinting
-            ? 12.2 + speedProgress * 6.2
-            : 15.0 + speedProgress * 5.0;
+            ? 13.4 + speedProgress * 6.8
+            : 21.0 + dribBonus * 5.5 + speedProgress * 3.5;
           const accelRate =
             curHoriz > 2.4 && alignDot < 0.45
-              ? Math.max(10.5, baseAccel * (0.72 + Math.max(0, alignDot) * 0.4))
+              ? sprinting
+                ? Math.max(12.0, baseAccel * (0.78 + Math.max(0, alignDot) * 0.35))
+                : Math.max(19.0, baseAccel * 0.94)
               : baseAccel;
           fp.vel.x = THREE.MathUtils.damp(fp.vel.x, targetVx, accelRate, dt);
           fp.vel.z = THREE.MathUtils.damp(fp.vel.z, targetVz, accelRate, dt);
-          if (sprinting && curHoriz > 5.0 && alignDot < 0.35 && Math.random() < 0.35) {
-            this.spawnTurfBurst(fp.pos.x, fp.pos.z, 2, 1.8);
+          if (sprinting && curHoriz > 5.0 && alignDot < 0.35 && Math.random() < 0.42) {
+            this.spawnTurfBurst(fp.pos.x, fp.pos.z, 2, 2.0);
           }
 
           const targetYaw = Math.atan2(fp.vel.x, fp.vel.z);
-          fp.yaw = this.dampAngle(fp.yaw, targetYaw, sprinting ? 24 : 28, dt);
+          fp.yaw = this.dampAngle(fp.yaw, targetYaw, sprinting ? 27 : 36 + dribBonus * 6, dt);
         } else if (
           this.incomingPassReceiverId === fp.id &&
           this.incomingPassTimer > 0 &&
@@ -7579,6 +8334,8 @@ export class SoccerEngine {
               this.executePass(fp, false, 'normal', explicitTarget);
             } else if (act === 'lob_pass') {
               this.executePass(fp, false, 'lob', explicitTarget);
+            } else if (act === 'driven_pass') {
+              this.executePass(fp, false, 'driven', explicitTarget);
             } else if (act === 'pass_and_go') {
               this.executePass(fp, false, 'pass_and_go', explicitTarget);
             } else if (act === 'through') {
@@ -7621,7 +8378,13 @@ export class SoccerEngine {
 
         const speed = Math.hypot(fp.vel.x, fp.vel.z);
         const hasBall = this.checkPlayerBallDribbleOrSteal(fp, dt, isBallHeldByGK, false);
-        fp.animState = speed < 0.35 ? 'idle' : hasBall ? 'dribble' : sprinting ? 'sprint' : 'run';
+        const carriesBall =
+          hasBall ||
+          (this.physics.lastTouchPlayerId === fp.id &&
+            !this.physics.shotActive &&
+            this.physics.ballPos.y < 0.72 &&
+            fp.pos.distanceToSquared(this.physics.ballPos) < 2.25);
+        fp.animState = speed < 0.35 ? 'idle' : carriesBall ? 'dribble' : sprinting ? 'sprint' : 'run';
       } else if (fp.team === 'home') {
         this.updateHomeTeammateAI(fp, dt, activeUser, maxWalkSpeed, maxSprintSpeed, isBallHeldByGK);
       } else if (this.mode === 'practice' && this.practiceDrill === 'penalty') {
@@ -7696,15 +8459,17 @@ export class SoccerEngine {
     const ballVel = this.physics.ballVel;
     const teamHasBall = this.physics.lastTouchTeam === 'home';
 
-    // Check if 2nd Defender double-team press is active and this teammate is closest to the ball
+    // Check if 2nd Defender double-team press is active — prefer midfielders/wingers over pulling CBs out of line
     let isSecondDefPresser = false;
     if (this.secondDefHeld && !teamHasBall) {
-      const fpDistSq = fp.pos.distanceToSquared(ballPos);
+      const fpPenalty = fp.formationSlot?.roleTier === 'def' ? 5.5 : 0;
+      const fpScore = fp.pos.distanceTo(ballPos) + fpPenalty;
       isSecondDefPresser = true;
       for (let i = 0; i < this.fieldPlayers.length; i++) {
         const m = this.fieldPlayers[i];
         if (m.team !== 'home' || m.id === activeUser.id || m.id === fp.id || m.sentOff || !m.rig.joints.root.visible) continue;
-        if (m.pos.distanceToSquared(ballPos) < fpDistSq) {
+        const mPenalty = m.formationSlot?.roleTier === 'def' ? 5.5 : 0;
+        if (m.pos.distanceTo(ballPos) + mPenalty < fpScore) {
           isSecondDefPresser = false;
           break;
         }
@@ -8313,6 +9078,9 @@ export class SoccerEngine {
     isTackling: boolean,
   ): boolean {
     if (isBallHeldByGK || fp.kickCooldown > 0) return false;
+    if (this.activeSkillCarry && this.activeSkillCarry.playerId !== fp.id && !isTackling) {
+      return false;
+    }
     if (this.physics.ballPos.y > 1.35) return false;
 
     const dx = this.physics.ballPos.x - fp.pos.x;
@@ -8354,9 +9122,9 @@ export class SoccerEngine {
       // Briefly unbalance beaten opponent so clean tackles launch immediate counter-attacks
       for (let k = 0; k < this.fieldPlayers.length; k++) {
         const opp = this.fieldPlayers[k];
-        if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 2.15) {
-          opp.kickCooldown = Math.max(opp.kickCooldown, 0.56);
-          opp.vel.multiplyScalar(0.24);
+        if (opp.team !== fp.team && !opp.sentOff && opp.pos.distanceToSquared(fp.pos) < 2.35) {
+          opp.kickCooldown = Math.max(opp.kickCooldown, 0.58);
+          opp.vel.multiplyScalar(0.22);
         }
       }
 
@@ -8379,12 +9147,15 @@ export class SoccerEngine {
       return true;
     }
 
+    const moveSpeed = Math.hypot(fp.vel.x, fp.vel.z);
     if (prevTouchTeam !== fp.team && incomingBallSpeed > 4.2) {
       this.commentary.announceTackle(fp.id, true);
     } else if (
       (prevTouchTeam === fp.team || this.incomingPassReceiverId === fp.id) &&
-      incomingBallSpeed > 5.2
+      moveSpeed < 2.2 &&
+      incomingBallSpeed > 8.0
     ) {
+      // Only play subtle trap animation when nearly stationary so receiving on the run stays 100% fluid
       fp.rig.triggerReceive();
     }
     if (this.incomingPassReceiverId === fp.id) {
@@ -8397,7 +9168,6 @@ export class SoccerEngine {
     const fpProf = this.getProfile(fp.id);
     const fpOvrNorm = THREE.MathUtils.clamp((fpProf.ovr - 75) / 45, -0.35, 1.0);
     const dribRating = THREE.MathUtils.clamp(fpProf.stats.dribbling / 100 + fpOvrNorm * 0.08, 0.45, 1.06);
-    const moveSpeed = Math.hypot(fp.vel.x, fp.vel.z);
     const moveAlignDot =
       moveSpeed > 0.4 && incomingBallSpeed > 1.2
         ? (fp.vel.x * this.physics.ballVel.x + fp.vel.z * this.physics.ballVel.z) / (moveSpeed * incomingBallSpeed)
@@ -8409,20 +9179,24 @@ export class SoccerEngine {
     const relSpeed = Math.hypot(relVx, relVz);
     if (relSpeed > 1.8) {
       const alignedTouchFactor = THREE.MathUtils.clamp(0.85 - moveAlignDot * 0.35, 0.45, 1.15);
-      const trapRetain = THREE.MathUtils.clamp((1.05 - dribRating) * 0.14 * alignedTouchFactor, 0.012, 0.22);
+      const trapRetain = THREE.MathUtils.clamp((1.05 - dribRating) * 0.12 * alignedTouchFactor, 0.01, 0.18);
       this.physics.ballVel.x = fp.vel.x + relVx * trapRetain;
       this.physics.ballVel.z = fp.vel.z + relVz * trapRetain;
       this.physics.ballVel.y = Math.min(this.physics.ballVel.y * 0.12, 0);
     }
 
-    const strideAmp = 0.048 - dribRating * 0.012;
-    const strideTap = moveSpeed > 0.45 ? Math.sin(this.elapsed * 13.5) * strideAmp : 0;
-    const sprintKnockExtra = moveSpeed > 6.2 && moveAlignDot > 0.3 ? 0.11 : 0;
-    const idealDist = 0.24 + Math.min(0.11, moveSpeed * 0.011) + sprintKnockExtra + strideTap;
+    const strideAmp = 0.042 - dribRating * 0.014;
+    if (moveSpeed > 0.4 && fp.id === this.activeUserPlayerId) {
+      this.dribbleStridePhase += dt * (4.2 + moveSpeed * 1.48);
+    }
+    const strideTap = moveSpeed > 0.45 ? Math.sin(this.dribbleStridePhase) * strideAmp : 0;
+    const isTurningTight = moveSpeed > 1.2 && moveAlignDot < 0.45;
+    const sprintKnockExtra = moveSpeed > 6.2 && moveAlignDot > 0.3 ? (this.sprintBoostTimer > 0 ? 0.19 : 0.12) : 0;
+    const idealDist = (isTurningTight ? 0.19 : 0.23) + Math.min(0.11, moveSpeed * 0.011) + sprintKnockExtra + strideTap;
     const targetX = fp.pos.x + fwdX * idealDist;
     const targetZ = fp.pos.z + fwdZ * idealDist;
 
-    const posBlend = Math.min(1, dt * (28 + dribRating * 14));
+    const posBlend = Math.min(1, dt * (isTurningTight ? 36 + dribRating * 14 : 28 + dribRating * 14));
     this.physics.ballPos.x = THREE.MathUtils.lerp(this.physics.ballPos.x, targetX, posBlend);
     this.physics.ballPos.z = THREE.MathUtils.lerp(this.physics.ballPos.z, targetZ, posBlend);
     this.physics.ballPos.y = THREE.MathUtils.lerp(this.physics.ballPos.y, PITCH.BALL_RADIUS, Math.min(1, dt * 22));
@@ -8723,6 +9497,32 @@ export class SoccerEngine {
               return;
             }
           }
+          if (
+            scoringTeam === 'home' &&
+            (this.practiceDrill === 'finesse' ||
+              this.practiceDrill === 'power_shot' ||
+              this.practiceDrill === 'skills' ||
+              this.practiceDrill === 'counter')
+          ) {
+            const pts = 300 + (isTopBins ? 150 : 0) + (shotKmh >= 98 ? 150 : 0);
+            this.skillScore += pts;
+            const stars: 0 | 1 | 2 | 3 =
+              this.skillScore >= 1200 ? 3 : this.skillScore >= 700 ? 2 : 1;
+            this.skillStarsEarned = stars;
+            this.saveSkillHighScore(this.practiceDrill, this.skillScore);
+            recordAcademyResult(this.practiceDrill, this.skillScore, stars);
+            const label =
+              this.practiceDrill === 'finesse'
+                ? isTopBins
+                  ? `FINESSE TOP BINS! +${pts}`
+                  : `FINESSE GOAL! +${pts}`
+                : this.practiceDrill === 'power_shot'
+                ? `POWER ROCKET ${shotKmh} KM/H! +${pts}`
+                : this.practiceDrill === 'skills'
+                ? `SKILL MOVE GOAL! +${pts}`
+                : `COUNTER ATTACK GOAL! +${pts}`;
+            this.setSkillBanner(label, 'gold', 2.0);
+          }
         }
 
         if (scoringTeam === 'home') {
@@ -8746,6 +9546,8 @@ export class SoccerEngine {
         this.celebrationScorerId = scorerProfile.id;
         this.goalCelebrationTimer = 2.65;
         this.goalImpactSlowMoTimer = 0.22;
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.048);
+        this.camShakeTrauma = Math.max(this.camShakeTrauma, 0.68);
         this.shotCamKick = Math.max(this.shotCamKick, 1.55);
         this.replayTailFramesLeft = 24;
         this.replayScoringTeam = scoringTeam;
@@ -8789,12 +9591,15 @@ export class SoccerEngine {
         this.audio.playPostClang();
         this.audio.triggerCrowdRoar(0.5);
         this.commentary.announcePostHit();
-        this.gamepad.rumble(0.6, 0.35, 160);
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.04);
+        this.camShakeTrauma = Math.max(this.camShakeTrauma, 0.56);
+        this.gamepad.rumble(0.65, 0.4, 180);
         this.showTransientEvent('OFF THE WOODWORK!');
       },
       onNetImpact: (defendingSide: TeamSide, pos: THREE.Vector3, speed: number) => {
-        this.replayBuffer.markNetImpact(defendingSide, speed);
-        this.stadium.triggerNetRipple(defendingSide, pos, speed);
+        const boosted = THREE.MathUtils.clamp(speed * 1.18, 0.55, 1.58);
+        this.replayBuffer.markNetImpact(defendingSide, boosted);
+        this.stadium.triggerNetRipple(defendingSide, pos, boosted);
       },
       onGoalkeeperSave: (gkSide: TeamSide, kind: 'caught' | 'parried', shotKmh: number) => {
         if (gkSide === 'home') this.stats.homeSaves++;
@@ -8803,6 +9608,10 @@ export class SoccerEngine {
         this.audio.playSave();
         this.audio.triggerCrowdRoar(0.65);
         this.stadium.triggerCrowdExcitement(0.65);
+        if (shotKmh > 68 || kind === 'parried') {
+          this.hitstopTimer = Math.max(this.hitstopTimer, 0.032);
+          this.camShakeTrauma = Math.max(this.camShakeTrauma, kind === 'parried' ? 0.34 : 0.22);
+        }
         const gk = this.goalkeepers.find((g) => g.side === gkSide);
         this.commentary.announceSave(gk?.rig.profile.id, kind);
         this.showTransientEvent(
@@ -8848,11 +9657,76 @@ export class SoccerEngine {
         if (speed > 2.6) {
           this.audio.playBounce(Math.min(1, speed / 12));
         }
-        if (speed > 5.0) {
-          this.spawnTurfBurst(this.physics.ballPos.x, this.physics.ballPos.z, 5, 2.2);
+        if (speed > 4.2) {
+          const burst = speed > 10.5 ? 7 : 4;
+          this.spawnTurfBurst(this.physics.ballPos.x, this.physics.ballPos.z, burst, 1.9 + Math.min(1.4, speed * 0.08));
         }
       },
     };
+  }
+
+  private syncStadiumGrassFocus(): void {
+    const bp = this.replayActive ? this.physics.ballPos : this.physics.visualBallPos;
+    let focusX = bp.x;
+    let focusZ = bp.z;
+    if (this.mode === 'menu') {
+      focusX = this.selectedStar === 'messi' ? -1.4 : this.selectedStar === 'pele' ? 1.4 : 0;
+      focusZ = 0;
+    } else if (this.walkoutTimer > 0) {
+      focusX = this.camera.position.x * 0.35;
+      focusZ = this.camera.position.z * 0.35;
+    }
+
+    const dSq = this._grassTrampleDistSq;
+    const tr = this._grassTrampleScratch;
+    dSq[0] = 1e9;
+    dSq[1] = 1e9;
+    dSq[2] = 1e9;
+    dSq[3] = 1e9;
+    tr[0].x = 0; tr[0].z = -100;
+    tr[1].x = 0; tr[1].z = -100;
+    tr[2].x = 0; tr[2].z = -100;
+    tr[3].x = 0; tr[3].z = -100;
+
+    // Zero-GC insertion of the 4 closest visible actors to the focus/ball
+    for (let i = 0; i < this.fieldPlayers.length; i++) {
+      const fp = this.fieldPlayers[i];
+      if (fp.sentOff || !fp.rig.joints.root.visible) continue;
+      const dx = fp.pos.x - focusX;
+      const dz = fp.pos.z - focusZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= dSq[3]) continue;
+      let ins = 3;
+      while (ins > 0 && distSq < dSq[ins - 1]) {
+        dSq[ins] = dSq[ins - 1];
+        tr[ins].x = tr[ins - 1].x;
+        tr[ins].z = tr[ins - 1].z;
+        ins--;
+      }
+      dSq[ins] = distSq;
+      tr[ins].x = fp.pos.x;
+      tr[ins].z = fp.pos.z;
+    }
+    for (let i = 0; i < this.goalkeepers.length; i++) {
+      const gk = this.goalkeepers[i];
+      if (!gk.rig.joints.root.visible) continue;
+      const dx = gk.pos.x - focusX;
+      const dz = gk.pos.z - focusZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= dSq[3]) continue;
+      let ins = 3;
+      while (ins > 0 && distSq < dSq[ins - 1]) {
+        dSq[ins] = dSq[ins - 1];
+        tr[ins].x = tr[ins - 1].x;
+        tr[ins].z = tr[ins - 1].z;
+        ins--;
+      }
+      dSq[ins] = distSq;
+      tr[ins].x = gk.pos.x;
+      tr[ins].z = gk.pos.z;
+    }
+
+    this.stadium.updateGrassFocus(focusX, focusZ, bp.x, bp.z, bp.y, tr);
   }
 
   private spawnTurfBurst(x: number, z: number, count: number, spreadSpeed: number): void {
@@ -8864,16 +9738,16 @@ export class SoccerEngine {
       const spd = (0.35 + Math.random() * 0.65) * spreadSpeed;
       const i3 = idx * 3;
       this.tpActive[idx] = 1;
-      this.tpPos[i3] = x + (Math.random() - 0.5) * 0.25;
+      this.tpPos[i3] = x + (Math.random() - 0.5) * 0.28;
       this.tpPos[i3 + 1] = 0.04 + Math.random() * 0.06;
-      this.tpPos[i3 + 2] = z + (Math.random() - 0.5) * 0.25;
+      this.tpPos[i3 + 2] = z + (Math.random() - 0.5) * 0.28;
       this.tpVel[i3] = Math.cos(angle) * spd;
-      this.tpVel[i3 + 1] = 1.6 + Math.random() * 2.4;
+      this.tpVel[i3 + 1] = 1.65 + Math.random() * 2.55;
       this.tpVel[i3 + 2] = Math.sin(angle) * spd;
-      const maxL = 0.34 + Math.random() * 0.24;
+      const maxL = 0.36 + Math.random() * 0.26;
       this.tpLife[idx] = maxL;
       this.tpMaxLife[idx] = maxL;
-      this.tpScale[idx] = 0.65 + Math.random() * 0.75;
+      this.tpScale[idx] = 0.8 + Math.random() * 0.7;
     }
     this.tpHasActive = true;
   }
@@ -8900,8 +9774,8 @@ export class SoccerEngine {
 
       const t = this.tpLife[i] / this.tpMaxLife[i];
       this._tpDummy.position.set(this.tpPos[i3], this.tpPos[i3 + 1], this.tpPos[i3 + 2]);
-      this._tpDummy.rotation.set(t * 4, t * 2.5, 0);
-      this._tpDummy.scale.setScalar(this.tpScale[i] * t);
+      this._tpDummy.rotation.set(t * 8.2 + i, t * 5.4 + i * 0.7, t * 4.3);
+      this._tpDummy.scale.setScalar(this.tpScale[i] * Math.min(1, t * 1.4));
       this._tpDummy.updateMatrix();
       this.turfParticlesMesh.setMatrixAt(i, this._tpDummy.matrix);
     }
@@ -9099,20 +9973,36 @@ export class SoccerEngine {
       const pitch = this.activePitch;
       const scale11 = this.activeTeamSize === 11 ? 1.16 : 1.0;
       this.shotCamKick = THREE.MathUtils.damp(this.shotCamKick, 0, 8.2, dt);
+      // Power Shot Wind-Up Zoom: subtle cinematic FOV tighten while charging power shots
+      const wantPowerZoom =
+        this.chargingKind === 'power'
+          ? 1.0
+          : this.chargingKind !== 'none' && this.chargeLevel > 0.65
+          ? 0.55
+          : 0.0;
+      this.powerZoomAmount = THREE.MathUtils.damp(this.powerZoomAmount, wantPowerZoom, 8.5, dt);
+
       const aspect = Math.max(1.15, this.camera.aspect || 1.778);
       const fovDeg =
         THREE.MathUtils.clamp(36.0 + Math.max(0, 1.72 - aspect) * 9.0, 36.0, 42.0) +
-        this.shotCamKick * 1.45;
+        this.shotCamKick * 1.45 -
+        this.powerZoomAmount * 5.6;
       const nearDot = ball.x * zSign;
-      const camXMag = THREE.MathUtils.clamp(27.5 * scale11 + nearDot * 0.44, 22.0 * scale11, 35.0 * scale11);
+      const camXMag =
+        THREE.MathUtils.clamp(27.5 * scale11 + nearDot * 0.44, 22.0 * scale11, 35.0 * scale11) -
+        this.powerZoomAmount * 2.8;
       const lookXMag = THREE.MathUtils.clamp(nearDot * 0.46, -9.0 * scale11, 9.0 * scale11);
       const maxTrackZ = pitch.HALF_LENGTH - 9.5;
       const ballLeadZ = ball.z + THREE.MathUtils.clamp(this.physics.ballVel.z * 0.14, -4.5, 4.5);
       const trackZ = THREE.MathUtils.clamp(ballLeadZ * 0.90, -maxTrackZ, maxTrackZ);
 
-      this.camPosTarget.set(camXMag * zSign, 14.5 * (this.activeTeamSize === 11 ? 1.14 : 1.0) - this.shotCamKick * 0.35, trackZ + 1.3 * zSign);
+      this.camPosTarget.set(
+        camXMag * zSign,
+        14.5 * (this.activeTeamSize === 11 ? 1.14 : 1.0) - this.shotCamKick * 0.35 - this.powerZoomAmount * 1.25,
+        trackZ + 1.3 * zSign,
+      );
       this.camLookTarget.set(lookXMag * zSign, 0.72, trackZ - 1.2 * zSign);
-      this.setCameraFovSmooth(fovDeg, 7.6, dt);
+      this.setCameraFovSmooth(fovDeg, 8.2, dt);
       this.dampCamera(dt, 7.8);
     }
   }
@@ -9121,6 +10011,7 @@ export class SoccerEngine {
     this.skillFinished = true;
     this.skillStarsEarned = stars;
     this.saveSkillHighScore(this.practiceDrill, this.skillScore);
+    recordAcademyResult(this.practiceDrill, this.skillScore, stars);
     this.setSkillBanner(headline, 'gold', 4.0);
     this.audio.playRewardChime();
     this.onSkillGameComplete?.({
@@ -9439,6 +10330,16 @@ export class SoccerEngine {
     this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, this.camPosTarget.y, lambda, dt);
     this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, this.camPosTarget.z, lambda, dt);
 
+    if (this.camShakeTrauma > 0.005) {
+      const shake = this.camShakeTrauma * this.camShakeTrauma * 0.42;
+      this.camera.position.x += (Math.random() - 0.5) * 2 * shake;
+      this.camera.position.y += (Math.random() - 0.5) * 1.4 * shake;
+      this.camera.position.z += (Math.random() - 0.5) * 1.6 * shake;
+      this.camShakeTrauma = Math.max(0, this.camShakeTrauma - dt * 2.8);
+    } else {
+      this.camShakeTrauma = 0;
+    }
+
     this.camLookCurrent.x = THREE.MathUtils.damp(this.camLookCurrent.x, this.camLookTarget.x, lambda * 1.2, dt);
     this.camLookCurrent.y = THREE.MathUtils.damp(this.camLookCurrent.y, this.camLookTarget.y, lambda * 1.2, dt);
     this.camLookCurrent.z = THREE.MathUtils.damp(this.camLookCurrent.z, this.camLookTarget.z, lambda * 1.2, dt);
@@ -9524,9 +10425,13 @@ export class SoccerEngine {
         ? replayProgress < 0.55
           ? 'INCIDENT CAM'
           : 'VAR ANGLE'
-        : replayProgress < 0.58
+        : replayProgress < 0.32
         ? 'STRIKER CAM'
-        : 'GOAL-LINE CAM';
+        : replayProgress < 0.60
+        ? 'TELE SWEEP'
+        : replayProgress < 0.83
+        ? 'INSIDE NET CAM'
+        : 'HERO CAM';
 
     this.onHudUpdate({
       mode: this.mode,
@@ -9739,6 +10644,12 @@ export class SoccerEngine {
                   ? 'PRECISION PASSING ZONES'
                   : this.practiceDrill === 'finesse'
                   ? 'TOP-BINS FINESSE LAB'
+                  : this.practiceDrill === 'power_shot'
+                  ? 'POWER SHOT ROCKET LAB'
+                  : this.practiceDrill === 'skills'
+                  ? 'SKILL MOVES LAB'
+                  : this.practiceDrill === 'counter'
+                  ? 'FAST COUNTER ATTACK (3V2)'
                   : 'FREE PLAY ARENA',
               instruction:
                 this.practiceDrill === 'freekick'
@@ -9753,6 +10664,14 @@ export class SoccerEngine {
                   ? this.passingRequiredKind === 'ground'
                     ? 'Aim & press J/F (Ground Pass) into moving target zones to stack combos!'
                     : 'Aim & press K/G (Lofted Pass) to smash cardboard cutouts for bonus combo!'
+                  : this.practiceDrill === 'finesse'
+                  ? 'Cut inside & hold E / Finesse button to bend shots into the far top corner!'
+                  : this.practiceDrill === 'power_shot'
+                  ? 'Set your body facing goal & unleash Power Shot (O / Space 85%+) to blast rockets!'
+                  : this.practiceDrill === 'skills'
+                  ? 'Press Skill (F / Shift+R) to beat defenders with Rainbow Flick, Roulette, Elastico & more!'
+                  : this.practiceDrill === 'counter'
+                  ? 'Sprint into space & slide a Through Pass (L) to the open runner before defenders recover!'
                   : 'Dribble freely and practice finishing on goal.',
               score: this.skillScore,
               highScore: Math.max(this.skillScore, this.skillHighScores[this.practiceDrill] ?? 0),
@@ -9809,6 +10728,9 @@ export class SoccerEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('pagehide', this.onPageHide);
+    window.removeEventListener('pageshow', this.onPageShow);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglContextRestored);
     if (this.resizeObserver) {
@@ -9832,6 +10754,7 @@ export class SoccerEngine {
     this.commentary.dispose();
     this.assetLoader.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss?.();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }

@@ -12,7 +12,10 @@ export type PracticeDrill =
   | 'dribbling'
   | 'passing'
   | 'freeplay'
-  | 'finesse';
+  | 'finesse'
+  | 'power_shot'
+  | 'skills'
+  | 'counter';
 export type SquadSource = 'legends' | 'club';
 
 export type TeamSide = 'home' | 'away';

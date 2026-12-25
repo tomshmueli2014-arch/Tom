@@ -277,19 +277,19 @@ export const FriendMatchModal: React.FC<FriendMatchModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#060911]/88 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
-      <div className="w-full max-w-2xl rounded-2xl bg-gradient-to-b from-[#121A2B] to-[#0B101B] border border-[#00E072]/35 shadow-[0_24px_70px_rgba(0,0,0,0.75)] p-5 sm:p-6 max-h-[92vh] overflow-y-auto text-white">
+    <div className="fixed inset-0 z-50 bg-[#050B10]/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+      <div className="w-full max-w-2xl bg-[#071119] fc-diagonal-slash border border-[#1DF59C]/45 shadow-[0_24px_70px_rgba(0,0,0,0.82)] p-5 sm:p-6 max-h-[92vh] overflow-y-auto text-white">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
+        <div className="flex items-center justify-between border-b border-white/12 pb-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#00E072]/18 border border-[#00E072]/45 flex items-center justify-center text-[#00E072]">
-              <Users className="w-5 h-5" />
+            <div className="w-10 h-8 fc-crest-clip bg-gradient-to-br from-[#1DF59C] to-[#C8FF29] flex items-center justify-center text-[#03120B] shrink-0">
+              <Users className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-display text-2xl font-extrabold uppercase tracking-wide leading-none">
-                Play vs Friends
+              <h3 className="font-display text-2xl font-black italic uppercase tracking-wide leading-none">
+                PLAY VS <span className="text-[#1DF59C]">FRIENDS</span>
               </h3>
-              <p className="text-[11px] font-mono-tabular uppercase tracking-wider text-slate-400 mt-1">
+              <p className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-300/85 mt-1">
                 Live 3v3 Online · Invite via iMessage or WhatsApp
               </p>
             </div>
@@ -299,14 +299,14 @@ export const FriendMatchModal: React.FC<FriendMatchModalProps> = ({
             type="button"
             onClick={handleLeaveOrClose}
             aria-label="Close Friend Match"
-            className="w-10 h-10 rounded-lg text-slate-400 hover:text-white hover:bg-white/8 flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 bg-[#0C1923] border border-white/12 hover:border-[#1DF59C]/55 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Mode Switch Tabs (when not already in a room, or allow switching before match starts) */}
-        <div className="grid grid-cols-2 gap-2 mt-4 p-1 rounded-xl bg-[#0A0F1A] border border-white/10">
+        {/* Mode Switch Tabs */}
+        <div className="grid grid-cols-2 gap-1.5 mt-4 p-1 bg-[#050B10] border border-white/12">
           <button
             type="button"
             onClick={() => {
@@ -316,9 +316,9 @@ export const FriendMatchModal: React.FC<FriendMatchModalProps> = ({
               setErrorMsg(null);
               setTab('host');
             }}
-            className={`min-h-[42px] rounded-lg font-display text-sm sm:text-base font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+            className={`min-h-[42px] font-display text-sm sm:text-base font-black italic uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap ${
               tab === 'host'
-                ? 'bg-[#00E072] text-[#04140B]'
+                ? 'bg-[#1DF59C] text-[#03120B]'
                 : 'text-slate-300 hover:text-white'
             }`}
           >

@@ -28,6 +28,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
+import fcCareerBackdrop from '../assets/images/fc_career_backdrop_1797658349038.jpg';
 import {
   buildCareerPlayerProfile,
   CAREER_CLUBS,
@@ -49,6 +50,7 @@ type CentralSubTab = 'Hub' | 'Activities' | 'Agent';
 
 interface CareerModeViewProps {
   career: CareerState;
+  backLabel?: string;
   onBack: () => void;
   onEditPlayer: () => void;
   onPlayMatch: () => void;
@@ -99,6 +101,7 @@ function formatCurrency(val: number): string {
 
 export const CareerModeView: React.FC<CareerModeViewProps> = ({
   career,
+  backLabel,
   onBack,
   onEditPlayer,
   onPlayMatch,
@@ -273,53 +276,48 @@ export const CareerModeView: React.FC<CareerModeViewProps> = ({
     );
 
   return (
-    <div className="fixed inset-0 z-40 overflow-hidden bg-[#071014] text-slate-100 flex flex-col select-none">
-      {/* Geometric Dark Charcoal & Deep Teal Stadium Floodlight Backdrop */}
+    <div className="fixed inset-0 z-40 overflow-hidden bg-[#050B10] text-slate-100 flex flex-col select-none">
+      {/* FC Mobile Career Stadium Floodlight Backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <img
+          src={fcCareerBackdrop}
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover opacity-22 mix-blend-luminosity"
+        />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 75% 55% at 18% 8%, rgba(52,245,163,0.16), transparent 62%), radial-gradient(ellipse 65% 50% at 84% 12%, rgba(16,185,129,0.12), transparent 58%), linear-gradient(135deg, #071014 0%, #091d22 48%, #071317 100%)',
+              'radial-gradient(ellipse 75% 55% at 18% 8%, rgba(29,245,156,0.14), transparent 62%), radial-gradient(ellipse 65% 50% at 84% 12%, rgba(56,189,248,0.12), transparent 58%), linear-gradient(135deg, rgba(5,11,16,0.92) 0%, rgba(7,22,28,0.82) 48%, rgba(5,11,16,0.96) 100%)',
           }}
         />
-        <svg
-          className="absolute inset-0 w-full h-full opacity-[0.14]"
-          viewBox="0 0 1600 900"
-          preserveAspectRatio="none"
-        >
-          <polygon points="0,0 520,0 260,480 0,340" fill="#0f3e42" />
-          <polygon points="520,0 1090,0 780,380 260,480" fill="#0b2d31" />
-          <polygon points="1090,0 1600,0 1600,420 1120,540 780,380" fill="#114649" />
-          <polygon points="0,580 420,460 760,900 0,900" fill="#0c3236" />
-          <polygon points="940,480 1600,420 1600,900 760,900" fill="#082428" />
-          <line x1="520" y1="0" x2="260" y2="480" stroke="#34f5a3" strokeOpacity="0.25" strokeWidth="1" />
-          <line x1="1090" y1="0" x2="780" y2="380" stroke="#34f5a3" strokeOpacity="0.2" strokeWidth="1" />
-          <line x1="780" y1="380" x2="1120" y2="540" stroke="#34f5a3" strokeOpacity="0.16" strokeWidth="1" />
-        </svg>
+        <div className="absolute inset-0 fc-diagonal-slash" />
       </div>
 
       {/* TOP HORIZONTAL NAVIGATION BAR */}
-      <header className="relative z-10 shrink-0 border-b border-white/10 bg-[#071317]/85 backdrop-blur-md">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-7 pt-3 flex items-center justify-between gap-4">
+      <header className="relative z-10 shrink-0 fc-header-bar">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-7 pt-2.5 flex items-center justify-between gap-4">
           {/* Left: Home Exit & Club Identity */}
-          <div className="flex items-center gap-3 pb-3">
+          <div className="flex items-center gap-3 pb-2.5">
             <button
               type="button"
               onClick={onBack}
-              className="h-9 px-3 rounded-lg border border-white/12 bg-white/5 hover:bg-white/10 text-slate-200 flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors"
-              title="Back to Main Menu"
+              className="h-9 px-3 border border-white/15 bg-[#0C1923] hover:bg-[#132939] hover:border-[#1DF59C]/55 text-white flex items-center gap-1.5 font-display text-xs font-black italic uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap"
+              title={backLabel ? `Back to ${backLabel}` : 'Back to Main Menu'}
             >
-              <ChevronLeft className="w-4 h-4 text-[#34f5a3]" />
+              <ChevronLeft className="w-4 h-4 text-[#1DF59C]" />
               <Home className="w-3.5 h-3.5 hidden sm:block" />
-              <span className="hidden sm:inline">Menu</span>
+              <span className="hidden sm:inline">{backLabel || 'Menu'}</span>
             </button>
-            <div className="flex items-center gap-2.5">
-              <div className="font-display text-lg font-black tracking-wider uppercase text-white flex items-center gap-1.5">
-                <span className="text-[#34f5a3]">FC 27</span>
-                <span className="text-white/35">|</span>
+            <div className="flex items-center gap-2">
+              <span className="hidden sm:flex w-8 h-6 bg-gradient-to-br from-[#1DF59C] to-[#C8FF29] fc-crest-clip items-center justify-center font-display text-xs font-black italic text-[#03120B] shrink-0">
+                FC
+              </span>
+              <div className="font-display text-lg font-black italic tracking-wider uppercase text-white flex items-center gap-1.5 whitespace-nowrap">
+                <span className="text-[#1DF59C]">CAREER</span>
+                <span className="text-white/30 not-italic">|</span>
                 <span className="text-xs sm:text-sm font-bold tracking-widest text-slate-200">
-                  PLAYER CAREER
+                  PLAYER PRO
                 </span>
               </div>
             </div>
@@ -337,15 +335,15 @@ export const CareerModeView: React.FC<CareerModeViewProps> = ({
                   key={tab}
                   type="button"
                   onClick={() => setPrimaryTab(tab)}
-                  className={`relative pb-3 text-xs sm:text-sm font-display font-extrabold tracking-[0.14em] uppercase whitespace-nowrap cursor-pointer transition-colors ${
+                  className={`relative pb-2.5 text-xs sm:text-sm font-display font-black italic tracking-[0.12em] uppercase whitespace-nowrap cursor-pointer transition-colors ${
                     active
-                      ? 'text-[#34f5a3]'
+                      ? 'text-[#1DF59C]'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   {tab}
                   {active && (
-                    <span className="absolute left-0 right-0 bottom-0 h-[2.5px] bg-[#34f5a3] shadow-[0_0_12px_rgba(52,245,163,0.75)]" />
+                    <span className="absolute left-0 right-0 bottom-0 h-[2.5px] bg-[#1DF59C] shadow-[0_0_12px_rgba(29,245,156,0.85)]" />
                   )}
                 </button>
               );

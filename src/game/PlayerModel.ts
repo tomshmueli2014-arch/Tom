@@ -57,6 +57,12 @@ export type ReplayOneShotKind =
   | 'pass'
   | 'tackle'
   | 'rainbow'
+  | 'roulette'
+  | 'stepover'
+  | 'elastico'
+  | 'heel_chop'
+  | 'lane_change'
+  | 'fake_shot'
   | 'gk_dive_left'
   | 'gk_dive_right'
   | 'gk_catch'
@@ -648,6 +654,7 @@ export class PlayerRig {
   private lastYaw = 0;
   private hasLastYaw = false;
   private smoothedSpeed = 0;
+  private smoothedWalkScale = 1;
   private smoothedDribbleScale = 1;
   private smoothedRunScale = 1;
   private smoothedSprintScale = 1;
@@ -1222,7 +1229,7 @@ export class PlayerRig {
     });
 
     // Keep core locomotion & GK stance loops playing continuously with smooth weight blending (zero pop)
-    (['Idle', 'Dribble', 'Run', 'Sprint', 'GK_Idle', 'GK_Hold'] as const).forEach((name) => {
+    (['Idle', 'Walk', 'Dribble', 'Run', 'Sprint', 'GK_Idle', 'GK_Hold'] as const).forEach((name) => {
       const act = this.actions[name];
       if (!act) return;
       act.reset().play();
@@ -1295,16 +1302,16 @@ export class PlayerRig {
     this.oneShotSeq++;
     this.lastOneShotKind = 'pass';
     if (this.actions['Pass']) {
-      this.playOneShot('Pass', 0.44, 1.82, 0.12, 1, false, 0.68);
+      this.playOneShot('Pass', 0.56, 1.48, 0.06, 0.96, false, 0.48);
     } else if (this.actions['Kick']) {
-      this.playOneShot('Kick', 0.44, 1.78, 0.16, 0.94, false, 0.68);
+      this.playOneShot('Kick', 0.48, 1.62, 0.14, 0.92, false, 0.52);
     }
   }
 
   public triggerReceive(): void {
     if (this.activeOneShot) return;
     if (this.actions['Receive']) {
-      this.playOneShot('Receive', 0.62, 1.38, 0, 0.75);
+      this.playOneShot('Receive', 0.28, 1.95, 0.08, 0.40, false, 0.20);
     }
   }
 
@@ -1312,7 +1319,9 @@ export class PlayerRig {
     this.clearActiveOneShot();
     this.oneShotSeq++;
     this.lastOneShotKind = 'rainbow';
-    if (this.actions['Spin']) {
+    if (this.actions['Skill_Rainbow']) {
+      this.playOneShot('Skill_Rainbow', 0.84, 1.05, 0, 1, false, 0.25);
+    } else if (this.actions['Spin']) {
       this.playOneShot('Spin', 0.76, 1.45, 0);
     } else if (this.actions['Chip']) {
       this.playOneShot('Chip', 0.68, 1.35, 0);
@@ -1322,46 +1331,86 @@ export class PlayerRig {
   public triggerRouletteSpin(dir: 1 | -1 = 1): void {
     this.clearActiveOneShot();
     this.oneShotSeq++;
-    this.lastOneShotKind = 'rainbow';
-    this.skillSpinTimer = 0.44;
-    this.skillSpinDir = dir;
-    if (this.actions['Spin']) {
-      this.playOneShot('Spin', 0.72, 1.55, 0);
-    } else if (this.actions['Pass']) {
-      this.playOneShot('Pass', 0.55, 1.65, 0);
+    this.lastOneShotKind = 'roulette';
+    if (this.actions['Skill_Roulette']) {
+      // Authentic Mixamo 360° soccer spin clip already rotates the hips 360° — mirror X for left/right spin
+      this.skillSpinTimer = 0;
+      this.joints.modelWrap.scale.x = dir < 0 ? -this.scaleFactor : this.scaleFactor;
+      this.playOneShot('Skill_Roulette', 0.78, 1.62, 0.04, 1, false, 0.28);
+    } else {
+      this.skillSpinTimer = 0.44;
+      this.skillSpinDir = dir;
+      if (this.actions['Spin']) {
+        this.playOneShot('Spin', 0.72, 1.55, 0);
+      } else if (this.actions['Pass']) {
+        this.playOneShot('Pass', 0.55, 1.65, 0);
+      }
     }
   }
 
-  public triggerElastico(): void {
+  public triggerElastico(side: 1 | -1 = 1): void {
     this.clearActiveOneShot();
     this.oneShotSeq++;
-    this.lastOneShotKind = 'pass';
-    if (this.actions['Pass']) {
+    this.lastOneShotKind = 'elastico';
+    if (this.actions['Skill_Elastico']) {
+      this.joints.modelWrap.scale.x = side < 0 ? -this.scaleFactor : this.scaleFactor;
+      this.playOneShot('Skill_Elastico', 0.52, 1.18, 0, 1, false, 0.30);
+    } else if (this.actions['Pass']) {
       this.playOneShot('Pass', 0.56, 2.05, 0.08, 0.92, false, 0.46);
     } else if (this.actions['Receive']) {
       this.playOneShot('Receive', 0.65, 1.75, 0, 0.85, false, 0.46);
     }
   }
 
-  public triggerHeelChop(): void {
+  public triggerHeelChop(side: 1 | -1 = 1): void {
     this.clearActiveOneShot();
     this.oneShotSeq++;
-    this.lastOneShotKind = 'chip';
-    if (this.actions['Chip']) {
+    this.lastOneShotKind = 'heel_chop';
+    if (this.actions['Skill_HeelChop']) {
+      this.joints.modelWrap.scale.x = side < 0 ? -this.scaleFactor : this.scaleFactor;
+      this.playOneShot('Skill_HeelChop', 0.50, 1.16, 0, 1, false, 0.30);
+    } else if (this.actions['Chip']) {
       this.playOneShot('Chip', 0.58, 1.95, 0.08, 0.9, false, 0.44);
     } else if (this.actions['Pass']) {
       this.playOneShot('Pass', 0.55, 1.9, 0.08, 0.9, false, 0.44);
     }
   }
 
-  public triggerStepover(): void {
+  public triggerStepover(side: 1 | -1 = 1): void {
     this.clearActiveOneShot();
     this.oneShotSeq++;
-    this.lastOneShotKind = 'pass';
-    if (this.actions['Receive']) {
+    this.lastOneShotKind = 'stepover';
+    if (this.actions['Skill_Stepover']) {
+      this.joints.modelWrap.scale.x = side < 0 ? -this.scaleFactor : this.scaleFactor;
+      this.playOneShot('Skill_Stepover', 0.50, 1.24, 0, 1, false, 0.30);
+    } else if (this.actions['Receive']) {
       this.playOneShot('Receive', 0.6, 1.9, 0, 0.8, false, 0.42);
     } else if (this.actions['Pass']) {
       this.playOneShot('Pass', 0.48, 1.95, 0.08, 0.85, false, 0.42);
+    }
+  }
+
+  public triggerLaneChange(side: 1 | -1 = 1): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'lane_change';
+    if (this.actions['Skill_LaneChange']) {
+      this.joints.modelWrap.scale.x = side < 0 ? -this.scaleFactor : this.scaleFactor;
+      this.playOneShot('Skill_LaneChange', 0.46, 1.15, 0, 1, false, 0.32);
+    } else if (this.actions['Pass']) {
+      this.playOneShot('Pass', 0.44, 1.85, 0.08, 0.88, false, 0.44);
+    }
+  }
+
+  public triggerFakeShot(side: 1 | -1 = 1): void {
+    this.clearActiveOneShot();
+    this.oneShotSeq++;
+    this.lastOneShotKind = 'fake_shot';
+    if (this.actions['Skill_FakeShot']) {
+      this.joints.modelWrap.scale.x = side < 0 ? -this.scaleFactor : this.scaleFactor;
+      this.playOneShot('Skill_FakeShot', 0.56, 1.18, 0, 1, false, 0.30);
+    } else if (this.actions['Pass']) {
+      this.playOneShot('Pass', 0.48, 1.8, 0.1, 0.9, false, 0.45);
     }
   }
 
@@ -1422,7 +1471,27 @@ export class PlayerRig {
     } else if (kind === 'tackle') this.playOneShot('Tackle', 0.78, 1.45, 0.06, 0.98, false, 0.42);
     else if (kind === 'rainbow') {
       this.clearActiveOneShot();
-      if (this.actions['Spin']) this.playOneShot('Spin', 0.76, 1.45, 0);
+      if (this.actions['Skill_Rainbow']) this.playOneShot('Skill_Rainbow', 0.84, 1.05, 0, 1, false, 0.25);
+      else if (this.actions['Spin']) this.playOneShot('Spin', 0.76, 1.45, 0);
+    } else if (kind === 'roulette') {
+      this.clearActiveOneShot();
+      if (this.actions['Skill_Roulette']) this.playOneShot('Skill_Roulette', 0.78, 1.62, 0.04, 1, false, 0.28);
+      else if (this.actions['Spin']) this.playOneShot('Spin', 0.72, 1.55, 0);
+    } else if (kind === 'stepover') {
+      this.clearActiveOneShot();
+      if (this.actions['Skill_Stepover']) this.playOneShot('Skill_Stepover', 0.50, 1.24, 0, 1, false, 0.30);
+    } else if (kind === 'elastico') {
+      this.clearActiveOneShot();
+      if (this.actions['Skill_Elastico']) this.playOneShot('Skill_Elastico', 0.52, 1.18, 0, 1, false, 0.30);
+    } else if (kind === 'heel_chop') {
+      this.clearActiveOneShot();
+      if (this.actions['Skill_HeelChop']) this.playOneShot('Skill_HeelChop', 0.50, 1.16, 0, 1, false, 0.30);
+    } else if (kind === 'lane_change') {
+      this.clearActiveOneShot();
+      if (this.actions['Skill_LaneChange']) this.playOneShot('Skill_LaneChange', 0.46, 1.15, 0, 1, false, 0.32);
+    } else if (kind === 'fake_shot') {
+      this.clearActiveOneShot();
+      if (this.actions['Skill_FakeShot']) this.playOneShot('Skill_FakeShot', 0.56, 1.18, 0, 1, false, 0.30);
     } else if (kind === 'gk_dive_left' || kind === 'gk_dive_right') {
       const diveLeft = kind === 'gk_dive_left';
       this.clearActiveOneShot();
@@ -1446,6 +1515,7 @@ export class PlayerRig {
     this.celebrationSpinY = 0;
     this.hasLastYaw = false;
     this.smoothedSpeed = 0;
+    this.smoothedWalkScale = 1;
     this.smoothedDribbleScale = 1;
     this.smoothedRunScale = 1;
     this.smoothedSprintScale = 1;
@@ -1454,6 +1524,7 @@ export class PlayerRig {
     this.joints.modelWrap.rotation.z = 0;
     this.joints.modelWrap.scale.x = this.scaleFactor;
     if (this.actions['Idle']) this.actions['Idle'].setEffectiveWeight(1);
+    if (this.actions['Walk']) this.actions['Walk'].setEffectiveWeight(0);
     if (this.actions['Dribble']) this.actions['Dribble'].setEffectiveWeight(0);
     if (this.actions['Run']) this.actions['Run'].setEffectiveWeight(0);
     if (this.actions['Sprint']) this.actions['Sprint'].setEffectiveWeight(0);
@@ -1625,6 +1696,7 @@ export class PlayerRig {
     const locoBudget = Math.max(0, 1 - Math.max(oneShotWeight, celebWeight));
 
     const idleAct = this.actions['Idle'];
+    const walkAct = this.actions['Walk'];
     const dribbleAct = this.actions['Dribble'];
     const runAct = this.actions['Run'];
     const sprintAct = this.actions['Sprint'];
@@ -1633,6 +1705,7 @@ export class PlayerRig {
 
     if (idleAct && runAct && sprintAct) {
       let targetIdle = 0;
+      let targetWalk = 0;
       let targetDribble = 0;
       let targetRun = 0;
       let targetSprint = 0;
@@ -1646,37 +1719,70 @@ export class PlayerRig {
       } else if (animSpeed < 0.14) {
         if (isGkGuard && gkIdleAct) targetGkIdle = 1;
         else targetIdle = 1;
-      } else if (state === 'dribble' && dribbleAct) {
-        if (animSpeed < 0.95) {
-          const s = THREE.MathUtils.clamp((animSpeed - 0.14) / 0.81, 0, 1);
-          const smooth = s * s * (3 - 2 * s);
+      } else if (state === 'dribble') {
+        // Dedicated smooth ball-carrier locomotion using symmetric Walk/Run/Sprint cycles
+        // (avoids the bouncy, asymmetric Dribble clip so running with the ball feels fluid like FC Mobile)
+        if (walkAct && animSpeed < 2.0) {
+          const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 1.86, 0, 1);
+          const smooth = raw * raw * (3 - 2 * raw);
           targetIdle = 1 - smooth;
-          targetDribble = smooth;
-        } else if (animSpeed < 5.1) {
-          targetDribble = 1;
+          targetWalk = smooth;
+        } else if (animSpeed < 4.55) {
+          if (walkAct) {
+            const raw = THREE.MathUtils.clamp((animSpeed - 2.0) / 2.55, 0, 1);
+            const smooth = raw * raw * (3 - 2 * raw);
+            targetWalk = 1 - smooth;
+            targetRun = smooth;
+          } else {
+            const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 4.41, 0, 1);
+            const smooth = raw * raw * (3 - 2 * raw);
+            targetIdle = 1 - smooth;
+            targetRun = smooth;
+          }
         } else {
-          const s = THREE.MathUtils.clamp((animSpeed - 5.1) / 2.2, 0, 1);
-          const smooth = s * s * (3 - 2 * s);
-          targetDribble = 1 - smooth;
+          const raw = THREE.MathUtils.clamp((animSpeed - 4.55) / 2.1, 0, 1);
+          const smooth = raw * raw * (3 - 2 * raw);
+          targetRun = 1 - smooth;
           targetSprint = smooth;
         }
-      } else if (animSpeed < 4.1) {
-        const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 3.96, 0, 1);
+      } else if (walkAct && animSpeed < 2.25) {
+        const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 2.11, 0, 1);
         const smooth = raw * raw * (3 - 2 * raw);
         if (isGkGuard && gkIdleAct) targetGkIdle = 1 - smooth;
         else targetIdle = 1 - smooth;
-        targetRun = smooth;
+        targetWalk = smooth;
+      } else if (animSpeed < 4.4) {
+        if (walkAct) {
+          const raw = THREE.MathUtils.clamp((animSpeed - 2.25) / 2.15, 0, 1);
+          const smooth = raw * raw * (3 - 2 * raw);
+          targetWalk = 1 - smooth;
+          targetRun = smooth;
+        } else {
+          const raw = THREE.MathUtils.clamp((animSpeed - 0.14) / 4.26, 0, 1);
+          const smooth = raw * raw * (3 - 2 * raw);
+          if (isGkGuard && gkIdleAct) targetGkIdle = 1 - smooth;
+          else targetIdle = 1 - smooth;
+          targetRun = smooth;
+        }
       } else {
-        const raw = THREE.MathUtils.clamp((animSpeed - 4.1) / 2.75, 0, 1);
+        const raw = THREE.MathUtils.clamp((animSpeed - 4.4) / 2.55, 0, 1);
         const smooth = raw * raw * (3 - 2 * raw);
         targetRun = 1 - smooth;
         targetSprint = smooth;
       }
 
-      // Snappier FC Mobile athletic cadence & turnover
+      // Slightly quicker, tighter foot turnover when carrying the ball
+      const carrierCadence = state === 'dribble' ? 1.07 : 1.0;
+      const desiredWalkScale = THREE.MathUtils.clamp((animSpeed / 1.58) * carrierCadence, 0.78, 1.44);
       const desiredDribbleScale = THREE.MathUtils.clamp(animSpeed / 2.82, 0.84, 1.72);
-      const desiredRunScale = THREE.MathUtils.clamp(animSpeed / 3.12, 0.88, 1.62);
-      const desiredSprintScale = THREE.MathUtils.clamp(animSpeed / 4.28, 0.96, 1.66);
+      const desiredRunScale = THREE.MathUtils.clamp((animSpeed / 3.12) * carrierCadence, 0.88, 1.68);
+      const desiredSprintScale = THREE.MathUtils.clamp((animSpeed / 4.28) * (state === 'dribble' ? 1.04 : 1.0), 0.96, 1.72);
+      this.smoothedWalkScale = THREE.MathUtils.damp(
+        this.smoothedWalkScale,
+        desiredWalkScale,
+        18,
+        dt,
+      );
       this.smoothedDribbleScale = THREE.MathUtils.damp(
         this.smoothedDribbleScale,
         desiredDribbleScale,
@@ -1690,12 +1796,16 @@ export class PlayerRig {
         18,
         dt,
       );
+      if (walkAct) walkAct.timeScale = this.smoothedWalkScale;
       if (dribbleAct) dribbleAct.timeScale = this.smoothedDribbleScale;
       runAct.timeScale = this.smoothedRunScale;
       sprintAct.timeScale = this.smoothedSprintScale;
 
       const k = 22;
       const nextIdleW = THREE.MathUtils.damp(idleAct.getEffectiveWeight(), targetIdle * locoBudget, k, dt);
+      const nextWalkW = walkAct
+        ? THREE.MathUtils.damp(walkAct.getEffectiveWeight(), targetWalk * locoBudget, k, dt)
+        : 0;
       const nextDribbleW = dribbleAct
         ? THREE.MathUtils.damp(dribbleAct.getEffectiveWeight(), targetDribble * locoBudget, k, dt)
         : 0;
@@ -1707,6 +1817,7 @@ export class PlayerRig {
         dt,
       );
       idleAct.setEffectiveWeight(nextIdleW);
+      if (walkAct) walkAct.setEffectiveWeight(nextWalkW);
       if (dribbleAct) dribbleAct.setEffectiveWeight(nextDribbleW);
       runAct.setEffectiveWeight(nextRunW);
       sprintAct.setEffectiveWeight(nextSprintW);
@@ -1721,21 +1832,27 @@ export class PlayerRig {
         );
       }
 
-      // Phase-synchronize Dribble (2-cycle clip), Run (1-cycle), and Sprint (1-cycle)
+      // Phase-synchronize Walk (1-cycle), Dribble (2-cycle clip), Run (1-cycle), and Sprint (1-cycle)
+      const walkDur = walkAct ? walkAct.getClip().duration : 0;
       const dribbleHalfDur = dribbleAct ? dribbleAct.getClip().duration * 0.5 : 0;
       const runDur = runAct.getClip().duration;
       const sprintDur = sprintAct.getClip().duration;
 
       let dominantPhase = -1;
-      if (nextDribbleW >= nextRunW && nextDribbleW >= nextSprintW && nextDribbleW > 0.02 && dribbleAct && dribbleHalfDur > 0.05) {
+      if (nextDribbleW >= nextRunW && nextDribbleW >= nextSprintW && nextDribbleW >= nextWalkW && nextDribbleW > 0.02 && dribbleAct && dribbleHalfDur > 0.05) {
         dominantPhase = (dribbleAct.time % dribbleHalfDur) / dribbleHalfDur;
-      } else if (nextRunW >= nextSprintW && nextRunW > 0.02 && runDur > 0.05) {
+      } else if (nextRunW >= nextSprintW && nextRunW >= nextWalkW && nextRunW > 0.02 && runDur > 0.05) {
         dominantPhase = (runAct.time % runDur) / runDur;
-      } else if (nextSprintW > 0.02 && sprintDur > 0.05) {
+      } else if (nextSprintW >= nextWalkW && nextSprintW > 0.02 && sprintDur > 0.05) {
         dominantPhase = (sprintAct.time % sprintDur) / sprintDur;
+      } else if (nextWalkW > 0.02 && walkAct && walkDur > 0.05) {
+        dominantPhase = (walkAct.time % walkDur) / walkDur;
       }
 
       if (dominantPhase >= 0) {
+        if (walkAct && nextWalkW > 0.01 && nextWalkW < nextRunW && walkDur > 0.05) {
+          walkAct.time = dominantPhase * walkDur;
+        }
         if (dribbleAct && nextDribbleW > 0.01 && nextDribbleW < nextRunW && nextDribbleW < nextSprintW && dribbleHalfDur > 0.05) {
           const halfIdx = Math.floor((dribbleAct.time % (dribbleHalfDur * 2)) / dribbleHalfDur);
           dribbleAct.time = (halfIdx + dominantPhase) * dribbleHalfDur;
@@ -1761,23 +1878,23 @@ export class PlayerRig {
     this.hasLastYaw = true;
 
     const actionDamp = 1 - Math.max(oneShotWeight, celebWeight) * 0.88;
-    const isDribblingBall = state === 'dribble' && animSpeed > 0.6;
-    const speedRatio = THREE.MathUtils.clamp((animSpeed - 1.1) / 7.2, 0, 1);
+    const isDribblingBall = state === 'dribble' && animSpeed > 0.45;
+    const speedRatio = THREE.MathUtils.clamp((animSpeed - 1.0) / 6.8, 0, 1);
     const targetLeanX =
-      -(speedRatio * 0.055 + (isDribblingBall ? 0.025 : 0)) * actionDamp;
+      -(speedRatio * 0.088 + (isDribblingBall ? 0.072 : 0)) * actionDamp;
     const targetBankZ =
-      THREE.MathUtils.clamp((yawDelta / Math.max(dt, 0.016)) * 0.012, -0.09, 0.09) * actionDamp;
+      THREE.MathUtils.clamp((yawDelta / Math.max(dt, 0.016)) * (isDribblingBall ? 0.023 : 0.019), -0.16, 0.16) * actionDamp;
 
     this.joints.modelWrap.rotation.x = THREE.MathUtils.damp(
       this.joints.modelWrap.rotation.x,
       targetLeanX,
-      14,
+      16,
       dt,
     );
     this.joints.modelWrap.rotation.z = THREE.MathUtils.damp(
       this.joints.modelWrap.rotation.z,
       targetBankZ,
-      14,
+      17,
       dt,
     );
 
@@ -1809,7 +1926,10 @@ export class PlayerRig {
 
     // Dynamic stance-foot turf grounding: sample lowest planted foot/toe bone and keep cleats touching turf cleanly
     const isAirborneClip =
-      state === 'celebrate_siuuu' || state === 'gk_dive_left' || state === 'gk_dive_right';
+      state === 'celebrate_siuuu' ||
+      state === 'gk_dive_left' ||
+      state === 'gk_dive_right' ||
+      (this.lastOneShotKind === 'rainbow' && this.activeOneShot !== null);
     let targetGroundY = -0.014;
     if (!isAirborneClip && (this.boneLeftToe || this.boneRightToe || this.boneLeftFoot || this.boneRightFoot)) {
       this.joints.root.updateMatrixWorld(true);

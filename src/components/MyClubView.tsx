@@ -3,9 +3,11 @@ import {
   ArrowUpCircle,
   Check,
   ChevronLeft,
+  Home,
   Play,
   RefreshCw,
   Search,
+  Shirt,
   ShoppingCart,
   SlidersHorizontal,
   Sparkles,
@@ -140,6 +142,7 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
   const [reservesOpen, setReservesOpen] = useState(false);
   const [skillModalOpen, setSkillModalOpen] = useState(false);
+  const [teamEditOpen, setTeamEditOpen] = useState(false);
   const [filter, setFilter] = useState<FilterMode>('owned');
   const [posGroupFilter, setPosGroupFilter] = useState<'ALL' | PositionGroup>('ALL');
   const [exactPosFilter, setExactPosFilter] = useState<'ALL' | PlayerPosition>('ALL');
@@ -443,294 +446,249 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
   };
 
   return (
-    <div className="pointer-events-auto relative flex-1 min-h-0 flex flex-col rounded-2xl overflow-hidden border border-white/12 bg-[#080E12] shadow-2xl">
-      {/* Stadium Turf Perspective Backdrop matching FC Mobile MY TEAM */}
+    <div className="pointer-events-auto relative flex-1 min-h-0 flex flex-col overflow-hidden bg-[#060B11] text-white select-none">
+      {/* Dark Stadium Night + Angled Perspective Mowed Turf Pitch (1:1 IMG_0050 MY TEAM) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_60%_10%,rgba(22,163,74,0.28),transparent_62%),linear-gradient(180deg,#05080D_0%,#0A301A_38%,#0F5228_100%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_54%_8%,rgba(34,197,94,0.34),transparent_48%),linear-gradient(180deg,#05080D_0%,#08141E_16%,#0C3B1F_45%,#105629_100%)]"
       />
       <svg
         viewBox="0 0 1200 720"
         preserveAspectRatio="none"
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 w-full h-full opacity-65"
+        className="pointer-events-none absolute inset-0 w-full h-full"
       >
-        {/* Subtle Horizontal Mowed Turf Stripes */}
-        <polygon points="340,85 1130,85 1170,175 300,175" fill="rgba(255,255,255,0.045)" />
-        <polygon points="270,265 1185,265 1198,355 245,355" fill="rgba(255,255,255,0.045)" />
-        <polygon points="220,445 1200,445 1200,545 190,545" fill="rgba(255,255,255,0.045)" />
-        {/* Crisp Pitch Perspective Lines */}
-        <g stroke="rgba(255,255,255,0.34)" strokeWidth="2.5" fill="none">
-          <polygon points="355,85 1125,85 1192,695 205,695" />
-          <line x1="312" y1="210" x2="1142" y2="210" />
-          <ellipse cx="730" cy="210" rx="115" ry="42" />
-          <polygon points="515,495 930,495 965,695 480,695" />
-          <polygon points="615,595 830,595 845,695 600,695" />
+        {/* Dark Stadium Stands flanking left & right edges */}
+        <polygon points="0,0 325,60 140,720 0,720" fill="rgba(5,10,18,0.88)" />
+        <polygon points="1200,0 915,60 1090,720 1200,720" fill="rgba(5,10,18,0.88)" />
+        {/* Tiered Stadium Stand Ribbing */}
+        <g stroke="rgba(148,163,184,0.12)" strokeWidth="2">
+          <line x1="0" y1="120" x2="295" y2="85" />
+          <line x1="0" y1="220" x2="265" y2="165" />
+          <line x1="0" y1="340" x2="230" y2="275" />
+          <line x1="1200" y1="120" x2="940" y2="85" />
+          <line x1="1200" y1="220" x2="965" y2="165" />
+          <line x1="1200" y1="340" x2="998" y2="275" />
         </g>
+        {/* Angled Illuminated Turf Surface */}
+        <polygon points="325,52 915,52 1140,720 110,720" fill="url(#myTeamTurf)" />
+        <defs>
+          <linearGradient id="myTeamTurf" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#1B6633" stopOpacity="0.92" />
+            <stop offset="45%" stopColor="#1E7B3B" stopOpacity="0.96" />
+            <stop offset="100%" stopColor="#155A2C" stopOpacity="1" />
+          </linearGradient>
+        </defs>
+        {/* Horizontal Alternating Mowed Grass Stripes */}
+        <polygon points="302,118 938,118 962,188 278,188" fill="rgba(255,255,255,0.065)" />
+        <polygon points="254,258 986,258 1012,334 228,334" fill="rgba(255,255,255,0.065)" />
+        <polygon points="200,418 1040,418 1068,504 172,504" fill="rgba(255,255,255,0.065)" />
+        <polygon points="142,592 1098,592 1126,684 114,684" fill="rgba(255,255,255,0.055)" />
+        {/* Crisp White Perspective Pitch Lines */}
+        <g stroke="rgba(255,255,255,0.38)" strokeWidth="2.5" fill="none">
+          <polygon points="338,62 902,62 1110,700 138,700" />
+          {/* Halfway line & Center Circle */}
+          <line x1="252" y1="265" x2="988" y2="265" />
+          <ellipse cx="620" cy="265" rx="112" ry="38" />
+          <circle cx="620" cy="265" r="4" fill="rgba(255,255,255,0.55)" stroke="none" />
+          {/* Top Penalty Box */}
+          <polygon points="482,62 758,62 790,148 450,148" />
+          <polygon points="552,62 688,62 698,96 542,96" />
+          {/* Bottom Penalty Box */}
+          <polygon points="396,508 844,508 898,700 342,700" />
+          <polygon points="502,610 738,610 756,700 484,700" />
+        </g>
+        {/* Subtle Cyan/White Advertising Boards flanking Pitch */}
+        <polygon points="325,52 915,52 915,62 325,62" fill="#0B1927" />
+        <line x1="330" y1="57" x2="910" y2="57" stroke="#22D3EE" strokeWidth="1.5" strokeOpacity="0.6" />
       </svg>
 
-      {/* Top "< MY TEAM" Bar */}
-      <header className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-[#090E15]/80 border-b border-white/10 backdrop-blur-md shrink-0">
-        <div className="flex items-center gap-3">
+      {/* Top Bar matching IMG_0050: "< MY TEAM" left + ball / cart / home icons right */}
+      <header className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-6 pt-2.5 pb-1 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
               aria-label="Back to Menu"
-              className="h-9 px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center gap-1 text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
             >
-              <ChevronLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Menu</span>
+              <ChevronLeft className="w-5 h-5" />
             </button>
           )}
-          <h2 className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wider text-white leading-none">
+          <h2 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wide text-white leading-none whitespace-nowrap drop-shadow">
             MY TEAM
           </h2>
-          <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-white/10 font-mono-tabular text-[11px] font-bold text-[#C8FF29]">
-            {club.ownedIds.length}/{PACK_POOL_IDS.length} CARDS
-          </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <div
-            title="Rank Up Points — earn daily in LA LIGA Event"
-            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0E1E2B] border border-[#10B981]/50 flex items-center gap-1.5"
+            title="Rank Up Points — earn daily in Live Events"
+            className="hidden sm:flex h-8 px-2.5 rounded-full bg-black/55 border border-[#1DF59C]/45 items-center gap-1.5 whitespace-nowrap"
           >
-            <ArrowUpCircle className="w-4 h-4 text-[#10B981]" />
-            <span className="font-mono-tabular text-xs font-black text-white tabular-nums">
+            <ArrowUpCircle className="w-3.5 h-3.5 text-[#1DF59C] shrink-0" />
+            <span className="font-mono-tabular text-[11px] font-black text-white tabular-nums">
               {(club.rankUpPoints ?? 0).toLocaleString()}
-            </span>
-            <span className="hidden md:inline font-mono-tabular text-[10px] font-bold uppercase text-emerald-300">
-              RANK PTS
             </span>
           </div>
 
           <button
             type="button"
-            onClick={() => setSkillModalOpen(true)}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#111927] border border-[#C8FF29]/45 hover:border-[#C8FF29] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            onClick={() => onPlayWithClub(teamSize)}
+            title={`Play ${teamSize === 11 ? '11v11' : '3v3'} Match`}
+            aria-label={`Play ${teamSize === 11 ? '11v11' : '3v3'} Match`}
+            className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 border border-white/25 flex items-center justify-center text-white cursor-pointer transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#C8FF29]" />
-            <span className="hidden md:inline">Skill: {equippedSkillDef.shortLabel}</span>
-            <span className="md:hidden">Skills</span>
+            <Play className="w-4 h-4 fill-current ml-0.5" />
           </button>
 
           <button
             type="button"
             onClick={onOpenPacks}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#111927] border border-white/15 hover:border-[#00E072] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            title="Open Store / Packs"
+            aria-label="Open Store"
+            className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 border border-white/25 flex items-center justify-center text-white cursor-pointer transition-colors"
           >
-            <ShoppingCart className="w-3.5 h-3.5 text-[#00E072]" />
-            <span className="hidden sm:inline">Store</span>
+            <ShoppingCart className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => onPlayWithClub(teamSize)}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#00E072] hover:bg-[#23f08b] text-[#05120B] font-display text-sm sm:text-base font-extrabold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-[0_0_18px_rgba(0,224,114,0.3)]"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            Play {teamSize === 11 ? '11v11' : '3v3'}
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              title="Home"
+              aria-label="Home"
+              className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 border border-white/25 flex items-center justify-center text-white cursor-pointer transition-colors"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Main Content: Left Sidebar + Right Live Pitch */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:flex-row gap-3.5 p-2.5 sm:p-4 overflow-y-auto">
-        {/* LEFT SIDEBAR matching FC Mobile MY TEAM */}
-        <aside className="w-full lg:w-[15.5rem] shrink-0 flex flex-col gap-2">
-          {/* Dark Team Card */}
-          <div className="rounded-xl bg-[#0B1018]/90 border border-white/12 p-3 backdrop-blur-md shadow-xl">
-            {/* 11v11 vs 3v3 Mode Toggle */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#131B26] border border-white/10">
-              {([11, 3] as const).map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  onClick={() => onChangeTeamSize?.(sz)}
-                  className={`py-1.5 rounded-md text-[11px] font-display font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
-                    teamSize === sz
-                      ? 'bg-[#C8FF29] text-[#050B12]'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {sz === 11 ? '11v11 FULL XI' : '3v3 STREET'}
-                </button>
-              ))}
+      {/* Main Layout: Left Floating Card + Center Angled Pitch + Right Circular Icon Rail */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:flex-row items-stretch gap-3 px-3 sm:px-5 pb-2 pt-1 overflow-y-auto lg:overflow-hidden">
+        {/* LEFT SIDEBAR matching IMG_0050 exact card stack */}
+        <aside className="w-full lg:w-[13.5rem] xl:w-[14.25rem] shrink-0 flex flex-col justify-start lg:justify-center gap-0 z-20">
+          <div className="rounded-lg overflow-hidden bg-[#0D1119]/92 border border-white/15 shadow-[0_14px_34px_rgba(0,0,0,0.65)] backdrop-blur-md">
+            {/* Dark Lineup Dropdown Header */}
+            <div className="flex items-center justify-between gap-1 px-2.5 py-2 bg-[#161C27]/95 border-b border-white/10">
+              <button
+                type="button"
+                onClick={() => onChangeTeamSize?.(teamSize === 11 ? 3 : 11)}
+                title="Switch between 11v11 Full XI and 3v3 Street"
+                className="flex-1 flex items-center justify-between text-left text-xs font-display font-black uppercase tracking-wider text-white cursor-pointer hover:text-[#C8FF29]"
+              >
+                <span>{teamSize === 11 ? 'XI · 11v11' : '3v3 STREET'}</span>
+                <span className="text-[10px] text-slate-300 font-mono-tabular">▾</span>
+              </button>
             </div>
 
-            {/* Club Crest + Crimson/Gold Shield OVR Badge */}
-            <div className="mt-2.5 flex items-center justify-around gap-2 py-0.5">
-              <div className="flex flex-col items-center gap-1">
+            {/* Club Crest + Pointed Red/Gold OVR Shield */}
+            <div className="px-3 py-3 flex items-center justify-around gap-2 border-b border-white/10">
+              <div className="flex flex-col items-center">
                 <ClubCrest clubName={captain.clubName} tier={captain.tier} size="lg" />
-                <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400 max-w-[90px] truncate">
-                  {captain.clubName}
-                </span>
               </div>
 
-              {/* Pointed Crimson & Gold OVR Shield */}
               <div
                 style={{
-                  clipPath:
-                    'polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%)',
+                  clipPath: 'polygon(50% 0%, 95% 10%, 95% 74%, 50% 100%, 5% 74%, 5% 10%)',
                 }}
-                className="w-[4.5rem] h-[5.3rem] bg-gradient-to-b from-[#E11D48] via-[#9F1239] to-[#4C0519] p-[2.5px] shadow-[0_10px_22px_rgba(225,29,72,0.35)] flex items-center justify-center shrink-0"
+                className="w-[4.2rem] h-[4.9rem] bg-gradient-to-b from-[#FDE68A] via-[#E11D48] to-[#7F1D1D] p-[2px] shadow-[0_10px_22px_rgba(225,29,72,0.4)] flex items-center justify-center shrink-0"
               >
                 <div
                   style={{
-                    clipPath:
-                      'polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%)',
+                    clipPath: 'polygon(50% 0%, 95% 10%, 95% 74%, 50% 100%, 5% 74%, 5% 10%)',
                   }}
-                  className="w-full h-full bg-gradient-to-b from-[#B91C1C] via-[#7F1D1D] to-[#2B0909] border border-[#F5D27A]/70 flex flex-col items-center justify-center"
+                  className="w-full h-full bg-gradient-to-b from-[#DC2626] via-[#991B1B] to-[#3B0808] flex flex-col items-center justify-center"
                 >
-                  <span className="text-[9px] font-extrabold uppercase tracking-widest text-[#FFE28A]">
+                  <span className="text-[9px] font-extrabold uppercase tracking-widest text-white/90">
                     OVR
                   </span>
-                  <span className="font-display text-3xl font-extrabold text-white leading-none tabular-nums drop-shadow">
+                  <span className="font-display text-3xl font-black text-white leading-none tabular-nums drop-shadow">
                     {squadOvr}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Formation Picker (11v11) or 3v3 Label */}
-            <div className="mt-2 pt-2 border-t border-white/10">
-              {teamSize === 11 ? (
-                <div>
-                  <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400 mb-1.5">
-                    <span>Formation</span>
-                    <span className="text-[#C8FF29] font-bold">{formationDef.shortLabel}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {FORMATION_11_LIST.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => onChangeFormation11?.(f.id)}
-                        className={`py-1 px-1 rounded text-[10px] font-mono-tabular font-extrabold uppercase cursor-pointer transition-colors ${
-                          formationId === f.id
-                            ? 'bg-[#38BDF8] text-[#050B12]'
-                            : 'bg-[#141E2E] text-slate-300 hover:text-white border border-white/10'
-                        }`}
-                      >
-                        {f.shortLabel}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center text-xs font-bold uppercase tracking-normal text-white">
-                  3-1 Attack · Street Formation
-                </div>
-              )}
-
-              <div className="text-center text-[11px] font-mono-tabular text-[#F5D27A] mt-1.5">
-                {club.matchesWon} Wins · {club.gems.toLocaleString()} Gems
-              </div>
-
-              {/* Team Jersey Color Selector */}
-              <div className="mt-2.5 pt-2 border-t border-white/10">
-                <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400 mb-1.5">
-                  <span>Team Jersey</span>
-                  <span className="text-white font-bold truncate max-w-[115px]">{activeKit.name}</span>
-                </div>
-                <div className="grid grid-cols-8 gap-1">
-                  {TEAM_KIT_PRESETS.map((kit) => {
-                    const isSelected = activeKit.id === kit.id;
-                    return (
-                      <button
-                        key={kit.id}
-                        type="button"
-                        onClick={() => onChangeTeamKit?.(kit.id)}
-                        title={`${kit.name} Kit (GK: Neon Lime/Cyan contrast)`}
-                        aria-label={`Select ${kit.name} kit`}
-                        style={{
-                          background: `linear-gradient(135deg, ${kit.jerseyPrimary} 58%, ${kit.jerseySecondary} 58%)`,
-                        }}
-                        className={`h-6 rounded-md border flex items-center justify-center cursor-pointer transition-transform ${
-                          isSelected
-                            ? 'ring-2 ring-[#C8FF29] border-white scale-110 shadow-[0_0_10px_rgba(200,255,41,0.5)]'
-                            : 'border-white/25 hover:scale-105 opacity-85 hover:opacity-100'
-                        }`}
-                      >
-                        {isSelected && (
-                          <span className="w-2 h-2 rounded-full bg-[#C8FF29] ring-1 ring-[#050B12]" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3 Mini Tier Badges */}
-              <div className="grid grid-cols-3 gap-1.5 mt-2">
-                <div className="py-1 px-1.5 rounded bg-[#221C10] border border-[#F5D27A]/45 text-center">
-                  <div className="text-[9px] font-bold text-[#FFE28A]">ICON</div>
-                  <div className="font-mono-tabular text-xs font-extrabold text-white">
+            {/* Formation + Gems/Wins + 3 Tiny Tier Badges */}
+            <div className="px-3 py-2.5 flex flex-col items-center gap-1.5 border-b border-white/10">
+              <span className="text-xs font-display font-black uppercase tracking-wider text-white">
+                {teamSize === 11 ? formationDef.shortLabel : '3-1 ATK'}
+              </span>
+              <span className="font-mono-tabular text-[11px] font-bold text-[#F5D27A] tabular-nums">
+                {club.matchesWon} W · {club.gems.toLocaleString()}
+              </span>
+              <div className="flex items-center justify-center gap-2 mt-1">
+                <div className="w-9 h-10 rounded bg-[#221C10] border border-[#F5D27A]/55 flex flex-col items-center justify-center">
+                  <span className="text-[7px] font-extrabold text-[#FFE28A]">ICON</span>
+                  <span className="font-mono-tabular text-[11px] font-black text-white leading-none mt-0.5">
                     {tierCounts.icon}
-                  </div>
+                  </span>
                 </div>
-                <div className="py-1 px-1.5 rounded bg-[#211022] border border-[#FF4D8D]/45 text-center">
-                  <div className="text-[9px] font-bold text-[#FF6BA3]">HERO</div>
-                  <div className="font-mono-tabular text-xs font-extrabold text-white">
+                <div className="w-9 h-10 rounded bg-[#211022] border border-[#FF4D8D]/55 flex flex-col items-center justify-center">
+                  <span className="text-[7px] font-extrabold text-[#FF6BA3]">HERO</span>
+                  <span className="font-mono-tabular text-[11px] font-black text-white leading-none mt-0.5">
                     {tierCounts.hero}
-                  </div>
+                  </span>
                 </div>
-                <div className="py-1 px-1.5 rounded bg-[#111926] border border-[#C8FF29]/35 text-center">
-                  <div className="text-[9px] font-bold text-[#C8FF29]">C-TIER</div>
-                  <div className="font-mono-tabular text-xs font-extrabold text-white">
+                <div className="w-9 h-10 rounded bg-[#111926] border border-[#C8FF29]/45 flex flex-col items-center justify-center">
+                  <span className="text-[7px] font-extrabold text-[#C8FF29]">GOLD</span>
+                  <span className="font-mono-tabular text-[11px] font-black text-white leading-none mt-0.5">
                     {tierCounts.cTier}
-                  </div>
+                  </span>
                 </div>
               </div>
             </div>
+
+            {/* 3 Stacked Rectangular Action Buttons matching IMG_0050 */}
+            <div className="flex flex-col divide-y divide-white/10">
+              <button
+                type="button"
+                onClick={handleAutoBuildClick}
+                className={`h-10 px-3 text-left font-display text-sm font-black uppercase tracking-wider flex items-center gap-2.5 cursor-pointer transition-colors ${
+                  autoBuiltFlash
+                    ? 'bg-[#00E072] text-[#04140C]'
+                    : 'bg-[#121823]/95 hover:bg-[#1C2638] text-white'
+                }`}
+              >
+                {autoBuiltFlash ? (
+                  <Check className="w-4 h-4 shrink-0" />
+                ) : (
+                  <RefreshCw className="w-4 h-4 text-slate-300 shrink-0" />
+                )}
+                <span>{autoBuiltFlash ? 'BEST XI BUILT' : 'AUTO BUILD'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setReservesOpen(true)}
+                className="h-10 px-3 bg-[#121823]/95 hover:bg-[#1C2638] text-white font-display text-sm font-black uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer transition-colors"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Users className="w-4 h-4 text-slate-300 shrink-0" />
+                  RESERVES
+                </span>
+                <span className="font-mono-tabular text-[10px] text-slate-400">
+                  {club.ownedIds.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTeamEditOpen(true)}
+                className="h-10 px-3 bg-[#121823]/95 hover:bg-[#1C2638] text-white font-display text-sm font-black uppercase tracking-wider flex items-center gap-2.5 cursor-pointer transition-colors"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-slate-300 shrink-0" />
+                <span>TEAM EDITING</span>
+              </button>
+            </div>
           </div>
-
-          {/* Stacked Sidebar Action Buttons */}
-          <button
-            type="button"
-            onClick={handleAutoBuildClick}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-left font-display text-base font-extrabold uppercase tracking-wider flex items-center gap-2.5 transition-colors cursor-pointer ${
-              autoBuiltFlash
-                ? 'bg-[#00E072] border-[#00E072] text-[#05120B]'
-                : 'bg-[#0C121B]/92 border-white/15 hover:border-[#38BDF8] text-white'
-            }`}
-          >
-            {autoBuiltFlash ? (
-              <Check className="w-4 h-4 shrink-0" />
-            ) : (
-              <RefreshCw className="w-4 h-4 text-[#38BDF8] shrink-0" />
-            )}
-            <span>{autoBuiltFlash ? 'Best XI Built!' : `Auto Build ${teamSize === 11 ? 'XI' : '3v3'}`}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setReservesOpen(true)}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0C121B]/92 border border-white/15 hover:border-[#C8FF29] text-white font-display text-base font-extrabold uppercase tracking-wider flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <span className="flex items-center gap-2.5">
-              <Users className="w-4 h-4 text-[#C8FF29] shrink-0" />
-              Reserves
-            </span>
-            <span className="font-mono-tabular text-xs text-slate-300">
-              {club.ownedIds.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => (teamSize === 11 ? openSlotPicker11('s10') : openSlotPicker('forward'))}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0C121B]/92 border border-white/15 hover:border-white/35 text-white font-display text-base font-extrabold uppercase tracking-wider flex items-center gap-2.5 cursor-pointer"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-[#F5D27A] shrink-0" />
-            <span>Team Editing</span>
-          </button>
         </aside>
 
-        {/* RIGHT LIVE PITCH FORMATION + BENCH RESERVES */}
-        <section className="flex-1 min-h-0 flex flex-col justify-between gap-2">
-          {/* Pitch Cards Formation */}
+        {/* CENTER LIVE STADIUM PITCH + BOTTOM SUBS ROW */}
+        <section className="flex-1 min-h-0 flex flex-col justify-between gap-1.5">
           {teamSize === 11 ? (
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-1 sm:gap-1.5 overflow-y-auto py-0.5">
               {([0, 1, 2, 3, 4] as const).map((rowIdx) => {
@@ -750,34 +708,22 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
             </div>
           ) : (
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 sm:gap-4 py-1">
-              {/* Attack Line: LW + ST */}
               <div className="flex items-start justify-center gap-6 sm:gap-14 lg:gap-20">
                 {renderPitchCard('winger', 'LW')}
                 {renderPitchCard('forward', 'ST')}
               </div>
-
-              {/* Midfield Pivot: CAM */}
               <div className="flex items-center justify-center">
                 {renderPitchCard('midfielder', 'CAM')}
               </div>
-
-              {/* Goalkeeper Box: GK */}
               <div className="flex items-center justify-center">
                 {renderPitchCard('goalkeeper', 'GK')}
               </div>
             </div>
           )}
 
-          {/* Bottom Substitutes Bench Bar (7 draggable slots in 11v11, 5 quick slots in 3v3) */}
-          <div className="shrink-0 flex flex-col items-center gap-1 pt-0.5 pb-0.5">
-            {teamSize === 11 && onDragMove11 && (
-              <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-slate-300/85 flex items-center gap-2">
-                <span>Drag players between positions &amp; SUBS to swap</span>
-                <span className="text-white/30">·</span>
-                <span className="text-amber-300">Out-of-position lowers OVR</span>
-              </div>
-            )}
-            <div className="w-full flex items-center justify-center gap-1.5 sm:gap-2.5 overflow-x-auto">
+          {/* Bottom Substitutes Bench Row */}
+          <div className="shrink-0 flex flex-col items-center gap-0.5 pb-0.5">
+            <div className="w-full flex items-center justify-center gap-1.5 sm:gap-2 overflow-x-auto">
               {(teamSize === 11 ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4]).map((idx) => {
                 const reserve = benchReserves[idx];
                 const subDropKey = `sub:${idx}`;
@@ -818,7 +764,7 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                       }}
                       onClick={() => openPlayerPopup(reserve.id, undefined, 'actions')}
                       title={`Drag onto XI to sub in, or click to Rank Up: ${reserve.name} (${resOvr} ${reserve.position})`}
-                      className={`w-[3.8rem] sm:w-[4.7rem] h-13 sm:h-15 rounded-lg bg-[#0A1018]/92 border p-1.5 flex flex-col items-center justify-between text-center shrink-0 transition-all ${
+                      className={`w-[3.7rem] sm:w-[4.5rem] h-12 sm:h-13 rounded-md bg-[#0B111A]/90 border px-1.5 py-1 flex flex-col items-center justify-between text-center shrink-0 transition-all ${
                         isSubSource
                           ? 'opacity-45 scale-95 border-white/20'
                           : isSubDropOver
@@ -826,17 +772,14 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                           : 'border-[#F5D27A]/45 hover:border-[#C8FF29]'
                       } ${teamSize === 11 && onDragMove11 ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
                     >
-                      <div className="flex items-center justify-between w-full text-[9.5px] font-mono-tabular font-extrabold">
+                      <div className="flex items-center justify-between w-full text-[9px] font-mono-tabular font-extrabold">
                         <span className="text-[#C8FF29]">{resOvr}</span>
                         <span className="text-slate-300">
                           {resRank > 0 ? `R${resRank}` : reserve.position}
                         </span>
                       </div>
-                      <span className="font-display text-[11px] sm:text-xs font-bold uppercase text-white truncate w-full leading-tight">
+                      <span className="font-display text-[11px] font-bold uppercase text-white truncate w-full leading-tight">
                         {reserve.shirtName}
-                      </span>
-                      <span className="text-[8px] font-mono-tabular uppercase tracking-widest text-slate-400">
-                        SUB {idx + 1}
                       </span>
                     </button>
                   );
@@ -861,10 +804,10 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
                     }}
                     onClick={onOpenPacks}
                     title="Empty Sub Slot — Drag a player here or open Packs to sign more"
-                    className={`w-[3.8rem] sm:w-[4.7rem] h-13 sm:h-15 rounded-lg bg-[#090E15]/60 border border-dashed flex flex-col items-center justify-center text-[9px] font-mono-tabular uppercase shrink-0 cursor-pointer ${
+                    className={`w-[3.7rem] sm:w-[4.5rem] h-12 sm:h-13 rounded-md bg-[#111722]/70 border border-white/15 flex items-center justify-center text-[9px] font-mono-tabular uppercase shrink-0 cursor-pointer ${
                       isSubDropOver
                         ? 'border-[#C8FF29] ring-2 ring-[#C8FF29] text-[#C8FF29]'
-                        : 'border-white/15 hover:border-white/35 text-slate-500 hover:text-slate-300'
+                        : 'hover:border-white/35 text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     <span>SUB {idx + 1}</span>
@@ -874,7 +817,164 @@ export const MyClubView: React.FC<MyClubViewProps> = ({
             </div>
           </div>
         </section>
+
+        {/* RIGHT FLOATING CIRCULAR ACTION PILLS matching IMG_0050 */}
+        <div className="hidden lg:flex flex-col items-center justify-center gap-3 shrink-0 pr-1 z-20">
+          <button
+            type="button"
+            onClick={() => onPlayWithClub(teamSize)}
+            title={`Play ${teamSize === 11 ? '11v11' : '3v3'}`}
+            className="w-11 h-11 rounded-full bg-white text-[#0B111C] hover:scale-110 flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.55)] cursor-pointer transition-transform"
+          >
+            <Play className="w-5 h-5 fill-current ml-0.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSkillModalOpen(true)}
+            title={`Equipped Skill: ${equippedSkillDef.name}`}
+            className="w-11 h-11 rounded-full bg-white text-[#0B111C] hover:scale-110 flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.55)] cursor-pointer transition-transform"
+          >
+            <Sparkles className="w-5 h-5 text-[#0F172A]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTeamEditOpen(true)}
+            title="Formations & Team Jersey"
+            className="w-11 h-11 rounded-full bg-white text-[#0B111C] hover:scale-110 flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.55)] cursor-pointer transition-transform"
+          >
+            <Shirt className="w-5 h-5 text-[#0F172A]" />
+          </button>
+        </div>
       </div>
+
+      {/* TEAM EDITING POPOVER MODAL (Formation + Kit Color + Lineup Size) */}
+      {teamEditOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0D131F] border border-white/15 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 bg-[#080D15] border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#F5D27A]" />
+                <h3 className="font-display text-xl font-black uppercase text-white">
+                  TEAM EDITING
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTeamEditOpen(false)}
+                aria-label="Close Team Editing"
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 flex flex-col gap-4">
+              {/* 11v11 vs 3v3 Mode */}
+              <div>
+                <div className="text-[10px] font-mono-tabular uppercase tracking-widest text-slate-400 mb-2">
+                  Match Squad Mode
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {([11, 3] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => onChangeTeamSize?.(sz)}
+                      className={`py-2 rounded-lg text-xs font-display font-black uppercase tracking-wider cursor-pointer transition-colors ${
+                        teamSize === sz
+                          ? 'bg-[#C8FF29] text-[#050B12]'
+                          : 'bg-[#161F30] text-slate-200 border border-white/10 hover:border-white/30'
+                      }`}
+                    >
+                      {sz === 11 ? '11v11 FULL XI' : '3v3 STREET'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Formation Picker */}
+              {teamSize === 11 && (
+                <div>
+                  <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-widest text-slate-400 mb-2">
+                    <span>Formation</span>
+                    <span className="text-[#C8FF29] font-bold">{formationDef.shortLabel}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {FORMATION_11_LIST.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => onChangeFormation11?.(f.id)}
+                        className={`py-2 px-2 rounded-lg text-xs font-mono-tabular font-extrabold uppercase cursor-pointer transition-colors ${
+                          formationId === f.id
+                            ? 'bg-[#38BDF8] text-[#050B12]'
+                            : 'bg-[#161F30] text-slate-300 hover:text-white border border-white/10'
+                        }`}
+                      >
+                        {f.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Team Jersey Color Picker */}
+              <div>
+                <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-widest text-slate-400 mb-2">
+                  <span>Team Jersey</span>
+                  <span className="text-white font-bold">{activeKit.name}</span>
+                </div>
+                <div className="grid grid-cols-8 gap-2">
+                  {TEAM_KIT_PRESETS.map((kit) => {
+                    const isSelected = activeKit.id === kit.id;
+                    return (
+                      <button
+                        key={kit.id}
+                        type="button"
+                        onClick={() => onChangeTeamKit?.(kit.id)}
+                        title={`${kit.name} Kit`}
+                        aria-label={`Select ${kit.name} kit`}
+                        style={{
+                          background: `linear-gradient(135deg, ${kit.jerseyPrimary} 58%, ${kit.jerseySecondary} 58%)`,
+                        }}
+                        className={`h-8 rounded-md border flex items-center justify-center cursor-pointer transition-transform ${
+                          isSelected
+                            ? 'ring-2 ring-[#C8FF29] border-white scale-110'
+                            : 'border-white/25 hover:scale-105 opacity-85 hover:opacity-100'
+                        }`}
+                      >
+                        {isSelected && (
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#C8FF29] ring-1 ring-[#050B12]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Equipped Skill Shortcut */}
+              <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-3">
+                <div className="text-xs text-slate-300">
+                  Skill Move:{' '}
+                  <span className="text-white font-bold">{equippedSkillDef.name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeamEditOpen(false);
+                    setSkillModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#1C2A40] border border-[#C8FF29]/45 text-[#C8FF29] text-xs font-bold uppercase cursor-pointer"
+                >
+                  Change Skill
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* RESERVES & DRAFT CATALOG DRAWER */}
       {reservesOpen && (

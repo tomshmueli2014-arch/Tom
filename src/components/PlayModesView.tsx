@@ -16,6 +16,7 @@ import { calculateSquadOvr } from '../game/clubStore';
 import { DivisionRivalsState, getDivisionDef } from '../game/divisionRivalsStore';
 import { FORMATIONS_11V11 } from '../game/formations';
 import { ClubState, PracticeDrill, SquadSource } from '../game/types';
+import fcPlayBackdrop from '../assets/images/fc_play_backdrop_1797658349217.jpg';
 
 export type PlayHubTab =
   | 'recommended'
@@ -40,6 +41,7 @@ interface PlayModesViewProps {
   onOpenVsAttackLobby: () => void;
   onOpenFriendMatch: () => void;
   onOpenLaLigaEvent: () => void;
+  onOpenAcademy?: () => void;
   onOpenCareer?: () => void;
   onOpenCalendar: () => void;
   onOpenSignings: () => void;
@@ -88,6 +90,7 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
   onOpenVsAttackLobby,
   onOpenFriendMatch,
   onOpenLaLigaEvent,
+  onOpenAcademy,
   onOpenCareer,
   onOpenCalendar,
   onOpenSignings,
@@ -180,6 +183,26 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
       accentLabel: 'FREE KICK',
       onSelect: () => onLaunchSkillGame('freekick'),
     },
+    ...(onOpenAcademy
+      ? [
+          {
+            id: 'academy_mode',
+            tabs: ['recommended', 'football_centre'] as PlayHubTab[],
+            layout: 'tall' as const,
+            variant: 'gold' as const,
+            title: 'ACADEMY',
+            subline: '8 PRO MISSIONS · SKILLS & SET PIECES',
+            metaText: 'Pro Training',
+            backdropClass:
+              'bg-[radial-gradient(circle_at_50%_28%,rgba(16,185,129,0.42),transparent_58%),linear-gradient(170deg,#065F46_0%,#064E3B_52%,#042F2E_100%)]',
+            borderTint: 'border-emerald-300/65 hover:border-[#C8FF29]',
+            shieldBorderClass: 'from-[#C8FF29] via-emerald-200 to-teal-500',
+            primaryImage: '/players/pedri.jpg',
+            accentLabel: 'ACADEMY',
+            onSelect: onOpenAcademy,
+          },
+        ]
+      : []),
     {
       id: 'laliga_event',
       tabs: ['recommended', 'live_events'],
@@ -372,54 +395,74 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between bg-[#050C12] text-white overflow-hidden select-none">
-      {/* Dark Deep-Teal Diagonal Stadium Backdrop */}
+    <div className="fixed inset-0 z-20 flex flex-col justify-between fc-shell-bg overflow-hidden select-none">
+      {/* Theme-Aware Stadium Backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(ellipse_at_24%_32%,rgba(20,184,166,0.22),transparent_56%),radial-gradient(ellipse_at_78%_18%,rgba(56,189,248,0.16),transparent_50%),linear-gradient(145deg,#03080D_0%,#071D26_50%,#040A10_100%)]"
+        className="pointer-events-none fixed inset-0 -z-10"
+        style={{ background: 'var(--app-bg)' }}
+      >
+        <img
+          src={fcPlayBackdrop}
+          alt=""
+          className="w-full h-full object-cover opacity-22 mix-blend-luminosity"
+        />
+      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10"
+        style={{
+          background:
+            'radial-gradient(ellipse at 24% 32%, var(--app-glow), transparent 56%), radial-gradient(ellipse at 78% 18%, rgba(56,189,248,0.14), transparent 50%)',
+        }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[linear-gradient(114deg,transparent_32%,rgba(255,255,255,0.035)_32%,rgba(255,255,255,0.035)_41%,transparent_41%,transparent_63%,rgba(45,212,191,0.045)_63%,rgba(45,212,191,0.045)_69%,transparent_69%)]"
+        className="pointer-events-none fixed inset-0 -z-10 fc-diagonal-slash"
       />
 
-      {/* TOP HEADER BAR: < PLAY [HANDBOOK]  ---------  [STAR] [CLUB] [PACKS] [HOME] */}
-      <header className="relative z-20 flex items-center justify-between gap-4 px-4 sm:px-7 py-2 bg-[#040B11]/88 backdrop-blur-md border-b border-white/10 shrink-0">
+      {/* TOP HEADER BAR */}
+      <header className="relative z-20 flex items-center justify-between gap-4 px-4 sm:px-7 py-2.5 fc-header-bar shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to Home"
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#112533] hover:bg-[#19384D] border border-white/20 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
+            className="w-9 h-9 sm:w-10 sm:h-10 bg-[#0C1923] hover:bg-[#132939] border border-white/15 hover:border-[#1DF59C]/55 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
 
-          <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-white leading-none whitespace-nowrap shrink-0">
-            PLAY
-          </h1>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="hidden sm:flex w-8 h-6 bg-gradient-to-br from-[#1DF59C] to-[#C8FF29] fc-crest-clip items-center justify-center font-display text-xs font-black italic text-[#03120B] shrink-0">
+              FC
+            </span>
+            <h1 className="font-display text-2xl sm:text-3xl font-black italic uppercase tracking-wider text-white leading-none whitespace-nowrap shrink-0">
+              PLAY <span className="text-[#1DF59C]">MODES</span>
+            </h1>
+          </div>
 
           <button
             type="button"
             onClick={onOpenHandbook}
             title="Controls & Physics Handbook"
-            className="px-2.5 py-1 rounded-md bg-[#0E202C] hover:bg-[#163144] border border-white/20 flex flex-col items-center justify-center text-slate-100 cursor-pointer transition-colors shrink-0"
+            className="px-2.5 py-1 bg-[#0C1923] hover:bg-[#132939] border border-white/15 hover:border-[#1DF59C]/55 flex items-center gap-1.5 text-slate-100 cursor-pointer transition-colors shrink-0 whitespace-nowrap"
           >
             <BookOpen className="w-3.5 h-3.5 text-[#1DF59C]" />
-            <span className="font-mono-tabular text-[8px] font-extrabold uppercase tracking-wider leading-tight mt-0.5">
+            <span className="font-mono-tabular text-[9px] font-extrabold uppercase tracking-wider">
               HANDBOOK
             </span>
           </button>
         </div>
 
         {/* Top-Right Utility Shortcuts */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onOpenSignings}
             title="Star Signings"
             aria-label="Star Signings"
-            className="w-10 h-10 rounded-lg bg-[#0D1E29] hover:bg-[#153042] border border-white/10 flex items-center justify-center text-slate-200 hover:text-cyan-300 cursor-pointer transition-colors"
+            className="w-9 h-9 sm:w-10 sm:h-10 bg-[#0C1923] hover:bg-[#132939] border border-white/12 hover:border-[#38BDF8]/55 flex items-center justify-center text-slate-200 hover:text-[#38BDF8] cursor-pointer transition-colors"
           >
             <Star className="w-4 h-4" />
           </button>
@@ -428,7 +471,7 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
             onClick={onOpenClub}
             title="My Club Squad"
             aria-label="My Club Squad"
-            className="w-10 h-10 rounded-lg bg-[#0D1E29] hover:bg-[#153042] border border-white/10 flex items-center justify-center text-slate-200 hover:text-emerald-300 cursor-pointer transition-colors"
+            className="w-9 h-9 sm:w-10 sm:h-10 bg-[#0C1923] hover:bg-[#132939] border border-white/12 hover:border-[#1DF59C]/55 flex items-center justify-center text-slate-200 hover:text-[#1DF59C] cursor-pointer transition-colors"
           >
             <Users className="w-4 h-4" />
           </button>
@@ -437,7 +480,7 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
             onClick={onOpenPacks}
             title="Pack Store"
             aria-label="Pack Store"
-            className="w-10 h-10 rounded-lg bg-[#0D1E29] hover:bg-[#153042] border border-white/10 flex items-center justify-center text-slate-200 hover:text-amber-300 cursor-pointer transition-colors"
+            className="w-9 h-9 sm:w-10 sm:h-10 bg-[#0C1923] hover:bg-[#132939] border border-white/12 hover:border-[#F5D27A]/55 flex items-center justify-center text-slate-200 hover:text-[#F5D27A] cursor-pointer transition-colors"
           >
             <ShoppingCart className="w-4 h-4" />
           </button>
@@ -446,7 +489,7 @@ export const PlayModesView: React.FC<PlayModesViewProps> = ({
             onClick={onBack}
             title="Home"
             aria-label="Home"
-            className="w-10 h-10 rounded-lg bg-[#0D1E29] hover:bg-[#153042] border border-white/10 flex items-center justify-center text-slate-200 hover:text-white cursor-pointer transition-colors"
+            className="w-9 h-9 sm:w-10 sm:h-10 bg-[#0C1923] hover:bg-[#132939] border border-white/12 hover:border-white/40 flex items-center justify-center text-slate-200 hover:text-white cursor-pointer transition-colors"
           >
             <Home className="w-4 h-4" />
           </button>

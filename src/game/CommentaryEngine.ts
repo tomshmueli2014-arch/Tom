@@ -271,6 +271,7 @@ function humanizeVoiceBuffer(ctx: AudioContext, buf: AudioBuffer): AudioBuffer {
 export class CommentaryEngine {
   private enabled = true;
   private muted = false;
+  private backgrounded = false;
 
   private ctx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
@@ -297,8 +298,23 @@ export class CommentaryEngine {
   private postToggle = 0;
   private missToggle = 0;
 
+  public suspend(): void {
+    this.backgrounded = true;
+    this.stopAll();
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  public resume(): void {
+    this.backgrounded = false;
+    if (!this.muted && this.enabled && this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   private ensureAudioContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || this.backgrounded) return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -338,7 +354,7 @@ export class CommentaryEngine {
       highShelf.connect(compressor);
       compressor.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' && !this.backgrounded) {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;

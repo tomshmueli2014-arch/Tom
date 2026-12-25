@@ -52,22 +52,28 @@ const PROFILE_PRESETS: Record<DevicePerfTier, Omit<DevicePerformanceProfile, 'is
   },
 };
 
+let cachedGpuProbe: { gpuString: string; isSoftwareGl: boolean } | null = null;
+
 function probeGpuRenderer(): { gpuString: string; isSoftwareGl: boolean } {
+  if (cachedGpuProbe) return cachedGpuProbe;
   try {
     const canvas = document.createElement('canvas');
     const gl = (canvas.getContext('webgl2') ||
       canvas.getContext('webgl')) as WebGLRenderingContext | null;
     if (!gl) {
-      return { gpuString: 'none', isSoftwareGl: true };
+      cachedGpuProbe = { gpuString: 'none', isSoftwareGl: true };
+      return cachedGpuProbe;
     }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpuString = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpuString);
-    return { gpuString, isSoftwareGl };
+    cachedGpuProbe = { gpuString, isSoftwareGl };
+    return cachedGpuProbe;
   } catch {
-    return { gpuString: 'unknown', isSoftwareGl: false };
+    cachedGpuProbe = { gpuString: 'unknown', isSoftwareGl: false };
+    return cachedGpuProbe;
   }
 }
 
@@ -165,7 +171,7 @@ export async function detectDevicePerformanceProfile(): Promise<DevicePerformanc
     ...preset,
     maxPixelRatio: cappedDpr,
     shadowsEnabled: tier !== 'low',
-    grassBladesEnabled: tier === 'high',
+    grassBladesEnabled: tier !== 'low',
     isMobile,
     isSoftwareGl,
     targetFps: 30,
@@ -180,7 +186,7 @@ export function getDowngradedProfile(
       ...current,
       ...PROFILE_PRESETS.medium,
       shadowsEnabled: true,
-      grassBladesEnabled: false,
+      grassBladesEnabled: true,
       maxPixelRatio: Math.max(1.5, Math.min(window.devicePixelRatio || 1, 1.75)),
     };
   }

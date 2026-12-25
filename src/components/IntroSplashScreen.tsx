@@ -100,9 +100,22 @@ export const IntroSplashScreen: React.FC<IntroSplashScreenProps> = ({
 
     attemptPlay();
 
+    const onHidden = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        videoRef.current?.pause();
+      }
+    };
+    const onPageHide = () => {
+      videoRef.current?.pause();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', onPageHide);
+
     const safetyTimer = window.setTimeout(finish, 5800);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', onPageHide);
       window.clearTimeout(safetyTimer);
       if (cleanupListeners) {
         cleanupListeners();
@@ -136,7 +149,7 @@ export const IntroSplashScreen: React.FC<IntroSplashScreenProps> = ({
           setIsMuted(false);
         }
       }}
-      className={`fixed inset-0 z-[60] flex items-center justify-center bg-[#041454] select-none transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[60] flex items-center justify-center bg-[#050B10] select-none transition-opacity duration-300 ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -153,8 +166,8 @@ export const IntroSplashScreen: React.FC<IntroSplashScreenProps> = ({
       {/* Non-blocking corner prompt if browser autoplay policy muted initial playback */}
       {isMuted && (
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
-          <div className="px-4 py-2 rounded-full bg-black/70 border border-sky-300/50 text-sky-100 text-xs font-bold uppercase tracking-wider shadow-lg backdrop-blur-sm animate-pulse">
-            🔊 Tap anywhere to unmute
+          <div className="px-4 py-2 bg-[#060E15]/88 border border-[#1DF59C]/45 text-[#1DF59C] font-display text-sm font-bold italic uppercase tracking-wider shadow-lg whitespace-nowrap">
+            Tap anywhere to unmute
           </div>
         </div>
       )}
@@ -165,17 +178,17 @@ export const IntroSplashScreen: React.FC<IntroSplashScreenProps> = ({
           type="button"
           onClick={handleToggleSound}
           aria-label={isMuted ? 'Unmute Intro' : 'Mute Intro'}
-          className="px-3.5 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 border border-sky-300/40 hover:border-sky-300 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-lg backdrop-blur-sm transition-colors"
+          className="px-3.5 py-1.5 bg-[#060E15]/85 hover:bg-[#0D1E2A] border border-white/15 hover:border-[#1DF59C]/60 text-white text-xs font-display font-bold italic uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-lg transition-colors whitespace-nowrap shrink-0"
         >
           {isMuted ? (
             <>
-              <VolumeX className="w-4 h-4 text-red-400" />
-              <span className="text-red-300">Muted</span>
+              <VolumeX className="w-4 h-4 text-[#FF2E4C]" />
+              <span className="text-[#FF8FA3]">Muted</span>
             </>
           ) : (
             <>
-              <Volume2 className="w-4 h-4 text-sky-300" />
-              <span className="text-sky-200">Sound On</span>
+              <Volume2 className="w-4 h-4 text-[#1DF59C]" />
+              <span className="text-[#1DF59C]">Sound On</span>
             </>
           )}
         </button>
@@ -185,7 +198,7 @@ export const IntroSplashScreen: React.FC<IntroSplashScreenProps> = ({
             e.stopPropagation();
             finish();
           }}
-          className="px-4 py-1.5 rounded-lg bg-black/65 hover:bg-black/85 border border-white/25 hover:border-white/50 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg backdrop-blur-sm transition-colors"
+          className="px-4 py-1.5 bg-[#1DF59C] hover:bg-[#C8FF29] text-[#03120B] text-xs font-display font-black italic uppercase tracking-wider cursor-pointer shadow-lg transition-colors whitespace-nowrap shrink-0"
         >
           Skip →
         </button>

@@ -199,6 +199,10 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
     }
 
     const step = (now: number) => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        timelineRafRef.current = 0;
+        return;
+      }
       const dt = Math.min(0.15, Math.max(0.004, (now - lastNow) / 1000));
       lastNow = now;
       elapsedHold += dt;
@@ -240,8 +244,30 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
       timelineRafRef.current = requestAnimationFrame(step);
     };
 
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        videoRef.current?.pause();
+        stopTimeline();
+      } else {
+        lastNow = performance.now();
+        if (!timelineRafRef.current) {
+          timelineRafRef.current = requestAnimationFrame(step);
+        }
+      }
+    };
+    const onPageHide = () => {
+      videoRef.current?.pause();
+      stopTimeline();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+
     timelineRafRef.current = requestAnimationFrame(step);
-    return () => stopTimeline();
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      stopTimeline();
+    };
   }, [heroCard]);
 
   const startOpening = (count: 1 | 10, useVouchers = false) => {
@@ -409,36 +435,36 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                 </button>
               </div>
 
-              {/* Draft Vouchers Pill (1:1 FC Mobile Pass) */}
+              {/* Draft Vouchers */}
               <button
                 type="button"
                 onClick={onOpenStore}
                 title="Draft Vouchers · Buy in Store"
-                className="px-2.5 py-1 rounded-full bg-[#042B22] border border-[#10B981]/65 hover:border-[#34D399] flex items-center gap-1.5 cursor-pointer"
+                className="px-2.5 py-1 bg-[#081A18] border border-[#1DF59C]/55 hover:border-[#1DF59C] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <DraftVoucherIcon className="w-5 h-3.5 shrink-0" />
-                <span className="font-mono-tabular text-xs font-black text-[#6EE7B7] tabular-nums">
+                <span className="font-mono-tabular text-xs font-black text-[#1DF59C] tabular-nums">
                   {draftVouchers}
                 </span>
               </button>
 
-              {/* Gems Pill */}
-              <div className="px-2.5 py-1 rounded-full bg-black/45 border border-white/20 flex items-center gap-1.5">
+              {/* Gems */}
+              <div className="px-2.5 py-1 bg-[#050B10]/85 border border-rose-400/45 flex items-center gap-1.5 whitespace-nowrap">
                 <Gem className="w-3.5 h-3.5 text-[#F43F5E]" />
                 <span className="font-mono-tabular text-xs font-black text-white tabular-nums">
                   {gems.toLocaleString()}
                 </span>
               </div>
 
-              {/* Shards Pill */}
+              {/* Shards */}
               <button
                 type="button"
                 onClick={onOpenSignings}
                 title="Open Star Signings"
-                className="px-2.5 py-1 rounded-full bg-black/45 border border-[#22D3EE]/50 hover:border-[#22D3EE] flex items-center gap-1.5 cursor-pointer"
+                className="px-2.5 py-1 bg-[#050B10]/85 border border-[#38BDF8]/50 hover:border-[#38BDF8] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <Coins className="w-3.5 h-3.5 text-[#22D3EE]" />
-                <span className="font-mono-tabular text-xs font-black text-[#67E8F9] tabular-nums">
+                <Coins className="w-3.5 h-3.5 text-[#38BDF8]" />
+                <span className="font-mono-tabular text-xs font-black text-[#7DD3FC] tabular-nums">
                   {shards.toLocaleString()}
                 </span>
               </button>
@@ -447,7 +473,7 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                 type="button"
                 onClick={onGoToClub}
                 title="My Club"
-                className="w-8 h-8 rounded-full bg-black/40 hover:bg-black/60 border border-white/20 flex items-center justify-center text-white cursor-pointer"
+                className="w-8 h-8 bg-[#0C1923] hover:bg-[#132939] border border-white/15 hover:border-[#1DF59C]/55 flex items-center justify-center text-white cursor-pointer transition-colors"
               >
                 <Users className="w-4 h-4" />
               </button>
@@ -456,15 +482,15 @@ export const PackOpeningView: React.FC<PackOpeningViewProps> = ({
                 type="button"
                 onClick={onBackToPlay}
                 title="Home"
-                className="w-8 h-8 rounded-full bg-black/40 hover:bg-black/60 border border-white/20 flex items-center justify-center text-white cursor-pointer"
+                className="w-8 h-8 bg-[#0C1923] hover:bg-[#132939] border border-white/15 hover:border-white/40 flex items-center justify-center text-white cursor-pointer transition-colors"
               >
                 <Home className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* CENTER 4-COLUMN DIAGONAL SHOWCASE BANNER (1:1 FC Mobile Draft Parity) */}
-          <div className="relative z-10 my-2 flex-1 min-h-[13.5rem] max-h-[45dvh] rounded-xl border border-white/25 bg-[#090C14] overflow-hidden shadow-[0_18px_50px_rgba(0,0,0,0.6)] grid grid-cols-2 lg:grid-cols-4">
+          {/* CENTER 4-COLUMN DIAGONAL SHOWCASE BANNER */}
+          <div className="relative z-10 my-2 flex-1 min-h-[13.5rem] max-h-[45dvh] border border-white/18 bg-[#050B10] overflow-hidden shadow-[0_18px_50px_rgba(0,0,0,0.68)] grid grid-cols-2 lg:grid-cols-4">
             {showcasePlayers.map((player, idx) => (
               <div
                 key={player.id}

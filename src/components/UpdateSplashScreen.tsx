@@ -143,36 +143,37 @@ export const UpdateSplashScreen: React.FC<UpdateSplashScreenProps> = ({ onContin
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.3 }}
-      className="fixed inset-0 z-50 bg-[#040911] text-white flex flex-col justify-between overflow-hidden select-none p-3 sm:p-5 lg:p-6"
+      className="fixed inset-0 z-50 bg-[#050B10] text-white flex flex-col justify-between overflow-hidden select-none p-3 sm:p-5 lg:p-6"
     >
       {/* Dynamic Ambient Backdrop */}
       <div
-        className="absolute inset-0 bg-cover bg-center opacity-22 scale-105 transition-all duration-500"
+        className="absolute inset-0 bg-cover bg-center opacity-24 scale-105 transition-all duration-500"
         style={{ backgroundImage: `url(${current.imageUrl})` }}
         aria-hidden="true"
       />
       <div
-        className="absolute inset-0 bg-gradient-to-br from-[#040911]/95 via-[#07131E]/88 to-[#040911]/98"
+        className="absolute inset-0 bg-gradient-to-br from-[#050B10]/94 via-[#07161F]/86 to-[#050B10]/97"
         aria-hidden="true"
       />
+      <div className="absolute inset-0 fc-diagonal-slash pointer-events-none" aria-hidden="true" />
 
       {/* Top Header Bar */}
-      <header className="relative z-10 max-w-7xl w-full mx-auto flex items-center justify-between gap-3 shrink-0 pb-2 sm:pb-3 border-b border-white/10">
+      <header className="relative z-10 max-w-7xl w-full mx-auto flex items-center justify-between gap-3 shrink-0 pb-2.5 sm:pb-3 border-b border-white/12">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-[#1DF59C] text-[#03140D] flex items-center justify-center font-display text-lg font-black italic">
-            SL
+          <div className="w-10 h-8 fc-crest-clip bg-gradient-to-br from-[#1DF59C] to-[#C8FF29] text-[#03120B] flex items-center justify-center font-display text-base font-black italic shrink-0">
+            FC
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="font-display text-lg sm:text-xl font-black uppercase tracking-wider text-white">
-                WHAT&apos;S NEW IN SL 27
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-display text-xl sm:text-2xl font-black italic uppercase tracking-wider text-white leading-none">
+                WHAT&apos;S <span className="text-[#1DF59C]">NEW</span>
               </span>
-              <span className="px-2 py-0.5 rounded bg-[#1DF59C]/15 border border-[#1DF59C]/45 font-mono-tabular text-[10px] font-black uppercase tracking-widest text-[#1DF59C]">
+              <span className="px-2 py-0.5 fc-crest-clip bg-[#1DF59C] font-mono-tabular text-[9px] font-black uppercase tracking-widest text-[#03120B]">
                 PATCH HUB
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-400">
-              Review latest game updates or jump straight into Kick Off
+            <p className="text-[11px] sm:text-xs text-slate-300/85 mt-0.5">
+              Review latest updates or jump straight into Kick Off
             </p>
           </div>
         </div>
@@ -180,9 +181,9 @@ export const UpdateSplashScreen: React.FC<UpdateSplashScreenProps> = ({ onContin
         <button
           type="button"
           onClick={() => onContinue('hub')}
-          className="min-h-[42px] px-4 sm:px-6 py-2 rounded-xl bg-[#1DF59C] hover:bg-[#17D98A] text-[#03140D] font-display text-sm sm:text-base font-black uppercase tracking-wider flex items-center gap-2 shadow-[0_8px_24px_rgba(29,245,156,0.3)] cursor-pointer transition-transform active:scale-95"
+          className="min-h-[40px] px-4 sm:px-6 py-2 fc-btn-primary text-sm sm:text-base flex items-center gap-2 cursor-pointer transition-transform active:scale-95 whitespace-nowrap shrink-0"
         >
-          <span>CONTINUE TO MENU</span>
+          <span>CONTINUE</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </header>
@@ -195,10 +196,10 @@ export const UpdateSplashScreen: React.FC<UpdateSplashScreenProps> = ({ onContin
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28 }}
-          className="lg:col-span-8 rounded-2xl overflow-hidden border border-white/15 bg-[#08131F] shadow-[0_24px_70px_rgba(0,0,0,0.7)] flex flex-col min-h-0"
+          className="lg:col-span-8 overflow-hidden border border-white/15 bg-[#071119] shadow-[0_24px_70px_rgba(0,0,0,0.75)] flex flex-col min-h-0"
         >
           {/* 16:9 Art Stage */}
-          <div className="relative flex-1 min-h-[190px] sm:min-h-[250px] bg-[#040911] overflow-hidden">
+          <div className="relative flex-1 min-h-[190px] sm:min-h-[250px] bg-[#050B10] overflow-hidden">
             <img
               src={current.imageUrl}
               alt={current.imageAlt}

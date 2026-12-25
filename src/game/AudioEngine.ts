@@ -9,16 +9,14 @@ export class AudioEngine {
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private muted = false;
-  private crowdGain: GainNode | null = null;
-  private crowdFilter: BiquadFilterNode | null = null;
-  private crowdHighGain: GainNode | null = null;
-  private crowdBaseGain = 0.045;
+  private backgrounded = false;
+  private crowdCheerBuffer: AudioBuffer | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private netSwishBuffer: AudioBuffer | null = null;
   private whistleDelay: DelayNode | null = null;
 
   public unlock(): void {
-    if (this.muted) return;
+    if (this.muted || this.backgrounded) return;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -50,10 +48,23 @@ export class AudioEngine {
       delay.connect(echoGain);
       echoGain.connect(comp);
       this.whistleDelay = delay;
-
-      this.startAmbientCrowd();
+      this.crowdCheerBuffer = this.createDecayingCheerBuffer(2.4);
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' && !this.backgrounded) {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  public suspend(): void {
+    this.backgrounded = true;
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  public resume(): void {
+    this.backgrounded = false;
+    if (!this.muted && this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
   }
@@ -89,70 +100,27 @@ export class AudioEngine {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.92, this.ctx.currentTime, 0.05);
     }
-    if (this.crowdGain && this.ctx) {
-      this.crowdGain.gain.setTargetAtTime(muted ? 0 : this.crowdBaseGain, this.ctx.currentTime, 0.08);
-    }
   }
 
   public isMuted(): boolean {
     return this.muted;
   }
 
-  private startAmbientCrowd(): void {
-    const out = this.getOutputNode();
-    if (!this.ctx || !out) return;
-    const sampleRate = this.ctx.sampleRate;
-    const bufferSize = sampleRate * 4;
-    const buffer = this.ctx.createBuffer(1, bufferSize, sampleRate);
-    const data = buffer.getChannelData(0);
+  // One-shot decaying stadium cheer buffer (no continuous background noise / fan sound)
+  private createDecayingCheerBuffer(seconds: number): AudioBuffer | null {
+    if (!this.ctx) return null;
+    const len = Math.floor(this.ctx.sampleRate * seconds);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
     let lastOut = 0;
-    for (let i = 0; i < bufferSize; i++) {
+    for (let i = 0; i < len; i++) {
       const white = Math.random() * 2 - 1;
-      data[i] = (lastOut + 0.036 * white) / 1.036;
-      lastOut = data[i];
-      data[i] *= 2.6;
+      lastOut = (lastOut + 0.05 * white) / 1.05;
+      const t = i / len;
+      const env = Math.min(1, t / 0.08) * Math.pow(Math.max(0, 1 - t), 1.6);
+      data[i] = lastOut * 2.2 * env;
     }
-
-    // Layer 1: Warm lower stadium bowl murmur
-    const noiseLow = this.ctx.createBufferSource();
-    noiseLow.buffer = buffer;
-    noiseLow.loop = true;
-
-    const filterLow = this.ctx.createBiquadFilter();
-    filterLow.type = 'bandpass';
-    filterLow.frequency.value = 460;
-    filterLow.Q.value = 0.6;
-
-    const gainLow = this.ctx.createGain();
-    gainLow.gain.value = this.muted ? 0 : this.crowdBaseGain;
-
-    noiseLow.connect(filterLow);
-    filterLow.connect(gainLow);
-    gainLow.connect(out);
-    noiseLow.start();
-
-    // Layer 2: Upper tier applause & excitement sheen
-    const noiseHigh = this.ctx.createBufferSource();
-    noiseHigh.buffer = buffer;
-    noiseHigh.loop = true;
-    noiseHigh.playbackRate.value = 1.13;
-
-    const filterHigh = this.ctx.createBiquadFilter();
-    filterHigh.type = 'bandpass';
-    filterHigh.frequency.value = 1150;
-    filterHigh.Q.value = 0.85;
-
-    const gainHigh = this.ctx.createGain();
-    gainHigh.gain.value = this.muted ? 0 : this.crowdBaseGain * 0.42;
-
-    noiseHigh.connect(filterHigh);
-    filterHigh.connect(gainHigh);
-    gainHigh.connect(out);
-    noiseHigh.start();
-
-    this.crowdFilter = filterLow;
-    this.crowdGain = gainLow;
-    this.crowdHighGain = gainHigh;
+    return buf;
   }
 
   public playKick(power = 0.6): void {
@@ -211,6 +179,60 @@ export class AudioEngine {
       snapSrc.start(now);
       snapSrc.stop(now + 0.06);
     }
+  }
+
+  public playPowerShotBoom(): void {
+    const out = this.getOutputNode();
+    if (this.muted || !this.ctx || !out) return;
+    const now = this.ctx.currentTime;
+
+    // Deep thunderbolt sub-bass punch layered with whip crack
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145, now);
+    sub.frequency.exponentialRampToValueAtTime(32, now + 0.24);
+    subGain.gain.setValueAtTime(0.55, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.27);
+
+    if (this.noiseBuffer) {
+      const whip = this.ctx.createBufferSource();
+      whip.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2200, now);
+      bp.frequency.exponentialRampToValueAtTime(620, now + 0.16);
+      bp.Q.value = 1.4;
+      const wg = this.ctx.createGain();
+      wg.gain.setValueAtTime(0.32, now);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      whip.connect(bp);
+      bp.connect(wg);
+      wg.connect(out);
+      whip.start(now);
+      whip.stop(now + 0.18);
+    }
+  }
+
+  public playTriggerRunCue(): void {
+    const out = this.getOutputNode();
+    if (this.muted || !this.ctx || !out) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(780, now + 0.085);
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.13);
   }
 
   public playBounce(intensity = 0.5): void {
@@ -589,25 +611,31 @@ export class AudioEngine {
   }
 
   public triggerCrowdRoar(intensity = 1): void {
-    if (this.muted || !this.ctx || !this.crowdGain || !this.crowdFilter) return;
+    // Play a short warm chordal stadium swell ONLY on big moments (never a continuous fan hiss)
+    const out = this.getOutputNode();
+    if (this.muted || this.backgrounded || !this.ctx || !out || !this.crowdCheerBuffer) return;
     const now = this.ctx.currentTime;
-    const targetGain = Math.min(0.28, this.crowdBaseGain + intensity * 0.17);
-    this.crowdGain.gain.cancelScheduledValues(now);
-    this.crowdGain.gain.setValueAtTime(this.crowdGain.gain.value, now);
-    this.crowdGain.gain.linearRampToValueAtTime(targetGain, now + 0.22);
-    this.crowdGain.gain.exponentialRampToValueAtTime(this.crowdBaseGain, now + 3.4);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.crowdCheerBuffer;
 
-    if (this.crowdHighGain) {
-      this.crowdHighGain.gain.cancelScheduledValues(now);
-      this.crowdHighGain.gain.setValueAtTime(this.crowdHighGain.gain.value, now);
-      this.crowdHighGain.gain.linearRampToValueAtTime(targetGain * 0.65, now + 0.25);
-      this.crowdHighGain.gain.exponentialRampToValueAtTime(this.crowdBaseGain * 0.42, now + 3.4);
-    }
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(340, now);
+    filter.frequency.exponentialRampToValueAtTime(720, now + 0.35);
+    filter.frequency.exponentialRampToValueAtTime(300, now + 2.2);
+    filter.Q.value = 0.75;
 
-    this.crowdFilter.frequency.cancelScheduledValues(now);
-    this.crowdFilter.frequency.setValueAtTime(460, now);
-    this.crowdFilter.frequency.linearRampToValueAtTime(1020, now + 0.28);
-    this.crowdFilter.frequency.exponentialRampToValueAtTime(460, now + 3.2);
+    const gain = this.ctx.createGain();
+    const peak = Math.min(0.18, 0.08 + intensity * 0.07);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.35);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(now);
+    src.stop(now + 2.4);
   }
 
   public playRewardChime(): void {

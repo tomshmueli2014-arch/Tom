@@ -29,8 +29,14 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       let friendly = 'Something interrupted your match session. Your local save is protected.';
-      if (this.state.message.includes('Quota exceeded')) {
-        friendly = 'Cloud save daily quota reached. Your club stays saved locally until tomorrow.';
+      const lower = this.state.message.toLowerCase();
+      if (
+        lower.includes('quota exceeded') ||
+        lower.includes('rate exceeded') ||
+        lower.includes('rate limit') ||
+        lower.includes('resource-exhausted')
+      ) {
+        friendly = 'Cloud save rate limit reached. Your club stays safely saved on this device.';
       }
       return (
         <div className="min-h-dvh w-full bg-[#07090E] text-white flex items-center justify-center p-6">
@@ -39,13 +45,22 @@ export class ErrorBoundary extends Component<Props, State> {
               Recovery Mode
             </h1>
             <p className="text-sm text-slate-300 mt-2 leading-relaxed">{friendly}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 px-5 py-2.5 rounded-lg bg-[#1DF59C] hover:bg-[#34FFAB] text-[#03140D] font-display text-sm font-black uppercase tracking-wider cursor-pointer"
-            >
-              Reload SL 27
-            </button>
+            <div className="mt-5 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-display text-sm font-black uppercase tracking-wider cursor-pointer"
+              >
+                Try Again
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-5 py-2.5 rounded-lg bg-[#1DF59C] hover:bg-[#34FFAB] text-[#03140D] font-display text-sm font-black uppercase tracking-wider cursor-pointer"
+              >
+                Reload SL 27
+              </button>
+            </div>
           </div>
         </div>
       );

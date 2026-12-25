@@ -90,6 +90,7 @@ import {
   TeamKitId,
 } from '../game/types';
 import { useGamepadNavigation } from '../game/useGamepadNavigation';
+import { AcademyView } from './AcademyView';
 import { BoxOpeningView } from './BoxOpeningView';
 import { CalendarView } from './CalendarView';
 import { ClubCrest } from './ClubFlags';
@@ -99,6 +100,12 @@ import { MyClubView } from './MyClubView';
 import { PackOpeningView, PackStoreMode } from './PackOpeningView';
 import { PlayModesView } from './PlayModesView';
 import { StarSigningsView } from './StarSigningsView';
+import { Home } from 'lucide-react';
+import fcHeroStadium from '../assets/images/fc_hero_stadium_1797658349009.jpg';
+import fcPlayBackdrop from '../assets/images/fc_play_backdrop_1797658349217.jpg';
+import fcEventBackdrop from '../assets/images/fc_event_backdrop_1797658349882.jpg';
+import fcClubBackdrop from '../assets/images/fc_club_backdrop_1797658349334.jpg';
+import fcCareerBackdrop from '../assets/images/fc_career_backdrop_1797658349038.jpg';
 import { StoreView } from './StoreView';
 
 interface MainMenuProps {
@@ -188,6 +195,7 @@ interface MainMenuProps {
 export type MenuSection =
   | 'play'
   | 'play_modes'
+  | 'academy'
   | 'laliga'
   | 'club'
   | 'packs'
@@ -492,6 +500,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             if (onOpenVsAttackLobby) onOpenVsAttackLobby();
           }}
           onOpenLaLigaEvent={() => setSection('laliga')}
+          onOpenAcademy={() => setSection('academy')}
           onOpenFriendMatch={onOpenFriendMatch}
           onOpenCareer={onOpenCareer}
           onOpenCalendar={() => setSection('calendar')}
@@ -505,6 +514,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         />
         {controlsModal}
       </>
+    );
+  }
+
+  if (section === 'academy') {
+    return (
+      <AcademyView
+        onBack={() => setSection('play_modes')}
+        onStartMission={(drill) => handleLaunch('practice', undefined, 'standard', drill)}
+      />
     );
   }
 
@@ -607,54 +625,63 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       className="fixed inset-0 z-20 pointer-events-auto flex flex-col justify-between overflow-hidden select-none transition-colors duration-300"
       style={{ background: 'var(--app-bg)', color: 'var(--app-text)' }}
     >
-      {/* Dynamic Theme Atmospheric Spotlight Layer */}
+      {/* Dynamic Theme Atmospheric Spotlight + FC Geometric Light Slashes */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 -z-10"
         style={{
           background:
-            'radial-gradient(ellipse at 24% 32%, var(--app-glow), transparent 54%), radial-gradient(ellipse at 80% 20%, rgba(255,255,255,0.06), transparent 52%)',
+            'radial-gradient(ellipse at 18% 28%, var(--app-glow), transparent 52%), radial-gradient(ellipse at 82% 16%, rgba(56,189,248,0.1), transparent 48%)',
         }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 bg-[linear-gradient(114deg,transparent_28%,rgba(255,255,255,0.025)_28%,rgba(255,255,255,0.025)_36%,transparent_36%,transparent_60%,rgba(255,255,255,0.03)_60%,rgba(255,255,255,0.03)_66%,transparent_66%)]"
+        className="pointer-events-none fixed inset-0 -z-10 bg-[linear-gradient(116deg,transparent_22%,rgba(255,255,255,0.022)_22%,rgba(255,255,255,0.022)_29%,transparent_29%,transparent_54%,rgba(29,245,156,0.035)_54%,rgba(29,245,156,0.035)_60%,transparent_60%)]"
       />
-
-      {/* TOP BAR: Authentic FC Mobile 26 Dark-Glass Hub Header */}
-      <header
-        className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 lg:px-6 py-2 border-b backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)] shrink-0"
-        style={{ background: 'var(--app-surface)', borderColor: 'var(--app-border)' }}
+      {/* Subtle FC Triangle Prism Silhouette */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 1200 700"
+        preserveAspectRatio="xMidYMid slice"
+        className="pointer-events-none fixed inset-0 w-full h-full -z-10 opacity-[0.045]"
       >
-        {/* Top-Left: FC / SL 27 Emerald Crest + Level/XP */}
-        <div className="flex items-center gap-3 min-w-0">
+        <polygon points="180,0 560,0 260,700 -80,700" fill="#1DF59C" />
+        <polygon points="740,0 1120,0 840,700 460,700" fill="#FFFFFF" />
+      </svg>
+
+      {/* TOP BAR: Authentic FC Mobile 26 Single-Line Resource Header */}
+      <header
+        className="relative z-20 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 lg:px-6 h-[3.6rem] fc-header-bar backdrop-blur-md shadow-[0_6px_22px_rgba(0,0,0,0.2)] shrink-0"
+      >
+        {/* Top-Left: Slanted FC Crest + Wordmark + Manager Level Strip */}
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
           <button
             type="button"
             onClick={() => setSection('play')}
-            className="text-left cursor-pointer group flex items-center gap-2.5"
+            className="text-left cursor-pointer group flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
-            <div className="w-9 h-9 rounded-md bg-gradient-to-br from-[#1DF59C] via-[#10B981] to-[#047857] text-[#03130D] font-display font-black text-base flex items-center justify-center shadow-[0_0_14px_rgba(29,245,156,0.35)] [clip-path:polygon(12%_0%,100%_0%,88%_100%,0%_100%)] shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-[4px] bg-gradient-to-br from-[#1DF59C] via-[#10B981] to-[#047857] text-[#03130D] font-display font-black text-base flex items-center justify-center shadow-[0_0_16px_rgba(29,245,156,0.3)] [clip-path:polygon(14%_0%,100%_0%,86%_100%,0%_100%)] shrink-0 transition-transform group-hover:scale-105">
               FC
             </div>
-            <div>
-              <div className="font-display text-lg sm:text-xl font-black tracking-wide uppercase leading-none text-white flex items-baseline gap-1.5">
-                <span>SL</span> <span className="text-[#1DF59C]">27</span>
-                <span className="text-[9px] font-mono-tabular uppercase tracking-[0.2em] text-[#F5D27A] hidden md:inline">
-                  SOCCER LEGENDS
+            <div className="flex flex-col">
+              <div className="font-display text-lg sm:text-xl font-black tracking-wide uppercase leading-none flex items-baseline gap-1.5" style={{ color: 'var(--app-text)' }}>
+                <span>SL 27</span>
+                <span className="hidden lg:inline font-mono-tabular text-[10px] font-bold tracking-[0.16em] text-[#F5D27A]">
+                  LEGENDS
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className="px-1.5 py-0.5 rounded bg-[#1DF59C]/15 border border-[#1DF59C]/45 text-[#1DF59C] font-mono-tabular text-[10px] font-extrabold leading-none">
+              <div className="flex items-center gap-2 mt-1">
+                <span className="font-mono-tabular text-[10px] font-extrabold text-[#1DF59C] leading-none tabular-nums">
                   LV {clubLevel}
                 </span>
-                <div className="w-20 sm:w-28 h-1.5 rounded-full bg-white/12 overflow-hidden">
+                <div className="w-14 sm:w-24 h-1 rounded-full bg-white/14 overflow-hidden">
                   <div
                     className="h-full bg-gradient-to-r from-[#1DF59C] to-[#C8FF29]"
                     style={{ width: `${Math.max(18, Math.round((xpCurrent / 180) * 100))}%` }}
                   />
                 </div>
-                <span className="hidden sm:inline font-mono-tabular text-[10px] font-bold text-slate-300 tabular-nums">
-                  {xpCurrent}/180 XP
+                <span className="hidden xl:inline font-mono-tabular text-[10px] text-slate-400 tabular-nums">
+                  {xpCurrent}/180
                 </span>
               </div>
             </div>
@@ -664,171 +691,143 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <button
               type="button"
               onClick={() => setSection('play')}
-              className="ml-2 px-3 py-1.5 rounded-md bg-[#0D1E2C] hover:bg-[#153147] border border-white/15 text-xs font-bold uppercase tracking-wider text-white cursor-pointer whitespace-nowrap"
+              className="ml-1 px-3 py-1.5 rounded-md bg-white/8 hover:bg-white/14 border border-white/14 text-[11px] font-bold uppercase tracking-wider text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               ← Home
             </button>
           )}
         </div>
 
-        {/* Top-Right: Streamlined Economy Strip + Quick Actions */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-          {connectedController && (
+        {/* Top-Right: Streamlined FC Mobile Economy Counters + Action Icons */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto no-scrollbar">
+          {/* Unified Dark-Glass Currency Strip */}
+          <div className="flex items-center h-9 rounded-md bg-[#0A131A] border border-white/10 divide-x divide-white/10 shrink-0">
             <button
               type="button"
-              onClick={() => setShowControls(true)}
-              title={`Controller Active: ${connectedController.name}`}
-              className="hidden md:flex min-h-[36px] px-2.5 py-1 rounded-lg bg-[#0B231E] border border-[#1DF59C]/45 hover:border-[#1DF59C] items-center gap-1.5 cursor-pointer transition-colors"
+              onClick={() => {
+                setPackStoreMode(liveEvent.isLegends ? 'legends' : 'ultimate');
+                setSection('packs');
+              }}
+              title="Open Drafts (Redeem Vouchers or Gems)"
+              className="h-full px-2 sm:px-2.5 hover:bg-emerald-500/12 flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
             >
-              <Gamepad2 className="w-3.5 h-3.5 text-[#1DF59C]" />
-              <span className="font-mono-tabular text-[11px] font-bold text-[#1DF59C] max-w-[100px] truncate">
-                {connectedController.name}
+              <DraftVoucherIcon className="w-4 h-3 shrink-0" />
+              <span className="font-mono-tabular text-[11px] font-bold text-[#6EE7B7] tabular-nums">
+                {club.draftVouchers ?? 0}
               </span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => setSection('club')}
+              title="Rank Up Points · Upgrade Players in Club"
+              className="h-full px-2 sm:px-2.5 hover:bg-emerald-500/12 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Zap className="w-3.5 h-3.5 text-[#1DF59C] shrink-0" />
+              <span className="font-mono-tabular text-[11px] font-bold text-white tabular-nums">
+                {(club.rankUpPoints ?? 0).toLocaleString()}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('signings')}
+              title="Shards · Transfer Market & Star Signings"
+              className="h-full px-2 sm:px-2.5 hover:bg-cyan-500/12 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Coins className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="font-mono-tabular text-[11px] font-bold text-white tabular-nums">
+                {club.shards.toLocaleString()}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSection('store')}
+              title="Gems · Open FC Store"
+              className="h-full px-2 sm:px-2.5 hover:bg-rose-500/12 flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Gem className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span className="font-mono-tabular text-[11px] font-bold text-white tabular-nums">
+                {club.gems.toLocaleString()}
+              </span>
+              <span className="w-3.5 h-3.5 rounded-[3px] bg-[#1DF59C]/20 text-[#1DF59C] text-[11px] font-black flex items-center justify-center leading-none shrink-0">
+                +
+              </span>
+            </button>
+          </div>
+
+          {/* Pelé Box Highlight Trigger */}
+          <button
+            type="button"
+            onClick={() => setSection('box')}
+            title="Open Pelé 124 Mystery Box"
+            className="h-9 px-2.5 rounded-md bg-gradient-to-r from-[#2D1D06] to-[#171108] border border-[#F5D27A]/55 hover:border-[#FFE28A] flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <Gift className="w-3.5 h-3.5 text-[#F5D27A] shrink-0" />
+            <span className="hidden sm:inline font-display text-sm font-bold uppercase tracking-wide text-[#FFE28A]">
+              Pelé Box
+            </span>
+            {boxLeftCount > 0 && boxNextCost === 0 && (
+              <span className="font-mono-tabular text-[9px] font-black uppercase text-[#1DF59C] leading-none">
+                FREE
+              </span>
+            )}
+          </button>
 
           {/* VS Friend */}
           <button
             type="button"
             onClick={onOpenFriendMatch}
             title="Play vs Friends with Invite Code"
-            className="min-h-[36px] px-3 py-1 rounded-lg bg-[#0C1D2D] border border-[#38BDF8]/40 hover:border-[#38BDF8] hover:bg-[#122B42] flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-9 px-2.5 rounded-md bg-[#0A1824] hover:bg-[#11273A] border border-[#38BDF8]/35 hover:border-[#38BDF8] flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
-            <UserPlus className="w-3.5 h-3.5 text-[#38BDF8]" />
-            <span className="font-mono-tabular text-[11px] font-extrabold text-[#E0F2FE] whitespace-nowrap">
-              VS FRIEND
+            <UserPlus className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+            <span className="hidden md:inline font-display text-sm font-bold uppercase tracking-wide text-slate-100">
+              VS Friend
             </span>
           </button>
-
-          {/* Pelé 124 Box Quick Trigger */}
-          <button
-            type="button"
-            onClick={() => setSection('box')}
-            title="Open Pelé 124 Mystery Box"
-            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#2D1D06] to-[#1A1308] border border-[#F5D27A]/65 hover:border-[#FFE28A] flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <Gift className="w-3.5 h-3.5 text-[#F5D27A]" />
-            <span className="font-mono-tabular text-[11px] font-black text-[#FFE28A] whitespace-nowrap">
-              PELÉ BOX
-            </span>
-            {boxLeftCount > 0 && boxNextCost === 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-[#10B981] text-[#03140D] font-mono-tabular text-[9px] font-black leading-none">
-                FREE
-              </span>
-            )}
-          </button>
-
-          {/* Drafts / Draft Vouchers Quick Trigger */}
-          <button
-            type="button"
-            onClick={() => {
-              setPackStoreMode(liveEvent.isLegends ? 'legends' : 'ultimate');
-              setSection('packs');
-            }}
-            title="Open Drafts (Redeem Vouchers or Gems)"
-            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#05261D] border border-[#10B981]/50 hover:border-[#34D399] flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <DraftVoucherIcon className="w-5 h-3.5 shrink-0" />
-            <span className="font-mono-tabular text-[11px] font-black text-[#6EE7B7] tabular-nums whitespace-nowrap">
-              {club.draftVouchers ?? 0}
-            </span>
-            <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-emerald-100 uppercase">
-              DRAFTS
-            </span>
-          </button>
-
-          {/* Economy Pill Group: RUP · Shards · Gems */}
-          <div className="flex items-center rounded-lg bg-[#081521] border border-white/12 p-0.5 gap-0.5">
-            <button
-              type="button"
-              onClick={() => setSection('club')}
-              title="Rank Up Points · Upgrade Player OVR & Stats in My Club"
-              className="min-h-[32px] px-2.5 py-1 rounded-md hover:bg-emerald-500/12 flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Zap className="w-3.5 h-3.5 text-[#1DF59C]" />
-              <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
-                {(club.rankUpPoints ?? 0).toLocaleString()}
-              </span>
-              <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-[#1DF59C] uppercase">
-                RUP
-              </span>
-            </button>
-
-            <span aria-hidden="true" className="w-px h-4 bg-white/10" />
-
-            <button
-              type="button"
-              onClick={() => setSection('signings')}
-              title="Star Signings · Sell Players for Shards & Sign 124 OVR Stars"
-              className="min-h-[32px] px-2.5 py-1 rounded-md hover:bg-cyan-500/12 flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Coins className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
-                {club.shards.toLocaleString()}
-              </span>
-              <span className="hidden xl:inline font-mono-tabular text-[10px] font-extrabold text-cyan-300 uppercase">
-                SHARDS
-              </span>
-            </button>
-
-            <span aria-hidden="true" className="w-px h-4 bg-white/10" />
-
-            <button
-              type="button"
-              onClick={() => setSection('store')}
-              title="Open FC Store (Buy Vouchers, Rank Up Points & Players)"
-              className="min-h-[32px] px-2.5 py-1 rounded-md hover:bg-rose-500/12 flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Gem className="w-3.5 h-3.5 text-rose-400" />
-              <span className="font-mono-tabular text-[11px] font-extrabold text-white tabular-nums whitespace-nowrap">
-                {club.gems.toLocaleString()}
-              </span>
-              <span className="w-4 h-4 rounded bg-white/12 text-[#1DF59C] text-[11px] font-extrabold flex items-center justify-center leading-none">
-                +
-              </span>
-            </button>
-          </div>
 
           {onOpenUpdates && (
             <button
               type="button"
               onClick={onOpenUpdates}
-              title="View Patch Notes & Updates"
-              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#0B1B28] hover:bg-[#132C40] border border-[#1DF59C]/35 hover:border-[#1DF59C] flex items-center gap-1.5 cursor-pointer transition-colors"
+              title="Patch Notes & Updates"
+              aria-label="Patch Notes & Updates"
+              className="w-9 h-9 rounded-md bg-[#0A131A] hover:bg-white/10 border border-white/10 flex items-center justify-center text-[#1DF59C] cursor-pointer transition-colors shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#1DF59C]" />
-              <span className="hidden lg:inline font-mono-tabular text-[11px] font-extrabold text-[#1DF59C] whitespace-nowrap">
-                UPDATES
-              </span>
+              <Sparkles className="w-4 h-4" />
             </button>
           )}
 
-          {/* Cloud Save / Google Account Shortcut */}
           <button
             type="button"
             onClick={() => setSection('settings')}
             title={
               cloudUser
                 ? `Cloud Save Active (${cloudUser.displayName || cloudUser.email || 'Google'})`
-                : 'Cloud Save & Daily Backup (Sign in with Google in Settings)'
+                : 'Cloud Save & Account Settings'
             }
             aria-label="Cloud Save Settings"
-            className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+            className={`w-9 h-9 rounded-md border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
               cloudUser
-                ? 'bg-[#0C2E24] border-[#1DF59C]/45 text-[#1DF59C]'
-                : 'bg-[#0B1B28] border-white/12 text-slate-300 hover:text-white hover:border-[#38BDF8]/50'
+                ? 'bg-[#09241D] border-[#1DF59C]/45 text-[#1DF59C]'
+                : 'bg-[#0A131A] border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
             }`}
           >
             <Cloud className="w-4 h-4" />
           </button>
 
-          {/* Utility Icons */}
           <button
             type="button"
             onClick={() => setShowControls(true)}
-            title="Controller & Keyboard Controls"
+            title={connectedController ? `Controller: ${connectedController.name}` : 'Controls Guide'}
             aria-label="Controls Guide"
-            className="w-9 h-9 rounded-lg bg-[#0B1B28] hover:bg-[#132C40] border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+            className={`w-9 h-9 rounded-md border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+              connectedController
+                ? 'bg-[#09241D] border-[#1DF59C]/50 text-[#1DF59C]'
+                : 'bg-[#0A131A] border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+            }`}
           >
             <Gamepad2 className="w-4 h-4" />
           </button>
@@ -838,10 +837,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onClick={onToggleCommentary}
             title={commentaryEnabled ? 'English Commentary: ON' : 'English Commentary: OFF'}
             aria-label="Toggle English Commentary"
-            className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
+            className={`hidden sm:flex w-9 h-9 rounded-md border items-center justify-center cursor-pointer transition-colors shrink-0 ${
               commentaryEnabled
-                ? 'bg-[#0C2E24] border-[#1DF59C]/45 text-[#1DF59C]'
-                : 'bg-[#0B1B28] border-white/12 text-slate-400 hover:text-white'
+                ? 'bg-[#09241D] border-[#1DF59C]/40 text-[#1DF59C]'
+                : 'bg-[#0A131A] border-white/10 text-slate-400 hover:text-white'
             }`}
           >
             {commentaryEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
@@ -852,7 +851,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onClick={onToggleMute}
             title={muted ? 'Unmute Audio' : 'Mute Audio'}
             aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-            className="w-9 h-9 rounded-lg bg-[#0B1B28] hover:bg-[#132C40] border border-white/12 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+            className="w-9 h-9 rounded-md bg-[#0A131A] hover:bg-white/10 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer transition-colors shrink-0"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -947,20 +946,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Visual Theme Selector */}
-              <section className="lg:col-span-2 rounded-xl bg-[#091622]/90 border border-white/12 p-5 shadow-xl flex flex-col gap-3">
+              {/* Visual Theme Selector — Bright Daylight & Signature Dark Themes */}
+              <section className="lg:col-span-2 rounded-xl fc-theme-surface bg-[#091622]/90 border border-white/12 p-5 shadow-xl flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Palette className="w-4 h-4 text-[#F5D27A]" />
+                    <Palette className="w-4 h-4 text-[var(--app-accent)]" />
                     <h2 className="font-display text-lg font-extrabold uppercase tracking-wide text-white">
                       App Visual Theme
                     </h2>
                   </div>
                   <span className="text-[11px] font-mono-tabular uppercase text-slate-400">
-                    Instant UI Palette Switcher
+                    Bright Daylight &amp; Dark Palettes
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {APP_THEMES.map((t) => {
                     const active = settings.theme === t.id;
                     return (
@@ -970,36 +969,51 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         onClick={() => onUpdateSettings({ theme: t.id })}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                           active
-                            ? 'border-white ring-2 ring-white/40 bg-white/12'
-                            : 'border-white/12 bg-black/35 hover:border-white/35'
+                            ? 'ring-2 ring-[var(--app-accent)] border-[var(--app-accent)]'
+                            : 'hover:opacity-90'
                         }`}
+                        style={{
+                          background: t.bgHex,
+                          borderColor: active ? t.accentHex : t.borderHex,
+                          color: t.textHex,
+                        }}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
                             <span
-                              className="w-4 h-4 rounded-full border border-white/30 shrink-0"
-                              style={{ background: t.bgHex }}
+                              className="w-4 h-4 rounded-full border border-black/20 shrink-0"
+                              style={{ background: t.surfaceHex }}
                             />
                             <span
-                              className="w-4 h-4 rounded-full border border-white/30 shrink-0"
+                              className="w-4 h-4 rounded-full border border-black/20 shrink-0"
                               style={{ background: t.accentHex }}
                             />
                             <span
-                              className="w-4 h-4 rounded-full border border-white/30 shrink-0"
+                              className="w-4 h-4 rounded-full border border-black/20 shrink-0"
                               style={{ background: t.secondaryHex }}
                             />
                           </div>
-                          {active && (
-                            <span className="text-[9px] font-mono-tabular font-black uppercase text-[#1DF59C]">
+                          {active ? (
+                            <span
+                              className="text-[9px] font-mono-tabular font-black uppercase"
+                              style={{ color: t.accentHex }}
+                            >
                               ACTIVE
                             </span>
-                          )}
+                          ) : t.isLight ? (
+                            <span
+                              className="text-[9px] font-mono-tabular font-bold uppercase opacity-75"
+                              style={{ color: t.mutedHex }}
+                            >
+                              LIGHT
+                            </span>
+                          ) : null}
                         </div>
                         <div>
-                          <div className="font-display text-sm font-extrabold uppercase text-white leading-tight">
+                          <div className="font-display text-sm font-extrabold uppercase leading-tight">
                             {t.name}
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                          <div className="text-[10px] mt-0.5 leading-snug" style={{ color: t.mutedHex }}>
                             {t.subtitle}
                           </div>
                         </div>
@@ -1312,8 +1326,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <option value="penalty">Penalty Shootout Duel</option>
                       <option value="dribbling">Dribbling Obstacle Course</option>
                       <option value="passing">Precision Passing Zones</option>
+                      <option value="finesse">Finesse Curler</option>
+                      <option value="power_shot">Power Shot Rocket</option>
+                      <option value="skills">Skill Moves Lab</option>
+                      <option value="counter">Fast Counter Attack</option>
                       <option value="freeplay">Free Play</option>
-                      <option value="finesse">Finesse Curl</option>
                     </select>
                   </div>
 
@@ -1689,23 +1706,31 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </main>
       ) : (
-        /* FC MOBILE 26 DARK STADIUM HUB GRID (1:1 Home Reference Parity) */
-        <main className="relative flex-1 min-h-0 flex flex-col sm:grid sm:grid-cols-12 gap-2.5 lg:gap-3 px-3 sm:px-4 lg:px-6 py-2 lg:py-2.5 overflow-y-auto sm:overflow-hidden">
-          {/* LEFT HERO: Warm Obsidian & Champagne Gold Double-Exposure Star Showcase */}
-          <section className="relative sm:col-span-6 min-h-[14rem] sm:min-h-0 sm:h-full rounded-xl overflow-hidden border border-white/15 ring-1 ring-inset ring-white/10 bg-[radial-gradient(circle_at_36%_30%,rgba(245,210,122,0.22),transparent_56%),radial-gradient(circle_at_82%_75%,rgba(29,245,156,0.14),transparent_55%),linear-gradient(148deg,#14110A_0%,#1D180E_46%,#07090D_100%)] shadow-[0_22px_50px_rgba(0,0,0,0.68)] flex flex-col justify-between">
-            {/* Angled Champagne Gold Stadium Light Slashes */}
-            <div
+        /* AUTHENTIC FC MOBILE 26 FULL-BLEED POSTER HUB GRID */
+        <main className="relative flex-1 min-h-0 flex flex-col sm:grid sm:grid-cols-12 gap-2.5 lg:gap-3.5 px-3 sm:px-5 lg:px-6 py-2.5 lg:py-3.5 overflow-y-auto sm:overflow-hidden">
+          {/* LEFT HERO: Full-Bleed Stadium Showcase + Double-Exposure Cover Star */}
+          <section className="relative sm:col-span-6 min-h-[17rem] sm:min-h-0 sm:h-full rounded-xl overflow-hidden border border-white/14 bg-[#070B10] shadow-[0_24px_60px_rgba(0,0,0,0.7)] flex flex-col justify-between">
+            {/* Photorealistic Generated Stadium Backdrop */}
+            <img
+              src={fcHeroStadium}
+              alt=""
               aria-hidden="true"
-              style={{
-                clipPath: 'polygon(32% 0%, 94% 0%, 60% 100%, 4% 100%)',
-              }}
-              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#F5D27A]/18 via-[#D9A73E]/10 to-transparent"
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-90"
             />
             <div
               aria-hidden="true"
-              style={{
-                clipPath: 'polygon(64% 0%, 65.5% 0%, 31.5% 100%, 30% 100%)',
-              }}
+              className="pointer-events-none absolute inset-0"
+              style={{ background: 'var(--app-hero-overlay)' }}
+            />
+            {/* Signature Diagonal FC Gold Light Slash */}
+            <div
+              aria-hidden="true"
+              style={{ clipPath: 'polygon(36% 0%, 92% 0%, 56% 100%, 4% 100%)' }}
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#F5D27A]/16 via-[#D9A73E]/6 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              style={{ clipPath: 'polygon(64% 0%, 65.2% 0%, 29.2% 100%, 28% 100%)' }}
               className="pointer-events-none absolute inset-0 bg-white/14"
             />
 
@@ -1715,36 +1740,32 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="pointer-events-none absolute right-[2%] top-1 h-[96%] w-[64%] object-cover object-top opacity-25 sepia-[25%]"
+              className="pointer-events-none absolute right-[2%] top-2 h-[96%] w-[60%] object-cover object-top opacity-22 sepia-[22%]"
               style={{
-                maskImage:
-                  'radial-gradient(ellipse 62% 84% at 56% 42%, black 32%, transparent 94%)',
-                WebkitMaskImage:
-                  'radial-gradient(ellipse 62% 84% at 56% 42%, black 32%, transparent 94%)',
+                maskImage: 'radial-gradient(ellipse 62% 84% at 56% 42%, black 30%, transparent 92%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 62% 84% at 56% 42%, black 30%, transparent 92%)',
               }}
             />
 
-            {/* Foreground Star Cutout */}
+            {/* Hero Star Portrait */}
             <img
               src={star.photoUrl}
               alt={star.name}
               referrerPolicy="no-referrer"
-              className="pointer-events-none absolute left-0 bottom-0 h-[97%] w-[78%] object-cover object-top drop-shadow-[0_18px_32px_rgba(0,0,0,0.85)]"
+              className="pointer-events-none absolute left-0 bottom-0 h-[96%] w-[78%] object-cover object-top drop-shadow-[0_22px_36px_rgba(0,0,0,0.88)] transition-all duration-300"
               style={{
-                maskImage:
-                  'radial-gradient(ellipse 66% 92% at 38% 46%, black 44%, rgba(0,0,0,0.45) 68%, transparent 92%)',
-                WebkitMaskImage:
-                  'radial-gradient(ellipse 66% 92% at 38% 46%, black 44%, rgba(0,0,0,0.45) 68%, transparent 92%)',
+                maskImage: 'radial-gradient(ellipse 68% 94% at 40% 46%, black 46%, rgba(0,0,0,0.4) 72%, transparent 94%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 68% 94% at 40% 46%, black 46%, rgba(0,0,0,0.4) 72%, transparent 94%)',
               }}
             />
 
-            {/* Clean Top Corner Lineup Switcher + Compact Star Badge */}
-            <div className="relative z-20 p-3 sm:p-3.5 flex items-start justify-between gap-2">
-              <div className="inline-flex items-center gap-0.5 bg-black/70 p-0.5 rounded-md border border-white/15">
+            {/* Top Overlay: Segmented Lineup Switch + Iconic Clipped Gold OVR Shield */}
+            <div className="relative z-20 p-3.5 sm:p-4 flex items-start justify-between gap-2">
+              <div className="inline-flex items-center gap-0.5 bg-[#060C11]/75 backdrop-blur-sm p-0.5 rounded-md border border-white/14">
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ squadSource: 'legends' })}
-                  className={`px-2.5 py-1 rounded-[4px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-[4px] font-display text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
                     squadSource === 'legends'
                       ? 'bg-[#1DF59C] text-[#03130D]'
                       : 'text-slate-300 hover:text-white'
@@ -1755,32 +1776,56 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ squadSource: 'club' })}
-                  className={`px-2.5 py-1 rounded-[4px] text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-[4px] font-display text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
                     squadSource === 'club'
                       ? 'bg-[#38BDF8] text-[#041320]'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  My Club ({clubOvr})
+                  My Club · {clubOvr}
                 </button>
               </div>
 
-              <div className="px-2.5 py-1.5 rounded-lg bg-black/70 border border-[#F5D27A]/40 flex items-center gap-2 pointer-events-none shadow-md">
+              {/* Authentic FC Mobile Hex Shield Star Badge */}
+              <div className="flex items-center gap-2.5 bg-[#060C11]/72 backdrop-blur-sm border border-[#F5D27A]/40 rounded-lg px-3 py-2 pointer-events-none shadow-lg">
                 <ClubCrest clubName={star.clubName} tier={star.tier} size="sm" />
-                <div className="text-right">
-                  <div className="text-[9px] font-mono-tabular uppercase tracking-widest text-[#F5D27A] font-bold leading-none">
-                    {star.nationality} · {star.position}
+                <div className="text-right leading-none">
+                  <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-widest text-[#F5D27A]">
+                    {star.position} · {star.nationality}
                   </div>
-                  <div className="font-display text-lg sm:text-xl font-black uppercase text-white leading-tight mt-0.5">
-                    {star.shirtName} <span className="text-[#1DF59C]">{star.ovr}</span>
+                  <div className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tight text-white mt-0.5 tabular-nums">
+                    {star.ovr}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Bottom Scrim: Star Carousel Dots + Instant 11v11 Kick Off Button */}
-            <div className="relative z-20 px-3.5 pb-3 pt-6 bg-gradient-to-t from-black/88 via-black/45 to-transparent flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            {/* Bottom Scrim: Star Identity + Carousel Bars + Instant 11v11 Kick Off */}
+            <div className="relative z-20 px-4 pb-3.5 pt-10 bg-gradient-to-t from-[#04090E]/95 via-[#04090E]/68 to-transparent flex flex-col gap-2.5">
+              <div className="flex items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-black italic uppercase tracking-tight text-white leading-[0.9] truncate drop-shadow-[0_4px_14px_rgba(0,0,0,0.7)]">
+                    {star.shirtName}
+                  </h1>
+                  <div className="flex items-center gap-2 mt-1 text-xs font-mono-tabular text-slate-300 truncate">
+                    <span className="truncate">{star.clubName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-[#1DF59C] font-bold">{star.ovr} OVR</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleLaunch('kickoff', squadSource, 'standard', undefined, 11)}
+                  className="min-h-[42px] px-5 py-2 rounded-md bg-[#1DF59C] hover:bg-[#34FFAB] active:scale-[0.98] text-[#03130D] font-display text-base sm:text-lg font-black italic uppercase tracking-wide flex items-center gap-2 shadow-[0_10px_28px_rgba(29,245,156,0.34)] cursor-pointer transition-all whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Kick Off 11v11</span>
+                </button>
+              </div>
+
+              {/* Clean Star Carousel Indicator Bars */}
+              <div className="flex items-center gap-1.5">
                 {(['vinicius', ...LEGEND_IDS] as ('vinicius' | LegendId)[]).map((id) => {
                   const p = PLAYERS[id];
                   const active = heroShowcaseId === id;
@@ -1794,267 +1839,271 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         setHeroShowcaseId(id);
                         if (id !== 'vinicius') onSelectStar(id);
                       }}
-                      className={`h-2 rounded-sm transition-all cursor-pointer ${
+                      className={`h-1.5 rounded-sm transition-all cursor-pointer ${
                         active
-                          ? 'w-5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)]'
-                          : 'w-2 bg-white/40 hover:bg-white/75'
+                          ? 'w-7 bg-[#1DF59C] shadow-[0_0_10px_rgba(29,245,156,0.6)]'
+                          : 'w-2.5 bg-white/32 hover:bg-white/68'
                       }`}
                     />
                   );
                 })}
               </div>
-
-              <button
-                type="button"
-                onClick={() => handleLaunch('kickoff', squadSource, 'standard', undefined, 11)}
-                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#1DF59C] hover:bg-[#34FFAB] text-[#03130D] font-display text-xs sm:text-sm font-black uppercase tracking-wider flex items-center gap-1.5 shadow-[0_8px_20px_rgba(29,245,156,0.3)] cursor-pointer transition-all hover:-translate-y-0.5 whitespace-nowrap"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Kick Off 11v11</span>
-              </button>
             </div>
           </section>
 
-          {/* RIGHT ACTION GRID matching FC Mobile 26 Hub */}
-          <section className="sm:col-span-6 flex flex-col gap-2 lg:gap-3 min-h-0 sm:h-full">
-            {/* TOP PLAY SECTION: KICK OFF / MODES + LA LIGA LIVE EVENT SIDE-BY-SIDE */}
-            <div className="flex-1 min-h-[7rem] sm:min-h-0 flex flex-col sm:flex-row gap-2 lg:gap-3">
-              {/* PLAY / KICK OFF POSTER */}
+          {/* RIGHT 6-COLUMN FC MOBILE 26 POSTER GRID */}
+          <section className="sm:col-span-6 flex flex-col gap-2.5 lg:gap-3.5 min-h-0 sm:h-full">
+            {/* UPPER TIER (~58%): Giant PLAY Poster + Featured LIVE EVENT Poster */}
+            <div className="flex-[1.28] min-h-[10rem] sm:min-h-0 grid grid-cols-1 sm:grid-cols-12 gap-2.5 lg:gap-3.5">
+              {/* PLAY POSTER — Signature FC Mobile Emerald Pitch Tile */}
               <button
                 type="button"
                 onClick={() => setSection('play_modes')}
-                className="group relative flex-[1.35] min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#1DF59C]/55 ring-1 ring-inset ring-white/10 bg-[radial-gradient(circle_at_75%_34%,rgba(200,255,41,0.28),transparent_55%),linear-gradient(122deg,#03261D_0%,#076D4A_48%,#0FB677_100%)] p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-105 hover:-translate-y-0.5 transition-all"
+                className="group relative sm:col-span-7 min-h-[8.5rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#1DF59C]/55 bg-[#031F18] p-4 sm:p-5 flex flex-col justify-between text-left cursor-pointer shadow-[0_20px_44px_rgba(0,0,0,0.6)] hover:border-[#34FFAB] active:scale-[0.99] transition-all"
               >
+                <img
+                  src={fcPlayBackdrop}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-[linear-gradient(118deg,transparent_42%,rgba(255,255,255,0.09)_42%,rgba(255,255,255,0.09)_55%,transparent_55%)]"
+                  className="pointer-events-none absolute inset-0 bg-[linear-gradient(115deg,rgba(2,28,21,0.88)_0%,rgba(4,54,39,0.52)_58%,rgba(2,18,14,0.72)_100%)]"
                 />
                 <img
                   src="/players/mbappe.jpg"
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"
-                  className="pointer-events-none absolute right-0 bottom-0 h-[100%] w-[52%] object-cover object-top opacity-75 group-hover:scale-105 transition-transform duration-300"
+                  className="pointer-events-none absolute right-0 bottom-0 h-[96%] w-[54%] object-cover object-top opacity-82 group-hover:scale-105 transition-transform duration-300"
                   style={{
-                    maskImage: 'linear-gradient(to left, black 50%, transparent 96%)',
-                    WebkitMaskImage: 'linear-gradient(to left, black 50%, transparent 96%)',
+                    maskImage: 'linear-gradient(to left, black 48%, transparent 94%)',
+                    WebkitMaskImage: 'linear-gradient(to left, black 48%, transparent 94%)',
                   }}
                 />
 
                 <div className="relative z-10 flex items-start justify-between gap-2 w-full">
                   <div>
-                    <h2 className="font-display text-4xl sm:text-5xl font-black italic uppercase tracking-tight text-white leading-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]">
+                    <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-[0.16em] text-[#C8FF29]">
+                      {divisionState ? getDivisionDef(divisionState.divisionIndex).name : 'Division Rivals'}
+                    </div>
+                    <h2 className="font-display text-5xl sm:text-6xl font-black italic uppercase tracking-tight text-white leading-[0.88] mt-1 drop-shadow-[0_6px_16px_rgba(0,0,0,0.6)]">
                       PLAY
                     </h2>
-                    <p className="font-mono-tabular text-[11px] font-bold uppercase tracking-wider text-[#C8FF29] mt-1.5 drop-shadow">
-                      {squadSource === 'club' ? `MY CLUB (${clubOvr} OVR)` : 'LEGENDS XI'} ·{' '}
-                      <span className="text-white">
-                        {divisionState ? getDivisionDef(divisionState.divisionIndex).name.toUpperCase() : 'RIVALS'}
-                      </span>
-                    </p>
                   </div>
 
-                  <span className="w-10 h-10 rounded-lg bg-black/45 border border-white/30 flex items-center justify-center text-[#C8FF29] group-hover:bg-[#1DF59C] group-hover:text-[#03130D] transition-colors shrink-0">
-                    <Play className="w-5 h-5 fill-current" />
+                  <span className="w-11 h-11 rounded-md bg-[#1DF59C] text-[#03130D] flex items-center justify-center shadow-[0_8px_22px_rgba(29,245,156,0.4)] group-hover:scale-105 transition-transform shrink-0">
+                    <Play className="w-5 h-5 fill-current ml-0.5" />
                   </span>
                 </div>
 
-                <div className="relative z-10 flex items-center gap-1.5 text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider text-white drop-shadow">
-                  <span className="truncate">Rivals, Kick Off &amp; +{WIN_REWARD_GEMS.toLocaleString()} Gems</span>
+                <div className="relative z-10 flex items-center justify-between gap-2 pt-3 border-t border-white/15">
+                  <span className="font-mono-tabular text-[11px] font-semibold text-white/95 truncate">
+                    H2H · VSA · Kick Off · +{WIN_REWARD_GEMS.toLocaleString()} Gems
+                  </span>
                   <ChevronRight className="w-4 h-4 text-[#C8FF29] shrink-0 group-hover:translate-x-1 transition-transform" />
                 </div>
               </button>
 
-              {/* LIVE EVENT CARD INSIDE PLAY SECTION (LA LIGA TODAY -> LEGENDS TOMORROW) */}
+              {/* LIVE EVENT POSTER — Championship Night Stadium */}
               <button
                 type="button"
                 onClick={() => setSection('laliga')}
-                className={`group relative flex-1 min-h-[6.5rem] sm:min-h-0 rounded-xl overflow-hidden border ring-1 ring-inset ring-white/10 p-3.5 sm:p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_18px_40px_rgba(0,0,0,0.58)] hover:brightness-110 hover:-translate-y-0.5 transition-all ${
+                className={`group relative sm:col-span-5 min-h-[8.5rem] sm:min-h-0 rounded-xl overflow-hidden border p-4 flex flex-col justify-between text-left cursor-pointer shadow-[0_20px_44px_rgba(0,0,0,0.6)] active:scale-[0.99] transition-all ${
                   liveEvent.isLegends
-                    ? 'border-[#F5D27A]/65 bg-[radial-gradient(circle_at_78%_28%,rgba(245,210,122,0.28),transparent_54%),linear-gradient(135deg,#1D1406_0%,#4A320B_52%,#785212_100%)]'
-                    : 'border-[#FF4B44]/65 bg-[radial-gradient(circle_at_78%_28%,rgba(245,158,11,0.28),transparent_54%),linear-gradient(135deg,#240811_0%,#5B111E_52%,#991B1B_100%)]'
+                    ? 'border-[#F5D27A]/60 bg-[#1B1206] hover:border-[#FFE28A]'
+                    : 'border-[#F87171]/55 bg-[#21070E] hover:border-[#FCA5A5]'
                 }`}
               >
+                <img
+                  src={fcEventBackdrop}
+                  alt=""
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 ${
+                    liveEvent.isLegends ? 'sepia-[35%] hue-rotate-[12deg]' : ''
+                  }`}
+                />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,transparent_38%,rgba(255,255,255,0.08)_38%,rgba(255,255,255,0.08)_50%,transparent_50%)]"
+                  className={`pointer-events-none absolute inset-0 ${
+                    liveEvent.isLegends
+                      ? 'bg-[linear-gradient(145deg,rgba(32,20,4,0.88)_0%,rgba(66,42,8,0.52)_56%,rgba(16,10,3,0.9)_100%)]'
+                      : 'bg-[linear-gradient(145deg,rgba(38,6,14,0.88)_0%,rgba(90,14,26,0.52)_56%,rgba(18,5,9,0.9)_100%)]'
+                  }`}
                 />
                 <img
                   src={liveEvent.isLegends ? '/futnext/players/henry.png' : '/players/yamal.jpg'}
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"
-                  className="pointer-events-none absolute right-0 bottom-0 h-[96%] w-[54%] object-cover object-top opacity-70 group-hover:scale-105 transition-transform duration-300"
+                  className="pointer-events-none absolute right-0 bottom-0 h-[92%] w-[58%] object-cover object-top opacity-78 group-hover:scale-105 transition-transform duration-300"
                   style={{
-                    maskImage: 'linear-gradient(to left, black 46%, transparent 95%)',
-                    WebkitMaskImage: 'linear-gradient(to left, black 46%, transparent 95%)',
+                    maskImage: 'linear-gradient(to left, black 44%, transparent 94%)',
+                    WebkitMaskImage: 'linear-gradient(to left, black 44%, transparent 94%)',
                   }}
                 />
 
-                <div className="relative z-10 flex items-start justify-between gap-2 w-full">
-                  <div>
-                    <div
-                      className={`font-mono-tabular text-[10px] font-black uppercase tracking-[0.18em] ${
-                        liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-amber-300'
-                      }`}
-                    >
-                      {liveEvent.isLegends ? 'LIVE EVENT · PES 3D ICONS' : 'LIVE EVENT · LEGENDS TOMORROW'}
-                    </div>
-                    <h2 className="font-display text-3xl sm:text-4xl font-black italic uppercase tracking-tight text-white leading-none mt-0.5 drop-shadow">
-                      {liveEvent.name}
-                    </h2>
+                <div className="relative z-10">
+                  <div className="font-mono-tabular text-[10px] font-bold uppercase tracking-[0.16em] text-[#F5D27A]">
+                    Live Event
                   </div>
-
-                  <span className="px-2 py-0.5 rounded bg-black/55 border border-amber-300/45 font-mono-tabular text-[10px] font-black text-amber-300 whitespace-nowrap shrink-0">
-                    {laLigaDoneCount}/{laLigaTotalCount} DAILY
-                  </span>
+                  <h2 className="font-display text-3xl sm:text-4xl font-black italic uppercase tracking-tight text-white leading-[0.9] mt-0.5 drop-shadow">
+                    {liveEvent.name}
+                  </h2>
                 </div>
 
-                <div className="relative z-10 flex flex-col gap-1">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular font-bold uppercase text-emerald-300">
-                    <Zap className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {liveEvent.isLegends ? '122–124 PES 3D Icons · RUP' : 'Daily Challenges · Rank Up Pts'}
-                    </span>
+                <div className="relative z-10 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-mono-tabular font-bold text-white/95">
+                    <span>{laLigaDoneCount}/{laLigaTotalCount} Done</span>
+                    <ChevronRight className="w-4 h-4 text-[#F5D27A] group-hover:translate-x-1 transition-transform" />
                   </div>
-                  <div className="flex items-center gap-1 text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider text-white">
-                    <span>Open Event</span>
-                    <ChevronRight className="w-3.5 h-3.5 text-amber-300 group-hover:translate-x-1 transition-transform" />
+                  <div className="w-full h-1.5 rounded-full bg-black/55 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#F5D27A] to-[#F59E0B]"
+                      style={{
+                        width: `${Math.max(8, Math.round((laLigaDoneCount / Math.max(1, laLigaTotalCount)) * 100))}%`,
+                      }}
+                    />
                   </div>
                 </div>
               </button>
             </div>
 
-            {/* BOTTOM 3-COLUMN SPLIT: CAREER + CLUB (Gold OVR Shield + Crest) + SKILL GAMES */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 lg:gap-3 min-h-[6.5rem] sm:min-h-[7.2rem] lg:min-h-[8.5rem] shrink-0">
-              {/* CAREER MODE TILE */}
+            {/* LOWER TIER (~42%): 3-Poster Row — CLUB · CAREER · TRAINING */}
+            <div className="flex-1 min-h-[8.5rem] sm:min-h-0 grid grid-cols-1 sm:grid-cols-3 gap-2.5 lg:gap-3.5">
+              {/* CLUB POSTER — Luxury Locker Room + Gold OVR Shield */}
+              <button
+                type="button"
+                onClick={() => setSection('club')}
+                className="group relative min-h-[7.2rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#F5D27A]/35 bg-[#12161D] p-3.5 flex flex-col justify-between text-left cursor-pointer shadow-[0_16px_36px_rgba(0,0,0,0.52)] hover:border-[#F5D27A] active:scale-[0.99] transition-all"
+              >
+                <img
+                  src={fcClubBackdrop}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,rgba(12,15,20,0.72)_0%,rgba(14,18,24,0.48)_48%,rgba(6,8,11,0.92)_100%)]"
+                />
+
+                <div className="relative z-10 flex items-center justify-between gap-1.5">
+                  <span className="font-display text-2xl font-black italic uppercase tracking-tight text-white leading-none">
+                    CLUB
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#F5D27A] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </div>
+
+                <div className="relative z-10 flex items-center justify-around gap-2 my-auto py-1">
+                  <div
+                    style={{ clipPath: 'polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%)' }}
+                    className="w-12 h-14 lg:w-[62px] lg:h-[74px] bg-gradient-to-b from-[#FDE68A] via-[#D9A73E] to-[#785312] p-[2px] shadow-xl flex items-center justify-center shrink-0"
+                  >
+                    <div
+                      style={{ clipPath: 'polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%)' }}
+                      className="w-full h-full bg-gradient-to-b from-[#B7882D] via-[#7A5615] to-[#3B2809] flex flex-col items-center justify-center"
+                    >
+                      <span className="text-[8px] font-bold uppercase tracking-widest text-[#FEF3C7]">
+                        OVR
+                      </span>
+                      <span className="font-display text-2xl lg:text-3xl font-black text-white leading-none tabular-nums">
+                        {clubOvr}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="hidden lg:flex">
+                    <ClubCrest clubName={clubCaptain.clubName} tier={clubCaptain.tier} size="md" />
+                  </div>
+                </div>
+
+                <div className="relative z-10 font-mono-tabular text-[10px] font-semibold text-[#F5D27A] truncate">
+                  {club.ownedIds.length}/{PACK_POOL_IDS.length} Cards · Edit XI
+                </div>
+              </button>
+
+              {/* CAREER POSTER — Dramatic Royal-Blue Tunnel */}
               {onOpenCareer && (
                 <button
                   type="button"
                   onClick={onOpenCareer}
-                  className="group relative rounded-xl overflow-hidden border border-[#38BDF8]/40 ring-1 ring-inset ring-white/10 bg-gradient-to-br from-[#0A1E30] via-[#0B2A42] to-[#071524] p-2.5 lg:p-3.5 flex flex-col justify-between text-left cursor-pointer hover:border-[#38BDF8] hover:-translate-y-0.5 transition-all shadow-[0_14px_30px_rgba(0,0,0,0.45)]"
+                  className="group relative min-h-[7.2rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#38BDF8]/35 bg-[#071524] p-3.5 flex flex-col justify-between text-left cursor-pointer shadow-[0_16px_36px_rgba(0,0,0,0.52)] hover:border-[#38BDF8] active:scale-[0.99] transition-all"
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-display text-lg lg:text-2xl font-black uppercase tracking-tight text-white leading-none">
+                  <img
+                    src={fcCareerBackdrop}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,rgba(4,14,28,0.68)_0%,rgba(6,22,42,0.42)_48%,rgba(3,9,18,0.92)_100%)]"
+                  />
+
+                  <div className="relative z-10 flex items-center justify-between gap-1.5">
+                    <span className="font-display text-2xl font-black italic uppercase tracking-tight text-white leading-none">
                       CAREER
                     </span>
-                    <Briefcase className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-[#38BDF8] shrink-0" />
+                    <Briefcase className="w-4 h-4 text-[#38BDF8] shrink-0" />
                   </div>
 
-                  <div className="my-auto py-0.5">
+                  <div className="relative z-10 my-auto">
                     {career?.created ? (
                       <>
-                        <div className="font-display text-sm lg:text-lg font-black uppercase text-white leading-tight truncate">
+                        <div className="font-display text-xl font-black uppercase text-white leading-tight truncate">
                           #{career.player.number} {career.player.shirtName}
                         </div>
-                        <div className="text-[10px] lg:text-[11px] font-mono-tabular text-[#38BDF8] font-bold mt-0.5 truncate">
-                          Age {career.age} · OVR {career.player.ovr}
+                        <div className="font-mono-tabular text-[11px] font-bold text-[#38BDF8] mt-0.5 tabular-nums">
+                          Age {career.age} · {career.player.ovr} OVR
                         </div>
-                        <div className="hidden lg:block text-[10px] font-mono-tabular text-slate-300 truncate mt-0.5">
+                        <div className="hidden lg:block font-mono-tabular text-[10px] text-slate-300 truncate mt-0.5">
                           {(CAREER_CLUBS[career.currentClubId] || CAREER_CLUBS.barca_atletic).name}
                         </div>
                       </>
                     ) : (
                       <>
-                        <div className="font-display text-sm lg:text-lg font-black uppercase text-white leading-tight">
+                        <div className="font-display text-xl font-black uppercase text-white leading-tight">
                           Player Career
                         </div>
-                        <div className="hidden lg:block text-[11px] text-slate-300 mt-0.5">
-                          Create Pro · Age 18 Debut
+                        <div className="font-mono-tabular text-[11px] text-slate-200 mt-0.5">
+                          Create Pro · Age 18
                         </div>
                       </>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 text-[9px] lg:text-[10px] font-mono-tabular font-extrabold uppercase tracking-wider text-[#38BDF8]">
-                    <span className="truncate whitespace-nowrap">{career?.created ? 'Career Hub' : 'Create Player'}</span>
-                    <ChevronRight className="w-3 h-3 lg:w-3.5 lg:h-3.5 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                  <div className="relative z-10 flex items-center justify-between font-mono-tabular text-[10px] font-bold text-[#38BDF8]">
+                    <span className="truncate">{career?.created ? 'Continue Hub' : 'Start Career'}</span>
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </button>
               )}
 
-              {/* CLUB TILE — Clean Metallic Gray/Gold OVR Shield + Crest */}
-              <button
-                type="button"
-                onClick={() => setSection('club')}
-                className="group relative rounded-xl overflow-hidden border border-white/18 ring-1 ring-inset ring-white/10 bg-gradient-to-br from-[#2B313C] via-[#1F242D] to-[#12161D] p-2.5 lg:p-3.5 flex flex-col justify-between text-left cursor-pointer hover:border-[#F5D27A] hover:-translate-y-0.5 transition-all shadow-[0_14px_30px_rgba(0,0,0,0.45)]"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="font-display text-lg lg:text-2xl font-black uppercase tracking-tight text-white leading-none">
-                    CLUB
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-[#F5D27A] shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                </div>
-
-                <div className="flex items-center justify-around gap-1.5 my-auto py-0.5">
-                  {/* Gold OVR Shield */}
-                  <div
-                    style={{
-                      clipPath:
-                        'polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%)',
-                    }}
-                    className="w-11 h-14 lg:w-[66px] lg:h-[80px] bg-gradient-to-b from-[#FDE68A] via-[#D9A73E] to-[#785312] p-[2px] shadow-lg flex items-center justify-center shrink-0"
-                  >
-                    <div
-                      style={{
-                        clipPath:
-                          'polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%)',
-                      }}
-                      className="w-full h-full bg-gradient-to-b from-[#B7882D] via-[#835D17] to-[#4A330B] flex flex-col items-center justify-center"
-                    >
-                      <span className="text-[7px] lg:text-[9px] font-extrabold uppercase tracking-widest text-[#FEF3C7]">
-                        OVR
-                      </span>
-                      <span className="font-display text-xl lg:text-3xl font-black text-white leading-none tabular-nums">
-                        {clubOvr}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Active Club Crest */}
-                  <div className="hidden lg:flex flex-col items-center">
-                    <ClubCrest
-                      clubName={clubCaptain.clubName}
-                      tier={clubCaptain.tier}
-                      size="lg"
-                    />
-                  </div>
-                </div>
-
-                <div className="text-[9px] lg:text-[10px] font-mono-tabular uppercase tracking-wider text-[#F5D27A] font-bold truncate">
-                  {club.ownedIds.length}/{PACK_POOL_IDS.length} Cards · Edit XI
-                </div>
-              </button>
-
-              {/* SKILL GAMES ARENA TILE */}
-              <div className="group relative rounded-xl overflow-hidden border border-[#1DF59C]/45 ring-1 ring-inset ring-white/10 bg-gradient-to-br from-[#062E24] via-[#09533F] to-[#05231B] p-2.5 lg:p-3.5 flex flex-col justify-between text-left shadow-[0_14px_30px_rgba(0,0,0,0.45)]">
+              {/* TRAINING / SKILL GAMES POSTER */}
+              <div className="relative min-h-[7.2rem] sm:min-h-0 rounded-xl overflow-hidden border border-[#1DF59C]/35 bg-[linear-gradient(145deg,#062920_0%,#051A15_56%,#03110E_100%)] p-3.5 flex flex-col justify-between text-left shadow-[0_16px_36px_rgba(0,0,0,0.52)]">
                 <svg
                   viewBox="0 0 180 140"
                   aria-hidden="true"
-                  className="pointer-events-none absolute right-0 bottom-0 w-36 h-28 opacity-15"
+                  className="pointer-events-none absolute right-0 bottom-0 w-36 h-28 opacity-[0.14]"
                 >
-                  <circle cx="115" cy="85" r="36" fill="none" stroke="#1DF59C" strokeWidth="3" />
-                  <circle cx="115" cy="85" r="6" fill="#1DF59C" />
-                  <line x1="25" y1="125" x2="175" y2="25" stroke="#1DF59C" strokeWidth="3" />
+                  <circle cx="118" cy="86" r="34" fill="none" stroke="#1DF59C" strokeWidth="2.5" />
+                  <circle cx="118" cy="86" r="5" fill="#1DF59C" />
+                  <line x1="25" y1="125" x2="175" y2="25" stroke="#1DF59C" strokeWidth="2.5" />
                 </svg>
 
                 <button
                   type="button"
                   onClick={() => handleLaunch('practice')}
-                  className="relative z-10 flex items-center justify-between gap-2 text-left cursor-pointer hover:opacity-95"
+                  className="relative z-10 flex items-center justify-between gap-2 text-left cursor-pointer hover:opacity-90"
                 >
-                  <div>
-                    <span className="font-display text-lg lg:text-2xl font-black uppercase tracking-tight text-white leading-none block">
-                      TRAINING
-                    </span>
-                    <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-[#1DF59C]">
-                      Skill Games
-                    </span>
-                  </div>
+                  <span className="font-display text-2xl font-black italic uppercase tracking-tight text-white leading-none">
+                    TRAINING
+                  </span>
                   <Crosshair className="w-4 h-4 text-[#1DF59C] shrink-0" />
                 </button>
 
-                <div className="relative z-10 grid grid-cols-2 gap-1 lg:gap-1.5 my-1.5 lg:my-2">
+                <div className="relative z-10 grid grid-cols-2 gap-1.5 my-1.5">
                   {(
                     [
                       ['freekick', 'Free Kick'],
@@ -2067,10 +2116,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       key={drillId}
                       type="button"
                       onClick={() => handleLaunch('practice', undefined, 'standard', drillId)}
-                      className={`px-1.5 py-1 lg:px-2 lg:py-1.5 rounded font-mono-tabular text-[8.5px] lg:text-[10px] font-extrabold uppercase tracking-normal lg:tracking-wide text-left transition-colors cursor-pointer whitespace-nowrap truncate ${
+                      className={`px-2 py-1.5 rounded-md font-display text-xs font-bold uppercase tracking-wide text-left transition-colors cursor-pointer whitespace-nowrap truncate ${
                         practiceDrill === drillId
-                          ? 'bg-[#C8FF29] text-[#03140D] shadow-sm'
-                          : 'bg-black/35 hover:bg-black/55 text-white border border-white/12'
+                          ? 'bg-[#C8FF29] text-[#03140D]'
+                          : 'bg-white/8 hover:bg-white/16 text-white'
                       }`}
                     >
                       {label}
@@ -2081,9 +2130,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => handleLaunch('practice')}
-                  className="relative z-10 flex items-center justify-between text-[10px] font-mono-tabular font-extrabold uppercase tracking-wider text-[#C8FF29] cursor-pointer hover:underline whitespace-nowrap"
+                  className="relative z-10 flex items-center justify-between font-mono-tabular text-[10px] font-bold text-[#1DF59C] cursor-pointer hover:underline whitespace-nowrap"
                 >
-                  <span>Launch {practiceDrill === 'freeplay' ? 'Arena' : practiceDrill}</span>
+                  <span>Skill Games Arena</span>
                   <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
               </div>
@@ -2092,99 +2141,113 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </main>
       )}
 
-      {/* BOTTOM 6-TAB FC MOBILE SINGLE-ROW DOCK */}
+      {/* BOTTOM 6-TAB FC MOBILE 26 SIGNATURE DOCK */}
       {(section === 'play' || section === 'settings') && (
-        <footer className="relative z-20 grid grid-cols-6 border-t border-white/14 bg-[#10151E] shadow-[0_-8px_28px_rgba(0,0,0,0.72)] shrink-0">
-          <button
-            type="button"
-            onClick={() => setSection('calendar')}
-            className="relative min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
-          >
-            <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-[#F5D27A] shrink-0" />
-            <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
-              CALENDAR
-            </span>
-            {todayLoginUnclaimed && (
-              <span className="px-1.5 py-0.5 rounded bg-[#1DF59C] text-[#03130D] font-mono-tabular text-[9px] font-black leading-none shrink-0">
-                NEW
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSection('signings')}
-            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
-          >
-            <ArrowLeftRight className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400 shrink-0" />
-            <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-cyan-300 whitespace-nowrap">
-              SIGNINGS
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleLaunch('practice')}
-            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
-          >
-            <Target className="w-4 h-4 sm:w-5 sm:h-5 text-slate-300 shrink-0" />
-            <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
-              PRACTICE
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSection('club')}
-            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
-          >
-            <Users className="w-4 h-4 sm:w-5 sm:h-5 text-slate-300 shrink-0" />
-            <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
-              MY CLUB
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSection('store')}
-            className="min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 border-r border-white/10 hover:bg-white/6 transition-colors cursor-pointer"
-          >
-            <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5 text-[#1DF59C] shrink-0" />
-            <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider text-slate-200 whitespace-nowrap">
-              STORE
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSection(section === 'settings' ? 'play' : 'settings')}
-            className={`relative min-h-[3.35rem] px-1.5 py-1.5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-              section === 'settings'
-                ? 'bg-[linear-gradient(to_top,#0E5573_0%,#062A3B_68%,#04141D_100%)] text-white'
-                : 'hover:bg-white/6 text-slate-200'
-            }`}
-          >
-            {section === 'settings' && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0 inset-x-0 h-[3px] bg-[#1DF59C]"
+        <footer className="relative z-20 grid grid-cols-6 border-t border-white/12 bg-[#060C11]/96 backdrop-blur-md shadow-[0_-10px_30px_rgba(0,0,0,0.75)] shrink-0">
+          {(
+            [
+              {
+                id: 'play',
+                label: 'HOME',
+                icon: Home,
+                active: section === 'play',
+                onClick: () => setSection('play'),
+                accent: 'text-[#1DF59C]',
+                extra: null,
+              },
+              {
+                id: 'calendar',
+                label: 'CALENDAR',
+                icon: Calendar,
+                active: false,
+                onClick: () => setSection('calendar'),
+                accent: 'text-[#F5D27A]',
+                extra: todayLoginUnclaimed ? (
+                  <span className="font-mono-tabular text-[9px] font-black uppercase text-[#1DF59C] leading-none">
+                    NEW
+                  </span>
+                ) : null,
+              },
+              {
+                id: 'signings',
+                label: 'MARKET',
+                icon: ArrowLeftRight,
+                active: false,
+                onClick: () => setSection('signings'),
+                accent: 'text-cyan-400',
+                extra: null,
+              },
+              {
+                id: 'club',
+                label: 'MY CLUB',
+                icon: Users,
+                active: false,
+                onClick: () => setSection('club'),
+                accent: 'text-slate-200',
+                extra: null,
+              },
+              {
+                id: 'store',
+                label: 'STORE',
+                icon: ShoppingCart,
+                active: false,
+                onClick: () => setSection('store'),
+                accent: 'text-[#1DF59C]',
+                extra: null,
+              },
+              {
+                id: 'settings',
+                label: 'SETTINGS',
+                icon: Settings,
+                active: section === 'settings',
+                onClick: () => setSection(section === 'settings' ? 'play' : 'settings'),
+                accent: 'text-[#1DF59C]',
+                extra: null,
+              },
+            ] as const
+          ).map((tab, idx) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={tab.onClick}
+                className={`relative min-h-[3.65rem] px-1.5 py-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  idx < 5 ? 'border-r border-white/8' : ''
+                } ${
+                  tab.active
+                    ? 'bg-[linear-gradient(to_top,rgba(14,85,115,0.42)_0%,rgba(6,42,59,0.55)_65%,rgba(29,245,156,0.14)_100%)] text-white'
+                    : 'hover:bg-white/6 text-slate-300'
+                }`}
+              >
+                {tab.active && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-0 inset-x-0 h-[3px] bg-[#1DF59C] shadow-[0_0_12px_rgba(29,245,156,0.8)]"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-[2px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[6px] border-l-transparent border-r-transparent border-t-[#1DF59C]"
+                    />
+                  </>
+                )}
+                <Icon
+                  className={`w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 ${
+                    tab.active ? 'text-[#1DF59C]' : tab.accent
+                  }`}
                 />
                 <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-[2px] left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[6px] border-l-transparent border-r-transparent border-t-[#1DF59C]"
-                />
-              </>
-            )}
-            <Settings
-              className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${
-                section === 'settings' ? 'text-[#1DF59C]' : 'text-slate-300'
-              }`}
-            />
-            <span className="font-display text-xs sm:text-base font-extrabold uppercase tracking-wider whitespace-nowrap">
-              SETTINGS
-            </span>
-          </button>
+                  className={`font-display text-[11px] sm:text-base font-extrabold uppercase tracking-wider leading-none ${
+                    tab.active ? 'text-white' : 'text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </span>
+                {tab.extra}
+              </button>
+            );
+          })}
         </footer>
       )}
 

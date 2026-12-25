@@ -133,6 +133,34 @@ export class PhysicsEngine {
       this.visualBallPos.lerpVectors(this.prevBallPos, this.ballPos, alpha);
       this.visualBallQuat.slerpQuaternions(this.prevBallQuat, this.ballQuat, alpha);
     }
+
+    // Hard NaN/Infinity safeguard so physics can never corrupt camera or renderer state
+    if (
+      !Number.isFinite(this.ballPos.x) ||
+      !Number.isFinite(this.ballPos.y) ||
+      !Number.isFinite(this.ballPos.z) ||
+      !Number.isFinite(this.ballVel.x) ||
+      !Number.isFinite(this.ballVel.y) ||
+      !Number.isFinite(this.ballVel.z)
+    ) {
+      this.resetBall(0, PITCH.BALL_RADIUS, 0);
+    }
+    if (
+      !Number.isFinite(this.ballSpin.x) ||
+      !Number.isFinite(this.ballSpin.y) ||
+      !Number.isFinite(this.ballSpin.z)
+    ) {
+      this.ballSpin.set(0, 0, 0);
+    }
+    if (
+      !Number.isFinite(this.ballQuat.x) ||
+      !Number.isFinite(this.ballQuat.y) ||
+      !Number.isFinite(this.ballQuat.z) ||
+      !Number.isFinite(this.ballQuat.w)
+    ) {
+      this.ballQuat.identity();
+      this.visualBallQuat.identity();
+    }
   }
 
   private substep(
@@ -226,9 +254,9 @@ export class PhysicsEngine {
         if (impactSpeed > 2.4) callbacks.onBounce(impactSpeed);
       } else {
         this.ballVel.y = 0;
-        // Lush grass rolling resistance + traction coupling spin to pure rolling (omega = v / R)
+        // Watered pro-stadium grass rolling resistance for crisp, realistic ground passes
         const horizSpeed = Math.hypot(this.ballVel.x, this.ballVel.z);
-        const rollFriction = (1.18 + horizSpeed * 0.21) * dt;
+        const rollFriction = (0.94 + horizSpeed * 0.135) * dt;
         if (horizSpeed > rollFriction) {
           const ratio = (horizSpeed - rollFriction) / horizSpeed;
           this.ballVel.x *= ratio;
@@ -493,8 +521,8 @@ export class PhysicsEngine {
       }
     }
 
-    const sc = Math.abs(sN) < 1e-6 ? 0 : sN / sD;
-    const tc = Math.abs(tN) < 1e-6 ? 0 : tN / tD;
+    const sc = Math.abs(sN) < 1e-6 || Math.abs(sD) < 1e-9 ? 0 : THREE.MathUtils.clamp(sN / sD, 0, 1);
+    const tc = Math.abs(tN) < 1e-6 || Math.abs(tD) < 1e-9 ? 0 : THREE.MathUtils.clamp(tN / tD, 0, 1);
 
     this._ballClose.set(
       this._prevSubPos.x + ux * sc,

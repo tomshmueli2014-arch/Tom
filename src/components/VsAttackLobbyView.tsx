@@ -20,6 +20,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import fcPlayBackdrop from '../assets/images/fc_play_backdrop_1797658349217.jpg';
 import {
   DIVISION_LADDER,
   DivisionRivalsState,
@@ -167,66 +168,50 @@ export const VsAttackLobbyView: React.FC<VsAttackLobbyViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-30 overflow-hidden bg-[#06091a] text-white flex flex-col select-none">
-      {/* FC Mobile Stadium Arena Purple/Indigo/Cyan Backdrop */}
+    <div className="fixed inset-0 z-30 overflow-hidden bg-[#050B10] text-white flex flex-col select-none">
+      {/* FC Mobile Division Rivals Obsidian-Teal Arena Backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <img
+          src={fcPlayBackdrop}
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover opacity-26 mix-blend-luminosity"
+        />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 68% 60% at 50% 42%, rgba(88, 28, 135, 0.45), transparent 65%), radial-gradient(ellipse 55% 48% at 15% 18%, rgba(168, 85, 247, 0.25), transparent 60%), radial-gradient(ellipse 50% 50% at 88% 25%, rgba(6, 182, 212, 0.2), transparent 60%), linear-gradient(155deg, #060918 0%, #0f1538 48%, #1d1138 100%)',
+              'radial-gradient(ellipse 68% 60% at 50% 42%, rgba(29, 245, 156, 0.16), transparent 65%), radial-gradient(ellipse 55% 48% at 15% 18%, rgba(56, 189, 248, 0.16), transparent 60%), linear-gradient(155deg, rgba(5,11,16,0.92) 0%, rgba(7,22,30,0.82) 48%, rgba(5,11,16,0.96) 100%)',
           }}
         />
-        {/* Angled Stadium Light Shards */}
-        <svg
-          className="absolute inset-0 w-full h-full opacity-35"
-          viewBox="0 0 1600 900"
-          preserveAspectRatio="none"
-        >
-          <polygon points="0,0 440,0 260,900 0,900" fill="#1e1b4b" fillOpacity="0.45" />
-          <polygon points="440,0 780,0 640,420 260,900" fill="#4c1d95" fillOpacity="0.24" />
-          <polygon points="940,0 1600,0 1600,480 1120,660" fill="#1e1b4b" fillOpacity="0.42" />
-          <line x1="440" y1="0" x2="260" y2="900" stroke="#38bdf8" strokeOpacity="0.22" strokeWidth="1.5" />
-          <line x1="940" y1="0" x2="1120" y2="660" stroke="#e879f9" strokeOpacity="0.25" strokeWidth="1.5" />
-          {/* Subtle Bottom-Left Goal Net Silhouette matching screenshot */}
-          <g stroke="#e879f9" strokeOpacity="0.22" strokeWidth="2" fill="none">
-            <path d="M-20,690 L380,580 L380,860 L-20,900" />
-            <line x1="50" y1="670" x2="50" y2="890" />
-            <line x1="130" y1="648" x2="130" y2="880" />
-            <line x1="210" y1="626" x2="210" y2="872" />
-            <line x1="295" y1="603" x2="295" y2="865" />
-            <line x1="-20" y1="745" x2="380" y2="640" />
-            <line x1="-20" y1="805" x2="380" y2="710" />
-          </g>
-        </svg>
+        <div className="absolute inset-0 fc-diagonal-slash" />
       </div>
 
       {/* TOP HEADER BAR */}
-      <header className="relative z-10 shrink-0 px-4 sm:px-7 pt-3 pb-2.5 flex items-center justify-between gap-3">
-        {/* Left: Back Circle + Season Timer + VS ATTACK + Info Button */}
+      <header className="relative z-10 shrink-0 px-4 sm:px-7 py-2.5 fc-header-bar flex items-center justify-between gap-3">
+        {/* Left: Back Button + Season Timer + VS ATTACK + Info Button */}
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to Menu"
-            className="w-10 h-10 rounded-full bg-black/45 hover:bg-black/65 border border-white/20 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
+            className="w-9 h-9 bg-[#0C1923] hover:bg-[#132939] border border-white/15 hover:border-[#1DF59C]/55 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
 
           <div className="min-w-0">
-            <div className="text-[10px] sm:text-[11px] font-mono-tabular font-bold uppercase tracking-wider text-slate-300">
-              SEASON {divisionState.seasonNumber} ENDS IN: {seasonDaysRemaining} DAYS
+            <div className="text-[10px] font-mono-tabular font-bold uppercase tracking-wider text-[#1DF59C]">
+              SEASON {divisionState.seasonNumber} · ENDS IN {seasonDaysRemaining} DAYS
             </div>
             <div className="flex items-center gap-2">
-              <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wide text-white leading-none">
-                VS ATTACK
+              <h1 className="font-display text-2xl sm:text-3xl font-black italic uppercase tracking-wide text-white leading-none">
+                VS <span className="text-[#1DF59C]">ATTACK</span>
               </h1>
               <button
                 type="button"
                 onClick={() => setActiveModal('rules')}
                 aria-label="Division Rivals Rules and Formulas"
-                className="w-6 h-6 rounded-full bg-white/90 hover:bg-white text-[#0b1124] flex items-center justify-center cursor-pointer transition-transform hover:scale-105 shrink-0"
+                className="w-6 h-6 bg-[#1DF59C] hover:bg-[#C8FF29] text-[#03120B] flex items-center justify-center cursor-pointer transition-colors shrink-0"
               >
                 <Info className="w-3.5 h-3.5 stroke-[2.6]" />
               </button>
@@ -235,15 +220,15 @@ export const VsAttackLobbyView: React.FC<VsAttackLobbyViewProps> = ({
         </div>
 
         {/* Right: Currency + Ladder + Club + Home */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onOpenPacks}
-            className="h-9 px-3 rounded-full bg-black/50 hover:bg-black/70 border border-white/15 flex items-center gap-2 text-xs font-mono-tabular font-bold cursor-pointer"
+            className="h-9 px-3 bg-[#16101B] hover:bg-[#23182B] border border-rose-400/45 flex items-center gap-2 text-xs font-mono-tabular font-bold cursor-pointer whitespace-nowrap"
           >
             <Gem className="w-4 h-4 text-rose-400" />
             <span className="tabular-nums">{club.gems.toLocaleString()}</span>
-            <span className="w-4 h-4 rounded-full bg-white/15 flex items-center justify-center text-[11px]">
+            <span className="w-4 h-4 bg-white/12 flex items-center justify-center text-[11px]">
               +
             </span>
           </button>

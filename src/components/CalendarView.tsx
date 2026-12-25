@@ -1,23 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Award,
   Calendar as CalendarIcon,
-  CheckCircle2,
+  Check,
   ChevronLeft,
-  Clock,
+  ChevronRight,
+  Coins,
+  Flame,
   Gem,
-  Lock,
-  Play,
+  Home,
+  Info,
+  Package,
+  ShoppingCart,
   Sparkles,
-  Trophy,
+  Target,
+  UserCheck,
 } from 'lucide-react';
 import {
   DAILY_LOGIN_REWARDS,
   getCaliforniaDateInfo,
   isCalendarTodayClaimed,
 } from '../game/clubStore';
-import { getLiveEventConfig, LEGENDS_SWITCH_DATE_KEY } from '../game/laLigaEvent';
-import { PLAYERS } from '../game/legends';
+import { getLiveEventConfig } from '../game/laLigaEvent';
 import { ClubState } from '../game/types';
 
 interface CalendarViewProps {
@@ -28,7 +31,20 @@ interface CalendarViewProps {
   onBack: () => void;
 }
 
-const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
+const MONTH_NAMES = [
+  'JANUARY',
+  'FEBRUARY',
+  'MARCH',
+  'APRIL',
+  'MAY',
+  'JUNE',
+  'JULY',
+  'AUGUST',
+  'SEPTEMBER',
+  'OCTOBER',
+  'NOVEMBER',
+  'DECEMBER',
+];
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
   club,
@@ -38,7 +54,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onBack,
 }) => {
   const [cal, setCal] = useState(() => getCaliforniaDateInfo());
-  const [selectedDay, setSelectedDay] = useState<number>(() => getCaliforniaDateInfo().day);
+  const [monthOffset, setMonthOffset] = useState(0);
   const [justClaimedAmount, setJustClaimedAmount] = useState<number | null>(null);
 
   useEffect(() => {
@@ -46,7 +62,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       const next = getCaliforniaDateInfo();
       setCal((prev) => {
         if (prev.dateKey !== next.dateKey) {
-          setSelectedDay(next.day);
           setJustClaimedAmount(null);
         }
         return next;
@@ -58,10 +73,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const liveEvent = getLiveEventConfig(cal.dateKey);
   const todayReward = DAILY_LOGIN_REWARDS[cal.day - 1] ?? 10000;
   const todayClaimed = isCalendarTodayClaimed(club, cal);
-  const selectedReward = DAILY_LOGIN_REWARDS[selectedDay - 1] ?? 3000;
-  const monthPrefix = `${cal.year}-${String(cal.monthIndex + 1).padStart(2, '0')}`;
-  const selectedDateKey = `${monthPrefix}-${String(selectedDay).padStart(2, '0')}`;
-  const selectedClaimed = Boolean(club.claimedLoginDateKeys?.includes(selectedDateKey));
+
+  const viewDate = new Date(cal.year, cal.monthIndex + monthOffset, 1);
+  const viewYear = viewDate.getFullYear();
+  const viewMonthIdx = viewDate.getMonth();
+  const viewDaysInMonth = new Date(viewYear, viewMonthIdx + 1, 0).getDate();
+  const viewFirstWeekday = viewDate.getDay();
+  const monthPrefix = `${viewYear}-${String(viewMonthIdx + 1).padStart(2, '0')}`;
+  const isCurrentMonth = monthOffset === 0;
+
+  const totalClaimed = Math.max(
+    club.claimedLoginDateKeys?.length ?? 0,
+    club.claimedLoginDays?.length ?? 0,
+  );
+  const streakCount = Math.max(totalClaimed, todayClaimed ? 1 : 0);
+  const streakProgressPct = Math.min(100, Math.round(((streakCount % 4) / 3) * 100) || (streakCount > 0 ? 100 : 12));
 
   const handleClaimToday = () => {
     const earned = onClaimLoginReward(cal.day);
@@ -70,375 +96,326 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
   };
 
+  const renderTileVisual = (day: number) => {
+    const reward = DAILY_LOGIN_REWARDS[day - 1] ?? 5000;
+    const isTodayTile = isCurrentMonth && day === cal.day;
+
+    return (
+      <div className="flex flex-col items-center justify-center my-auto">
+        <img
+          src="/icons/fc/gems.png"
+          alt="Gems"
+          referrerPolicy="no-referrer"
+          className={`object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)] ${
+            isTodayTile ? 'w-7 h-7 sm:w-8 sm:h-8 scale-105' : 'w-6 h-6 sm:w-7 sm:h-7'
+          }`}
+        />
+        <span
+          className={`font-mono-tabular text-[9px] sm:text-[10px] font-extrabold mt-0.5 leading-none tabular-nums ${
+            isTodayTile ? 'text-[#25F497]' : 'text-white'
+          }`}
+        >
+          x{reward.toLocaleString()}
+        </span>
+      </div>
+    );
+  };
+
   return (
-    <div className="pointer-events-auto flex-1 min-h-0 flex flex-col gap-3 px-4 sm:px-6 lg:px-8 py-3 overflow-y-auto bg-[#F4F7FB]">
-      {/* Top Action Strip: Bright Sapphire + Sky Gradient Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#174BA0] via-[#1565B8] to-[#0E8388] border border-white/25 px-4 py-3 shadow-lg">
-        <div className="flex items-center gap-3">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden select-none text-white bg-[#0B2313]">
+      {/* Authentic Dark Pitch Turf Backdrop + Diagonal Chalk Line */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10"
+        style={{
+          background:
+            'radial-gradient(ellipse at 32% 45%, rgba(45,115,52,0.72) 0%, rgba(18,52,25,0.92) 55%, rgba(6,16,10,0.98) 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10 opacity-30"
+        style={{
+          backgroundImage:
+            'repeating-linear-gradient(125deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 34px, transparent 34px, transparent 68px)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -top-10 -left-10 w-[52%] h-[180%] border-r-[8px] border-white/25 rotate-[34deg] origin-top"
+      />
+
+      {/* TOP BAR */}
+      <header className="relative z-20 flex items-center justify-between gap-3 px-4 sm:px-6 pt-3 pb-2 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            aria-label="Back to Home"
+            className="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 border border-white/20 flex items-center justify-center text-white cursor-pointer transition shrink-0"
           >
-            <ChevronLeft className="w-4 h-4" />
-            Home
+            <ChevronLeft className="w-5 h-5" />
           </button>
-          <div>
-            <div className="flex items-center gap-2">
-              <CalendarIcon className="w-5 h-5 text-[#FDE047]" />
-              <h2 className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wide text-white leading-none">
-                {cal.monthName.toUpperCase()} {cal.year} CALENDAR
-              </h2>
-            </div>
-            <p className="text-[11px] font-mono-tabular uppercase tracking-wider text-sky-100 mt-0.5 flex flex-wrap items-center gap-1.5">
-              <Clock className="w-3 h-3 text-[#FDE047]" />
-              <span>
-                California Clock: {cal.monthShort} {cal.day}, {cal.year} · {cal.timeLabel} ({cal.zoneAbbr})
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Daily Login 2,000–10,000 Gems</span>
-            </p>
-          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-white leading-none truncate">
+            DAILY LOGIN REWARDS
+          </h1>
+          {justClaimedAmount && (
+            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1DF59C] text-[#03130D] font-mono-tabular text-[11px] font-black uppercase">
+              <Sparkles className="w-3 h-3" />+{justClaimedAmount.toLocaleString()} GEMS
+            </span>
+          )}
         </div>
 
-        {/* Daily Login Reward Claim Button */}
-        <div className="flex items-center gap-2.5">
-          {justClaimedAmount && (
-            <div className="px-3 py-1.5 rounded-lg bg-[#10B981] text-white font-mono-tabular text-xs font-extrabold uppercase shadow-sm whitespace-nowrap">
-              +{justClaimedAmount.toLocaleString()} Gems Claimed
-            </div>
-          )}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={todayClaimed}
-            onClick={handleClaimToday}
-            className={`min-h-[42px] px-4 py-2 rounded-xl font-display text-base font-extrabold uppercase tracking-wide flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
-              todayClaimed
-                ? 'bg-[#0E9F6E] border border-[#6EE7B7] text-white cursor-default shadow-sm'
-                : 'bg-gradient-to-r from-[#FDE047] via-[#FBBF24] to-[#FB923C] text-[#1C1202] hover:brightness-105 cursor-pointer shadow-[0_0_22px_rgba(253,224,71,0.45)]'
-            }`}
+            onClick={onOpenLaLigaDraft}
+            aria-label="Open Specials"
+            className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/60 border border-white/15 flex items-center justify-center text-white cursor-pointer"
           >
-            {todayClaimed ? (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                {cal.monthShort} {cal.day} Claimed ({todayReward.toLocaleString()} Gems)
-              </>
-            ) : (
-              <>
-                <Gem className="w-4 h-4" />
-                Claim {cal.monthShort} {cal.day}: +{todayReward.toLocaleString()} Gems
-              </>
-            )}
+            <ShoppingCart className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Home"
+            className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/60 border border-white/15 flex items-center justify-center text-white cursor-pointer"
+          >
+            <Home className="w-4 h-4" />
           </button>
         </div>
+      </header>
+
+      {/* Info Line */}
+      <div className="relative z-20 px-16 sm:px-24 -mt-1 pb-1.5 flex items-center gap-2 text-xs text-white/90 shrink-0">
+        <Info className="w-4 h-4 text-white fill-white/15 shrink-0" />
+        <span className="truncate">Log in every day to claim free daily Gems!</span>
+        <span className="hidden md:inline font-mono-tabular text-[10px] uppercase tracking-wider text-emerald-200/80">
+          · {MONTH_NAMES[viewMonthIdx]} {viewYear}
+        </span>
       </div>
 
-      {/* Main Content: 7-Column Vibrant Calendar (Left 7 cols) + Today's Ballon d'Or Event Panel (Right 5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-0">
-        {/* FULL MONTH CALENDAR */}
-        <section className="lg:col-span-7 rounded-2xl bg-gradient-to-br from-[#174691] via-[#155C9E] to-[#117386] border border-white/25 p-4 flex flex-col shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 pb-2.5 mb-3">
-            <span className="font-display text-lg font-extrabold uppercase tracking-wider text-white">
-              Monthly Login &amp; Event Schedule
+      {/* MAIN STAGE: Left Vertical Rail + Center 7-Col Calendar + Right Promo Card */}
+      <main className="relative z-10 flex-1 min-h-0 flex items-center gap-3 sm:gap-5 px-2.5 sm:px-5 pb-2 overflow-hidden">
+        {/* LEFT ICON RAIL */}
+        <aside className="hidden sm:flex flex-col gap-2.5 shrink-0 self-start pt-2">
+          <button
+            type="button"
+            onClick={onOpenLaLigaEvent}
+            className="w-[4.5rem] h-[4.5rem] rounded-xl bg-[#0F2433]/85 hover:bg-[#163348] border border-white/15 flex flex-col items-center justify-center gap-1 text-slate-200 cursor-pointer transition shadow-lg"
+          >
+            <Sparkles className="w-5 h-5 text-sky-300" />
+            <span className="font-mono-tabular text-[9px] font-bold uppercase tracking-wider text-center leading-tight">
+              {liveEvent.name}
             </span>
-            <div className="flex items-center gap-3 text-[11px] font-mono-tabular uppercase text-sky-100">
-              <span>
-                {cal.monthShort} {cal.day} Event Active
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#FDE047] font-bold">{cal.daysInMonth} Days</span>
-            </div>
-          </div>
+          </button>
 
-          {/* Weekday Header */}
-          <div className="grid grid-cols-7 gap-1.5 mb-1.5">
-            {WEEKDAYS.map((wd) => (
-              <div
-                key={wd}
-                className="text-center font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-sky-100/90 py-1 bg-white/10 rounded-md"
-              >
-                {wd}
-              </div>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={onOpenLaLigaEvent}
+            className="relative w-[4.5rem] h-[4.5rem] rounded-xl bg-[#0F2433]/85 hover:bg-[#163348] border border-white/15 flex flex-col items-center justify-center gap-1 text-slate-200 cursor-pointer transition shadow-lg"
+          >
+            <span className="absolute -top-1.5 -right-1 px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-500 to-orange-600 text-white font-mono-tabular text-[8px] font-black uppercase">
+              NEW
+            </span>
+            <svg viewBox="0 0 36 36" className="w-7 h-7 drop-shadow">
+              <defs>
+                <linearGradient id="calCone" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#F8FAFC" />
+                  <stop offset="100%" stopColor="#94A3B8" />
+                </linearGradient>
+              </defs>
+              <polygon points="18,4 28,28 8,28" fill="url(#calCone)" />
+              <rect x="6" y="27" width="24" height="4" rx="1.5" fill="#CBD5E1" />
+            </svg>
+            <span className="font-mono-tabular text-[9px] font-extrabold uppercase tracking-wider">
+              TASKS
+            </span>
+          </button>
 
-          {/* Dynamic California Month Grid aligned to firstWeekday */}
-          <div className="grid grid-cols-7 gap-1.5 flex-1">
-            {Array.from({ length: cal.firstWeekday }, (_, blankIdx) => (
-              <div key={`blank-${blankIdx}`} className="rounded-xl bg-white/5 min-h-[68px] sm:min-h-[78px]" />
+          <div className="w-[4.5rem] h-[4.5rem] rounded-xl bg-[#25F497] border-2 border-white/70 flex flex-col items-center justify-center gap-1 text-[#042415] shadow-[0_0_24px_rgba(37,244,151,0.45)]">
+            <CalendarIcon className="w-5 h-5" />
+            <span className="font-mono-tabular text-[9px] font-black uppercase tracking-wider">
+              LOGIN
+            </span>
+          </div>
+        </aside>
+
+        {/* CENTER: 7-Column Staggered Dark Daily Calendar Grid + NEXT MONTH pill */}
+        <section className="flex-1 min-w-0 h-full flex flex-col items-center justify-center gap-2.5 overflow-y-auto no-scrollbar">
+          <div className="w-full max-w-[46rem] grid grid-cols-7 gap-1 sm:gap-1.5">
+            {Array.from({ length: viewFirstWeekday }, (_, idx) => (
+              <div key={`pad-${idx}`} />
             ))}
-            {Array.from({ length: cal.daysInMonth }, (_, idx) => {
+
+            {Array.from({ length: viewDaysInMonth }, (_, idx) => {
               const day = idx + 1;
-              const reward = DAILY_LOGIN_REWARDS[idx] ?? 5000;
-              const isToday = day === cal.day;
-              const isEventDay = day === cal.day;
-              const isPast = day < cal.day;
-              const isFuture = day > cal.day;
+              const isToday = isCurrentMonth && day === cal.day;
               const dayKey = `${monthPrefix}-${String(day).padStart(2, '0')}`;
               const isClaimed = Boolean(club.claimedLoginDateKeys?.includes(dayKey));
-              const isSelected = selectedDay === day;
 
               return (
                 <button
                   key={day}
                   type="button"
                   onClick={() => {
-                    setSelectedDay(day);
                     if (isToday && !isClaimed) {
                       handleClaimToday();
                     }
                   }}
-                  className={`relative rounded-xl p-1.5 sm:p-2 flex flex-col justify-between text-left transition-all border min-h-[68px] sm:min-h-[78px] cursor-pointer ${
-                    isEventDay
-                      ? 'bg-gradient-to-br from-[#FDE047] via-[#F59E0B] to-[#EA580C] border-white text-[#1B1002] shadow-[0_0_24px_rgba(253,224,71,0.5)]'
-                      : isSelected
-                      ? 'bg-gradient-to-br from-[#38BDF8] to-[#0284C7] border-white text-white shadow-md'
-                      : isPast
-                      ? 'bg-gradient-to-br from-[#2356A8] to-[#1D4ED8] border-[#93C5FD]/40 text-white hover:brightness-110'
-                      : 'bg-gradient-to-br from-[#0F8B8D] to-[#059669] border-[#6EE7B7]/50 text-white hover:brightness-110'
+                  className={`relative aspect-[1/0.86] min-h-[3.2rem] sm:min-h-[3.85rem] rounded-md p-1 flex flex-col justify-between text-left transition-all border ${
+                    isToday && !isClaimed
+                      ? 'bg-[#09181F]/92 border-[#25F497] ring-2 ring-[#25F497]/70 cursor-pointer shadow-[0_0_16px_rgba(37,244,151,0.45)] hover:scale-[1.04]'
+                      : isToday && isClaimed
+                      ? 'bg-[#081A16]/90 border-[#25F497]/75 cursor-default'
+                      : 'bg-[#081116]/82 border-white/12 cursor-default'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1 w-full">
-                    <span
-                      className={`font-display text-sm sm:text-base font-extrabold leading-none tabular-nums ${
-                        isEventDay ? 'text-[#1B1002]' : 'text-white'
-                      }`}
-                    >
-                      {day}
+                  <div className="flex items-start justify-between w-full leading-none">
+                    <span className="font-mono-tabular text-[9px] sm:text-[10px] font-bold text-white/85 tabular-nums">
+                      {String(day).padStart(2, '0')}
                     </span>
-                    {isToday ? (
-                      <span className="px-1.5 py-0.5 rounded bg-[#1B1002] text-[#FDE047] font-mono-tabular text-[8px] font-extrabold leading-none uppercase">
-                        TODAY
+                    {isClaimed && (
+                      <span className="w-3.5 h-3.5 rounded-full bg-[#25F497] text-[#032415] flex items-center justify-center shrink-0">
+                        <Check className="w-2.5 h-2.5 stroke-[3.5]" />
                       </span>
-                    ) : isClaimed ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#A7F3D0] shrink-0" />
-                    ) : isFuture ? (
-                      <Lock className="w-3 h-3 text-emerald-100/80 shrink-0" />
-                    ) : null}
+                    )}
                   </div>
 
-                  {/* Live Event Badge (LA LIGA today, LEGENDS starting Dec 16) */}
-                  {isEventDay ? (
-                    <div
-                      className={`my-0.5 px-1 py-0.5 rounded font-mono-tabular text-[8px] font-extrabold uppercase tracking-tight leading-tight truncate ${
-                        liveEvent.isLegends
-                          ? 'bg-[#F5D27A] text-[#1C1202]'
-                          : 'bg-[#FF4B44] text-white'
-                      }`}
-                    >
-                      {liveEvent.name}
-                    </div>
-                  ) : dayKey === LEGENDS_SWITCH_DATE_KEY ? (
-                    <div className="my-0.5 px-1 py-0.5 rounded bg-[#F5D27A]/90 text-[#1C1202] font-mono-tabular text-[8px] font-extrabold uppercase tracking-tight leading-tight truncate">
-                      LEGENDS!
-                    </div>
-                  ) : null}
-
-                  {/* Daily Login Reward Gems (2,000 - 10,000) */}
-                  <div className="flex items-center gap-1 mt-auto">
-                    <Gem
-                      className={`w-3 h-3 shrink-0 ${
-                        isEventDay ? 'text-[#B91C1C]' : 'text-[#FDE047]'
-                      }`}
-                    />
-                    <span
-                      className={`font-mono-tabular text-[10px] font-extrabold truncate tabular-nums ${
-                        isEventDay ? 'text-[#1B1002]' : 'text-white'
-                      }`}
-                    >
-                      {(reward / 1000).toFixed(reward % 1000 === 0 ? 0 : 1)}K
-                    </span>
-                  </div>
+                  {renderTileVisual(day)}
                 </button>
               );
             })}
           </div>
 
-          {/* Selected Day Inspector Bar */}
-          <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-white/15 border border-white/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-base font-extrabold uppercase text-white">
-                {cal.monthShort} {selectedDay}, {cal.year}
-              </span>
-              <span className="text-sky-100" aria-hidden="true">·</span>
-              <span className="font-mono-tabular text-[#FDE047] font-extrabold tabular-nums">
-                Daily Login Reward: {selectedReward.toLocaleString()} Gems
-              </span>
-            </div>
-            <div className="font-mono-tabular text-[11px] uppercase">
-              {selectedDay === cal.day ? (
-                selectedClaimed ? (
-                  <span className="text-[#A7F3D0] font-extrabold">Claimed Today · LA LIGA Live Active</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleClaimToday}
-                    className="px-3 py-1 rounded-lg bg-[#FDE047] text-[#1B1002] font-extrabold cursor-pointer whitespace-nowrap"
-                  >
-                    Claim Now
-                  </button>
-                )
-              ) : selectedDay < cal.day ? (
-                <span className="text-sky-100">Past Day ({cal.zoneAbbr})</span>
-              ) : (
-                <span className="text-emerald-100">
-                  Unlocks {cal.monthShort} {selectedDay} ({cal.zoneAbbr})
-                </span>
-              )}
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setMonthOffset((m) => (m === 0 ? 1 : 0))}
+            className="min-h-[36px] px-7 py-1.5 rounded-full bg-[#3A4D65]/80 hover:bg-[#49617E] border border-white/35 text-white font-display text-sm sm:text-base font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition shadow-lg"
+          >
+            <span>{monthOffset === 0 ? 'NEXT MONTH' : 'CURRENT MONTH'}</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </section>
 
-        {/* RIGHT: LIVE EVENT (LA LIGA Today -> LEGENDS Tomorrow) */}
-        <section
-          className={`lg:col-span-5 rounded-2xl border p-5 flex flex-col justify-between gap-4 relative overflow-hidden shadow-xl ${
-            liveEvent.isLegends
-              ? 'bg-gradient-to-br from-[#291B07] via-[#1B1308] to-[#0E1729] border-[#F5D27A]/75'
-              : 'bg-gradient-to-br from-[#2B0C15] via-[#1C0E18] to-[#0E1729] border-[#FF4B44]/75'
-          }`}
-        >
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute -right-14 -top-14 w-56 h-56 rounded-full blur-3xl ${
-              liveEvent.isLegends ? 'bg-[#F5D27A]/25' : 'bg-[#FF4B44]/30'
-            }`}
-          />
+        {/* RIGHT: SPECIALS, AND MORE! Card */}
+        <aside className="hidden lg:flex w-[14.5rem] shrink-0 flex-col gap-3 items-center">
+          <div className="w-full rounded-xl overflow-hidden border border-[#25F497]/75 bg-gradient-to-b from-[#071A1C]/92 via-[#0A1F18]/92 to-[#051210]/95 shadow-[0_18px_40px_rgba(0,0,0,0.6)] p-3.5 flex flex-col items-center gap-3 relative">
+            <div className="self-end w-7 h-7 rounded-md bg-gradient-to-br from-amber-300 to-yellow-500 text-[#1C1202] flex items-center justify-center shadow">
+              <ShoppingCart className="w-4 h-4" />
+            </div>
 
-          <div className="relative">
+            <div className="relative w-full h-36 flex flex-col items-center justify-center gap-2">
+              <img
+                src="/icons/fc/gems.png"
+                alt="Daily Gems"
+                referrerPolicy="no-referrer"
+                className="w-24 h-24 object-contain drop-shadow-[0_12px_24px_rgba(244,63,94,0.55)]"
+              />
+              <span className="px-3 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/50 font-mono-tabular text-xs font-black text-rose-200 tabular-nums">
+                +{todayReward.toLocaleString()} GEMS
+              </span>
+            </div>
+
+            <div className="font-display text-sm font-black uppercase tracking-wider text-white text-center">
+              DAILY GEMS
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenLaLigaDraft}
+            className="w-full min-h-[42px] rounded-full bg-gradient-to-r from-[#25F497] to-[#2DD4BF] hover:brightness-105 text-[#031F16] font-display text-sm font-black uppercase tracking-wider cursor-pointer shadow-lg transition"
+          >
+            EXPLORE NOW
+          </button>
+        </aside>
+      </main>
+
+      {/* BOTTOM STREAK BAR */}
+      <footer className="relative z-20 px-4 sm:px-8 py-2.5 bg-gradient-to-r from-[#0B1218]/95 via-[#121D24]/92 to-[#0B1218]/95 border-t border-white/15 shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
+        {/* Streak Shield Badge */}
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-col items-center">
+            <span className="font-display text-xs font-black uppercase tracking-wider text-white leading-none mb-1">
+              STREAK
+            </span>
             <div
-              className={`flex items-center gap-2 text-[11px] font-mono-tabular font-extrabold uppercase tracking-wider ${
-                liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
-              }`}
+              className="w-11 h-12 bg-gradient-to-b from-[#6D28D9] via-[#4C1D95] to-[#2E1065] border-2 border-[#FACC15] flex flex-col items-center justify-center shadow-lg"
+              style={{ clipPath: 'polygon(0% 0%, 100% 0%, 100% 72%, 50% 100%, 0% 72%)' }}
             >
-              <Trophy className="w-4 h-4" />
-              <span>
-                {liveEvent.isLegends
-                  ? 'NEW LIVE EVENT · PES 3D Icons Active'
-                  : 'Switches to LEGENDS Tomorrow (Dec 16)'}
+              <span className="font-display text-xl font-black text-white leading-none tabular-nums">
+                {streakCount}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-white">California Live</span>
-            </div>
-
-            <h3 className="font-display text-3xl sm:text-4xl font-extrabold uppercase tracking-tight text-white mt-2 leading-[0.95]">
-              {liveEvent.name}{' '}
-              <span className={liveEvent.isLegends ? 'text-[#F5D27A]' : 'text-[#FF4B44]'}>
-                LIVE EVENT
-              </span>
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-200 mt-2 leading-relaxed">
-              {liveEvent.isLegends ? (
-                <>
-                  The <strong className="text-[#FFE28A]">LEGENDS PES 3D Icons Tour</strong> is live! Earn{' '}
-                  <strong className="text-[#6EE7B7]">Rank Up Points, Gems &amp; Shards</strong> and pack upgraded 122–124 Icon Legends.
-                </>
-              ) : (
-                <>
-                  Play today&apos;s <strong className="text-[#6EE7B7]">LA LIGA Daily Challenges</strong> before the event transforms into{' '}
-                  <strong className="text-[#FDE047]">LEGENDS (PES 3D Icons)</strong> tomorrow!
-                </>
-              )}
-            </p>
-
-            {/* Daily Challenges Payout */}
-            <div className="mt-4 p-3.5 rounded-xl bg-gradient-to-r from-[#FF4B44]/25 to-[#10B981]/25 border border-white/20 flex items-center justify-between">
-              <div>
-                <div className="text-[10px] font-mono-tabular uppercase tracking-widest text-[#FECACA] font-bold">
-                  Daily Tour Payout
-                </div>
-                <div className="font-display text-2xl font-extrabold uppercase text-white mt-0.5 tabular-nums">
-                  {liveEvent.isLegends ? '+2,850 RANK PTS / DAY' : '+2,550 RANK PTS / DAY'}
-                </div>
-                <div className="text-[11px] text-slate-200">
-                  Play daily free claims, Free Kick Targets &amp; 3v3 showcase matches
-                </div>
-              </div>
-              <div
-                className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-md ${
-                  liveEvent.isLegends ? 'bg-[#F5D27A] text-[#1C1202]' : 'bg-[#FF4B44] text-white'
-                }`}
-              >
-                <Trophy className="w-6 h-6" />
-              </div>
-            </div>
-
-            {/* Featured Headliners */}
-            <div className="mt-3 p-3.5 rounded-xl bg-white/10 border border-white/20">
-              <div
-                className={`flex items-center justify-between text-[11px] font-mono-tabular uppercase tracking-wider mb-2.5 font-bold ${
-                  liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
-                }`}
-              >
-                <span className="flex items-center gap-1">
-                  <Award className="w-3.5 h-3.5" />
-                  {liveEvent.isLegends ? 'PES 3D Legends Icons' : 'La Liga Featured Icons'}
-                </span>
-                <span className="text-white">Live Boosts</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {liveEvent.aTierIds.slice(0, 3).map((id) => {
-                  const p = PLAYERS[id];
-                  if (!p) return null;
-                  return (
-                    <div
-                      key={id}
-                      className={`rounded-xl border p-2 flex flex-col items-center text-center shadow-sm ${
-                        liveEvent.isLegends
-                          ? 'bg-gradient-to-b from-[#2A1D08] to-[#111827] border-[#F5D27A]/60'
-                          : 'bg-gradient-to-b from-[#2A0E17] to-[#111827] border-[#FF4B44]/60'
-                      }`}
-                    >
-                      <img
-                        src={p.photoUrl}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className={`w-12 h-12 rounded-full object-cover object-top border-2 ${
-                          liveEvent.isLegends ? 'border-[#F5D27A]' : 'border-[#FF4B44]'
-                        }`}
-                      />
-                      <div className="font-display text-sm font-extrabold uppercase text-white mt-1.5 leading-tight truncate w-full">
-                        {p.shirtName}
-                      </div>
-                      <div
-                        className={`text-[10px] font-mono-tabular font-extrabold tabular-nums ${
-                          liveEvent.isLegends ? 'text-[#FFE28A]' : 'text-[#FF7A75]'
-                        }`}
-                      >
-                        {p.clubTag} · {p.ovr}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400 -mt-0.5" />
             </div>
           </div>
+        </div>
 
-          {/* Primary Actions: Open Event & Open Draft */}
-          <div className="relative flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenLaLigaEvent}
-              className={`min-h-[50px] w-full px-5 py-3 rounded-xl font-display text-xl font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer hover:brightness-110 shadow-xl whitespace-nowrap ${
-                liveEvent.isLegends
-                  ? 'bg-gradient-to-r from-[#FFF1B8] via-[#F5D27A] to-[#D99B26] text-[#1C1202]'
-                  : 'bg-gradient-to-r from-[#FF4B44] via-[#EF4444] to-[#E11D48] text-white'
-              }`}
-            >
-              <Play className="w-5 h-5 fill-current" />
-              Open {liveEvent.name} Daily Challenges
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenLaLigaDraft}
-              className="min-h-[46px] w-full px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#F59E0B] hover:brightness-105 text-[#1B1002] font-display text-lg font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-md whitespace-nowrap"
-            >
-              <Sparkles className="w-4 h-4" />
-              Open {liveEvent.name} Draft
-            </button>
+        {/* Golden Streak Progress Track */}
+        <div className="flex-1 min-w-[200px] max-w-2xl flex flex-col gap-1.5">
+          <div className="text-[11px] font-semibold text-slate-200 flex items-center justify-between gap-2">
+            <span>Keep the streak going to earn more rewards!</span>
+            <span className="font-mono-tabular text-[10px] text-[#25F497] font-bold">
+              {cal.monthShort} {cal.day}: +{todayReward.toLocaleString()} GEMS
+            </span>
           </div>
-        </section>
-      </div>
+          <div className="relative h-2 rounded-full bg-white/15 flex items-center">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#FACC15] via-[#FDE047] to-[#F59E0B] transition-all duration-300"
+              style={{ width: `${streakProgressPct}%` }}
+            />
+            {[33, 66, 98].map((pos, idx) => {
+              const reached = streakProgressPct >= pos - 2;
+              return (
+                <div
+                  key={pos}
+                  style={{ left: `${pos}%` }}
+                  className="absolute -translate-x-1/2 flex flex-col items-center"
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full flex items-center justify-center border-2 ${
+                      idx === 0 && reached
+                        ? 'bg-orange-500 border-yellow-200 text-white shadow-[0_0_10px_rgba(251,146,60,0.8)]'
+                        : reached
+                        ? 'bg-[#FACC15] border-white text-[#1C1202]'
+                        : 'bg-[#0F172A] border-white/30 text-white/50'
+                    }`}
+                  >
+                    {idx === 0 ? (
+                      <Flame className="w-3 h-3 fill-current" />
+                    ) : idx === 2 ? (
+                      <img src="/icons/fc/gems.png" alt="" referrerPolicy="no-referrer" className="w-4 h-4 object-contain" />
+                    ) : null}
+                  </div>
+                  <span className="font-mono-tabular text-[9px] font-bold text-slate-300 mt-1">
+                    {idx + 1}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Instant Claim Today Action */}
+        <div className="shrink-0">
+          {todayClaimed ? (
+            <div className="px-4 py-2 rounded-full bg-[#09281D] border border-[#25F497]/60 text-[#25F497] font-display text-sm font-black uppercase tracking-wider flex items-center gap-1.5">
+              <Check className="w-4 h-4 stroke-[3]" />
+              Claimed Today
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleClaimToday}
+              className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#25F497] to-[#2DD4BF] hover:brightness-105 text-[#031F16] font-display text-sm sm:text-base font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(37,244,151,0.45)]"
+            >
+              <img src="/icons/fc/gems.png" alt="" referrerPolicy="no-referrer" className="w-5 h-5 object-contain" />
+              Claim +{todayReward.toLocaleString()}
+            </button>
+          )}
+        </div>
+      </footer>
     </div>
   );
 };

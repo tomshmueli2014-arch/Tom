@@ -83,11 +83,14 @@ export const PlayerPreview3D: React.FC<PlayerPreview3DProps> = ({
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
+    let contextLostFlag = false;
     const handleContextLost = (e: Event) => {
       e.preventDefault();
+      contextLostFlag = true;
       setContextLost(true);
     };
     const handleContextRestored = () => {
+      contextLostFlag = false;
       setContextLost(false);
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
@@ -241,9 +244,13 @@ export const PlayerPreview3D: React.FC<PlayerPreview3DProps> = ({
     let rafId = 0;
     let softTimeoutId = 0;
     let prev = performance.now();
+    let appHidden = typeof document !== 'undefined' && document.hidden;
     const camLookCur = new THREE.Vector3(0, 0.96, 0);
     const tick = (now: number) => {
-      if (disposed) return;
+      if (disposed || appHidden) {
+        rafId = 0;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
       prev = now;
 
@@ -270,7 +277,9 @@ export const PlayerPreview3D: React.FC<PlayerPreview3DProps> = ({
         rigRef.current.joints.root.rotation.y = yawCurrentRef.current;
         rigRef.current.updateAnimation(dt, 0, 'idle');
       }
-      renderer.render(scene, camera);
+      if (!contextLostFlag) {
+        renderer.render(scene, camera);
+      }
 
       if (isSoftwareGl) {
         softTimeoutId = window.setTimeout(() => {
@@ -280,7 +289,30 @@ export const PlayerPreview3D: React.FC<PlayerPreview3DProps> = ({
         rafId = requestAnimationFrame(tick);
       }
     };
-    rafId = requestAnimationFrame(tick);
+    const handleVisibility = () => {
+      const nextHidden = typeof document !== 'undefined' && document.hidden;
+      if (nextHidden === appHidden) return;
+      appHidden = nextHidden;
+      if (appHidden) {
+        cancelAnimationFrame(rafId);
+        clearTimeout(softTimeoutId);
+        rafId = 0;
+      } else if (!disposed) {
+        prev = performance.now();
+        if (rafId === 0) rafId = requestAnimationFrame(tick);
+      }
+    };
+    const handlePageHide = () => {
+      appHidden = true;
+      cancelAnimationFrame(rafId);
+      clearTimeout(softTimeoutId);
+      rafId = 0;
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    if (!appHidden) {
+      rafId = requestAnimationFrame(tick);
+    }
 
     return () => {
       disposed = true;
@@ -289,6 +321,8 @@ export const PlayerPreview3D: React.FC<PlayerPreview3DProps> = ({
       clearTimeout(softTimeoutId);
       if (resizeRafId) cancelAnimationFrame(resizeRafId);
       ro.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       plinthGeo.dispose();

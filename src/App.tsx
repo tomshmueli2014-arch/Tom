@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { AnimatePresence } from 'motion/react';
 import { CareerModeView } from './components/CareerModeView';
+import { OpenWorldCareerView } from './components/OpenWorldCareerView';
 import { FriendMatchModal } from './components/FriendMatchModal';
 import { IntroSplashScreen } from './components/IntroSplashScreen';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -26,6 +27,7 @@ import {
   saveSelectedStar,
 } from './game/autosaveStore';
 import {
+  adjustCareerBankBalance,
   buildCareerMatchPayload,
   buildCareerPlayerProfile,
   CareerPlayerConfig,
@@ -202,6 +204,7 @@ export default function App() {
     mpClientRef.current = new MultiplayerClient();
   }
   const lastMatchConfigRef = useRef<MatchConfig | null>(null);
+  const pendingMatchConfigRef = useRef<MatchConfig | null>(null);
   const wasCareerSessionRef = useRef<boolean>(false);
   const wasVsAttackSessionRef = useRef<boolean>(false);
   const activeLaLigaChallengeRef = useRef<string | null>(null);
@@ -210,6 +213,7 @@ export default function App() {
   const [career, setCareer] = useState<CareerState>(() => loadCareerState());
   const [divisionState, setDivisionState] = useState<DivisionRivalsState>(() => loadDivisionState());
   const [inCareerHub, setInCareerHub] = useState(false);
+  const [inCareerSettingsOverlay, setInCareerSettingsOverlay] = useState(false);
   const [inVsAttackLobby, setInVsAttackLobby] = useState(false);
   const [menuDefaultSection, setMenuDefaultSection] = useState<MenuSection>('play');
   const [vsAttackSquadSource, setVsAttackSquadSource] = useState<SquadSource>('legends');
@@ -268,7 +272,9 @@ export default function App() {
       if (!active) return;
       idbReadyRef.current = true;
       if (!recovered) {
-        void mirrorBundleToIndexedDb(getCurrentBundle()).then(setAutosaveMeta);
+        void mirrorBundleToIndexedDb(getCurrentBundle())
+          .then(setAutosaveMeta)
+          .catch(() => {});
         return;
       }
       const nextBundle: FullLocalBundle = {
@@ -290,7 +296,11 @@ export default function App() {
         setSelectedStar(nextBundle.selectedStar);
         engineRef.current?.setSelectedShowcaseStar(nextBundle.selectedStar);
       }
-      void mirrorBundleToIndexedDb(nextBundle).then(setAutosaveMeta);
+      void mirrorBundleToIndexedDb(nextBundle)
+        .then(setAutosaveMeta)
+        .catch(() => {});
+    }).catch(() => {
+      if (active) idbReadyRef.current = true;
     });
     return () => {
       active = false;
@@ -343,7 +353,9 @@ export default function App() {
       settings: settingsRef.current,
       selectedStar,
     };
-    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    void mirrorBundleToIndexedDb(bundle)
+      .then(setAutosaveMeta)
+      .catch(() => {});
     cloudAutosave.scheduleSave(cloudUserRef.current, 'club', bundle);
   }, [club, selectedStar]);
 
@@ -357,7 +369,9 @@ export default function App() {
       settings: settingsRef.current,
       selectedStar: selectedStarRef.current,
     };
-    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    void mirrorBundleToIndexedDb(bundle)
+      .then(setAutosaveMeta)
+      .catch(() => {});
     cloudAutosave.scheduleSave(cloudUserRef.current, 'career', bundle);
   }, [career]);
 
@@ -371,7 +385,9 @@ export default function App() {
       settings: settingsRef.current,
       selectedStar: selectedStarRef.current,
     };
-    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    void mirrorBundleToIndexedDb(bundle)
+      .then(setAutosaveMeta)
+      .catch(() => {});
     cloudAutosave.scheduleSave(cloudUserRef.current, 'division', bundle);
   }, [divisionState]);
 
@@ -385,7 +401,9 @@ export default function App() {
       settings,
       selectedStar: selectedStarRef.current,
     };
-    void mirrorBundleToIndexedDb(bundle).then(setAutosaveMeta);
+    void mirrorBundleToIndexedDb(bundle)
+      .then(setAutosaveMeta)
+      .catch(() => {});
     cloudAutosave.scheduleSave(cloudUserRef.current, 'settings', bundle);
   }, [settings]);
 
@@ -399,7 +417,7 @@ export default function App() {
       saveDivisionState(bundle.divisionState);
       saveUserSettings(bundle.settings);
       saveSelectedStar(bundle.selectedStar);
-      void cloudAutosave.flushAllNow(cloudUserRef.current, bundle, false);
+      void cloudAutosave.flushAllNow(cloudUserRef.current, bundle, false).catch(() => {});
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushSync();
@@ -467,14 +485,15 @@ export default function App() {
       // Daily checkpoint roll-over if midnight PT passes while open
       const cal = getCaliforniaDateInfo();
       const meta = loadDailyAutosaveMeta();
-      if (meta.lastSavedDateKey !== cal.dateKey) {
+      if (meta.lastSavedDateKey !== cal.dateKey && !cloudAutosave.isCooldownActive()) {
         void cloudAutosave
           .flushAllNow(cloudUserRef.current, getCurrentBundle(), true)
-          .then(() => setAutosaveMeta(loadDailyAutosaveMeta()));
+          .then(() => setAutosaveMeta(loadDailyAutosaveMeta()))
+          .catch(() => {});
       }
     };
     runSync();
-    const id = window.setInterval(runSync, 30000);
+    const id = window.setInterval(runSync, 120000);
     return () => window.clearInterval(id);
   }, [getCurrentBundle]);
 
@@ -518,7 +537,11 @@ export default function App() {
     };
   }, []);
 
+  // Strictly ONE live WebGL2 context in the entire tab: unmount SoccerEngine while Open World Career is active!
+  const openWorldActive = inCareerHub && hud.mode === 'menu';
+
   useEffect(() => {
+    if (openWorldActive) return;
     const el = canvasMountRef.current;
     if (!el) return;
 
@@ -631,11 +654,18 @@ export default function App() {
     engine.setSwipeCurveSensitivity(initSettings.swipeCurveSensitivity);
     engine.setClubPreviewKit(loadClubState().teamKitId || 'club_cobalt');
 
+    const pending = pendingMatchConfigRef.current;
+    if (pending) {
+      pendingMatchConfigRef.current = null;
+      lastMatchConfigRef.current = pending;
+      engine.startMatch(pending);
+    }
+
     return () => {
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [openWorldActive]);
 
   const handleOpenDraft = (
     count: 1 | 10,
@@ -1027,7 +1057,11 @@ export default function App() {
           : config.customProfiles,
     };
     lastMatchConfigRef.current = mergedConfig;
-    engineRef.current?.startMatch(mergedConfig);
+    if (engineRef.current) {
+      engineRef.current.startMatch(mergedConfig);
+    } else {
+      pendingMatchConfigRef.current = mergedConfig;
+    }
   };
 
   const handleLaunchLaLigaSkill = (challengeId: string, drill: PracticeDrill) => {
@@ -1345,71 +1379,104 @@ export default function App() {
 
       {hud.mode === 'menu' ? (
         inCareerHub ? (
-          <CareerModeView
-            career={career}
-            onEditPlayer={() => setCareerCreatorMode('edit')}
-            onPlayMatch={handleLaunchCareerMatch}
-            onQuickSimMatch={() => {
-              const res = simulateCareerMatch(career);
-              setCareer(res.nextState);
-              engineRef.current?.playRewardChime();
-              return {
-                scoreline: res.scoreline,
-                playerGoals: res.playerGoals,
-                playerAssists: res.playerAssists,
-                won: res.won,
-              };
-            }}
-            onUnlockGrowthNode={(nodeId) => {
-              const res = unlockGrowthNode(career, nodeId);
-              if (!res) return null;
-              setCareer(res.nextState);
-              engineRef.current?.playRewardChime();
-              return { summary: res.summary };
-            }}
-            onRunDrill={(drillId) => {
-              const res = runCareerTrainingDrill(career, drillId);
-              if (!res) return null;
-              setCareer(res.nextState);
-              engineRef.current?.playRewardChime();
-              return { summary: res.summary, injuredNotice: res.injuredNotice };
-            }}
-            onLaunchPracticeDrill={handleLaunchCareerPractice}
-            onResolveDilemma={(choice) => {
-              const res = resolveCareerDilemma(career, choice);
-              if (!res) return null;
-              setCareer(res.nextState);
-              engineRef.current?.playRewardChime();
-              return { summary: res.summary };
-            }}
-            onSetTargetClub={(clubId) => {
-              setCareer((prev) => setTargetTransferClub(prev, clubId));
-            }}
-            onNegotiateOffer={(offerId, proposedWage, proposedRole: SquadRole, requestedClauseM) => {
-              const res = negotiateTransferOffer(
-                career,
-                offerId,
-                proposedWage,
-                proposedRole,
-                requestedClauseM,
-              );
-              setCareer(res.nextState);
-              if (res.accepted) {
-                engineRef.current?.playRewardChime();
-              }
-              return { accepted: res.accepted, message: res.message };
-            }}
-            onUpdateSettings={(patch) => {
-              setCareer((prev) => updateCareerSettings(prev, patch));
-            }}
-            onResetCareer={() => {
-              const fresh = resetCareerState();
-              setCareer(fresh);
-              setInCareerHub(false);
-              setCareerCreatorMode('create');
-            }}
-            onBack={() => setInCareerHub(false)}
-          />
+          <>
+            <OpenWorldCareerView
+              career={career}
+              paused={inCareerSettingsOverlay || careerCreatorMode !== null}
+              onSpendCash={(amount) => {
+                if (careerRef.current.bankBalance < amount) return false;
+                setCareer((prev) => adjustCareerBankBalance(prev, -amount));
+                return true;
+              }}
+              onAddCash={(amount) => {
+                setCareer((prev) => adjustCareerBankBalance(prev, amount));
+              }}
+              onOpenCareerSettings={() => setInCareerSettingsOverlay(true)}
+              onLaunchStadiumMatch={() => {
+                setInCareerSettingsOverlay(false);
+                handleLaunchCareerMatch();
+              }}
+              onBackToMainMenu={() => {
+                setInCareerSettingsOverlay(false);
+                setInCareerHub(false);
+              }}
+            />
+            {inCareerSettingsOverlay && (
+              <CareerModeView
+                career={career}
+                backLabel="City"
+                onEditPlayer={() => setCareerCreatorMode('edit')}
+                onPlayMatch={() => {
+                  setInCareerSettingsOverlay(false);
+                  handleLaunchCareerMatch();
+                }}
+                onQuickSimMatch={() => {
+                  const res = simulateCareerMatch(career);
+                  setCareer(res.nextState);
+                  engineRef.current?.playRewardChime();
+                  return {
+                    scoreline: res.scoreline,
+                    playerGoals: res.playerGoals,
+                    playerAssists: res.playerAssists,
+                    won: res.won,
+                  };
+                }}
+                onUnlockGrowthNode={(nodeId) => {
+                  const res = unlockGrowthNode(career, nodeId);
+                  if (!res) return null;
+                  setCareer(res.nextState);
+                  engineRef.current?.playRewardChime();
+                  return { summary: res.summary };
+                }}
+                onRunDrill={(drillId) => {
+                  const res = runCareerTrainingDrill(career, drillId);
+                  if (!res) return null;
+                  setCareer(res.nextState);
+                  engineRef.current?.playRewardChime();
+                  return { summary: res.summary, injuredNotice: res.injuredNotice };
+                }}
+                onLaunchPracticeDrill={(drill) => {
+                  setInCareerSettingsOverlay(false);
+                  handleLaunchCareerPractice(drill);
+                }}
+                onResolveDilemma={(choice) => {
+                  const res = resolveCareerDilemma(career, choice);
+                  if (!res) return null;
+                  setCareer(res.nextState);
+                  engineRef.current?.playRewardChime();
+                  return { summary: res.summary };
+                }}
+                onSetTargetClub={(clubId) => {
+                  setCareer((prev) => setTargetTransferClub(prev, clubId));
+                }}
+                onNegotiateOffer={(offerId, proposedWage, proposedRole: SquadRole, requestedClauseM) => {
+                  const res = negotiateTransferOffer(
+                    career,
+                    offerId,
+                    proposedWage,
+                    proposedRole,
+                    requestedClauseM,
+                  );
+                  setCareer(res.nextState);
+                  if (res.accepted) {
+                    engineRef.current?.playRewardChime();
+                  }
+                  return { accepted: res.accepted, message: res.message };
+                }}
+                onUpdateSettings={(patch) => {
+                  setCareer((prev) => updateCareerSettings(prev, patch));
+                }}
+                onResetCareer={() => {
+                  const fresh = resetCareerState();
+                  setCareer(fresh);
+                  setInCareerSettingsOverlay(false);
+                  setInCareerHub(false);
+                  setCareerCreatorMode('create');
+                }}
+                onBack={() => setInCareerSettingsOverlay(false)}
+              />
+            )}
+          </>
         ) : inVsAttackLobby ? (
           <VsAttackLobbyView
             club={club}

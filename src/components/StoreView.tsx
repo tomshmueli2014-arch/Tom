@@ -101,47 +101,42 @@ export const StoreView: React.FC<StoreViewProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-20 pointer-events-auto flex flex-col overflow-hidden select-none"
-      style={{ background: 'var(--app-bg)', color: 'var(--app-text)' }}
+      className="fixed inset-0 z-20 pointer-events-auto flex flex-col overflow-hidden select-none fc-shell-bg text-white"
     >
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 fc-diagonal-slash" />
+
       {/* Top Bar */}
-      <header
-        className="relative z-20 flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b backdrop-blur-md shrink-0"
-        style={{ background: 'var(--app-surface)', borderColor: 'var(--app-border)' }}
-      >
+      <header className="relative z-20 flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-2.5 fc-header-bar shrink-0">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[38px] px-3 py-1.5 bg-[#0C1923] hover:bg-[#132939] border border-white/15 hover:border-[#1DF59C]/55 font-display text-xs font-black italic uppercase tracking-wider text-white flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
             Home
           </button>
 
           <div className="flex items-center gap-2.5">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shadow-lg shrink-0"
-              style={{ background: 'var(--app-accent)', color: 'var(--app-accent-fg)' }}
-            >
-              <ShoppingBag className="w-5 h-5" />
+            <div className="w-10 h-8 fc-crest-clip bg-gradient-to-br from-[#F5D27A] to-[#D97706] text-[#1C1202] flex items-center justify-center shadow-lg shrink-0">
+              <ShoppingBag className="w-4 h-4" />
             </div>
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wide leading-none">
-                FC STORE
+              <h1 className="font-display text-2xl sm:text-3xl font-black italic uppercase tracking-wide leading-none">
+                FC <span className="text-[#F5D27A]">STORE</span>
               </h1>
-              <p className="text-[11px] font-mono-tabular uppercase tracking-wider text-slate-300 mt-0.5">
-                Draft Vouchers · Rank Up Points · Direct Star Signings
+              <p className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-300/90 mt-0.5">
+                Draft Vouchers · Rank Up Points · Direct Signings
               </p>
             </div>
           </div>
         </div>
 
         {/* Currencies & Shortcuts */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-h-[38px] px-3 py-1 rounded-lg bg-[#052920] border border-[#10B981]/50 flex items-center gap-1.5">
-            <DraftVoucherIcon className="w-6 h-4 shrink-0" />
-            <span className="font-mono-tabular text-xs font-black text-[#6EE7B7] tabular-nums">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="min-h-[36px] px-2.5 py-1 bg-[#081A18] border border-[#1DF59C]/45 flex items-center gap-1.5 whitespace-nowrap">
+            <DraftVoucherIcon className="w-5 h-3.5 shrink-0" />
+            <span className="font-mono-tabular text-xs font-black text-[#1DF59C] tabular-nums">
               {vouchers}
             </span>
             <span className="hidden sm:inline font-mono-tabular text-[10px] font-bold uppercase text-emerald-200/80">
@@ -149,18 +144,18 @@ export const StoreView: React.FC<StoreViewProps> = ({
             </span>
           </div>
 
-          <div className="min-h-[38px] px-3 py-1 rounded-lg bg-[#0D211B] border border-[#10B981]/40 flex items-center gap-1.5">
-            <ArrowUpCircle className="w-4 h-4 text-[#10B981]" />
+          <div className="min-h-[36px] px-2.5 py-1 bg-[#081A18] border border-[#10B981]/40 flex items-center gap-1.5 whitespace-nowrap">
+            <ArrowUpCircle className="w-4 h-4 text-[#1DF59C] shrink-0" />
             <span className="font-mono-tabular text-xs font-black text-white tabular-nums">
               {rup.toLocaleString()}
             </span>
-            <span className="hidden sm:inline font-mono-tabular text-[10px] font-bold text-[#6EE7B7] uppercase">
+            <span className="hidden sm:inline font-mono-tabular text-[10px] font-bold text-[#1DF59C] uppercase">
               RUP
             </span>
           </div>
 
-          <div className="min-h-[38px] px-3 py-1 rounded-lg bg-[#1A1320] border border-rose-400/45 flex items-center gap-1.5">
-            <Gem className="w-4 h-4 text-rose-400" />
+          <div className="min-h-[36px] px-2.5 py-1 bg-[#16101B] border border-rose-400/45 flex items-center gap-1.5 whitespace-nowrap">
+            <Gem className="w-3.5 h-3.5 text-rose-400 shrink-0" />
             <span className="font-mono-tabular text-xs font-black text-white tabular-nums">
               {club.gems.toLocaleString()}
             </span>
@@ -169,9 +164,9 @@ export const StoreView: React.FC<StoreViewProps> = ({
           <button
             type="button"
             onClick={onOpenDraft}
-            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#F5D27A] hover:brightness-105 text-[#1B1203] font-display text-sm font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[36px] px-3.5 py-1 bg-gradient-to-r from-[#F5D27A] to-[#EAB308] hover:brightness-105 text-[#1B1203] font-display text-sm font-black italic uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Ticket className="w-4 h-4" />
+            <Ticket className="w-4 h-4 shrink-0" />
             Use Drafts
           </button>
 

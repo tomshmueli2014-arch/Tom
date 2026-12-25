@@ -17,16 +17,23 @@ html {
 }
 
 :root {
-  --app-bg: #07090e;
-  --app-surface: #0f1623;
-  --app-surface-alt: #152033;
-  --app-accent: #c8ff29;
-  --app-accent-fg: #07090e;
-  --app-secondary: #00e072;
+  --app-bg: #050b10;
+  --app-surface: #0a131a;
+  --app-surface-alt: #0f1d27;
+  --app-header-bg: rgba(6, 12, 17, 0.94);
+  --app-hero-overlay: linear-gradient(150deg, rgba(7, 12, 16, 0.52) 0%, rgba(14, 12, 8, 0.42) 45%, rgba(5, 9, 13, 0.92) 100%);
+  --app-card-bg: rgba(9, 22, 34, 0.9);
+  --app-accent: #1df59c;
+  --app-accent-volt: #c8ff29;
+  --app-accent-gold: #f5d27a;
+  --app-accent-cyan: #38bdf8;
+  --app-accent-danger: #ff2e4c;
+  --app-accent-fg: #03120b;
+  --app-secondary: #1df59c;
   --app-border: rgba(255, 255, 255, 0.12);
   --app-text: #f8fafc;
   --app-muted: #94a3b8;
-  --app-glow: rgba(200, 255, 41, 0.22);
+  --app-glow: rgba(29, 245, 156, 0.28);
 }
 
 html,
@@ -37,7 +44,7 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: var(--app-bg, #07090e);
+  background-color: var(--app-bg, #050b10);
   color: var(--app-text, #f8fafc);
   font-family: var(--font-sans);
 }
@@ -64,9 +71,119 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* FC Mobile 26 Shared Design Primitives — fully theme-aware! */
+.fc-shell-bg {
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  background-image:
+    radial-gradient(ellipse at 18% 20%, var(--app-glow), transparent 52%),
+    radial-gradient(ellipse at 86% 14%, rgba(56, 189, 248, 0.11), transparent 48%),
+    linear-gradient(155deg, var(--app-bg) 0%, var(--app-surface) 52%, var(--app-bg) 100%);
+}
+
+.fc-diagonal-slash {
+  background-image: linear-gradient(
+    114deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.04) 30%,
+    rgba(255, 255, 255, 0.04) 39%,
+    transparent 39%,
+    transparent 62%,
+    var(--app-glow) 62%,
+    var(--app-glow) 68%,
+    transparent 68%
+  );
+}
+
+.fc-header-bar {
+  background: var(--app-header-bg);
+  border-bottom: 1px solid var(--app-border);
+  color: var(--app-text);
+}
+
+.fc-panel {
+  background-color: var(--app-surface);
+  border: 1px solid var(--app-border);
+  color: var(--app-text);
+}
+
+.fc-panel-elevated {
+  background: linear-gradient(160deg, var(--app-surface) 0%, var(--app-surface-alt) 100%);
+  border: 1px solid var(--app-border);
+  color: var(--app-text);
+}
+
+.fc-muted-text {
+  color: var(--app-muted);
+}
+
+/* Crisp light-mode typography overrides so Daylight Stadium / Skyline Blue / Sunlit Pitch shine! */
+[data-theme-mode="light"] .fc-shell-bg {
+  background-image:
+    radial-gradient(ellipse at 18% 18%, var(--app-glow), transparent 56%),
+    radial-gradient(ellipse at 85% 12%, rgba(56, 189, 248, 0.16), transparent 48%),
+    linear-gradient(160deg, var(--app-bg) 0%, var(--app-surface) 60%, var(--app-surface-alt) 100%);
+}
+
+[data-theme-mode="light"] .fc-theme-surface {
+  background-color: var(--app-card-bg) !important;
+  border-color: var(--app-border) !important;
+  color: var(--app-text) !important;
+}
+
+[data-theme-mode="light"] .fc-theme-surface .text-white {
+  color: var(--app-text) !important;
+}
+
+[data-theme-mode="light"] .fc-theme-surface .text-slate-300,
+[data-theme-mode="light"] .fc-theme-surface .text-slate-400 {
+  color: var(--app-muted) !important;
+}
+
+.fc-crest-clip {
+  clip-path: polygon(14% 0%, 100% 0%, 86% 100%, 0% 100%);
+}
+
+.fc-shield-clip {
+  clip-path: polygon(50% 0%, 94% 12%, 94% 72%, 50% 100%, 6% 72%, 6% 12%);
+}
+
+.fc-btn-primary {
+  background: linear-gradient(135deg, #1df59c 0%, #c8ff29 100%);
+  color: #03120b;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  box-shadow: 0 8px 24px rgba(29, 245, 156, 0.25);
+}
+
+.fc-btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.fc-tab-active {
+  position: relative;
+  color: #1df59c;
+  background: linear-gradient(180deg, rgba(29, 245, 156, 0.14) 0%, rgba(29, 245, 156, 0.02) 100%);
+}
+
+.fc-tab-active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #1df59c;
+  box-shadow: 0 0 12px rgba(29, 245, 156, 0.85);
+}
+
 [data-gamepad-active="true"] button:focus,
 [data-gamepad-active="true"] select:focus {
-  outline: 2.5px solid #c8ff29;
+  outline: 2.5px solid #1df59c;
   outline-offset: 2px;
-  box-shadow: 0 0 18px rgba(200, 255, 41, 0.45);
+  box-shadow: 0 0 18px rgba(29, 245, 156, 0.45);
 }
+
