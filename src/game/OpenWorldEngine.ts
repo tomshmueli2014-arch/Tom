@@ -718,12 +718,13 @@ export class OpenWorldEngine {
     this.stadiumInterior = buildWalkInStadiumInterior(
       this.playerProfile.appearance.jerseyPrimary,
       this.playerProfile.appearance.jerseySecondary,
+      this.playerProfile,
     );
     this.scene.add(this.stadiumInterior.group);
 
-    // 7 Talking Story NPCs across Palm Bay & inside Legends Arena
+    // 7 Talking Story NPCs across Palm Bay & inside Legends Arena (real rigged 3D humanoid models!)
     this.storyNpcs = STORY_NPCS.map((def) => {
-      const vis = buildStoryNpcVisual(def);
+      const vis = buildStoryNpcVisual(def, this.playerProfile);
       this.scene.add(vis.root);
       return vis;
     });
@@ -1104,17 +1105,40 @@ export class OpenWorldEngine {
       }
     };
 
-    // 1. Load real Mixamo player + ONLY the player's own face scan
+    // 1. Load real Mixamo player + real 3D face scans for Player, Rival, all 7 Story NPCs & 3 Stadium Teammates!
     await safeRun('player', async () => {
       const tpl = await this.assetLoader.loadUploadedPlayerTemplate();
       if (this.disposed) return;
       this.playerTemplate = tpl;
       const playerHeadKey = resolvePlayerHeadKey(this.playerProfile);
-      const heads = await this.assetLoader.loadHeadTemplates([playerHeadKey]);
+      const headKeys = Array.from(
+        new Set([
+          playerHeadKey,
+          ...this.storyNpcs.map((n) => n.def.headVariant),
+          ...this.stadiumInterior.teammates.map((tm) => tm.headVariant),
+          STREET_RIVALS[this.activeRivalIdx].headVariant,
+        ]),
+      );
+      const heads = await this.assetLoader.loadHeadTemplates(headKeys);
       if (this.disposed) return;
       this.headTemplates = heads;
       if (tpl) {
         this.playerRig.attachUploadedGlb(tpl.scene, tpl.animations, heads, false);
+        await this.waitMs(25);
+        if (this.disposed) return;
+        if (this.rivalRig) {
+          this.rivalRig.attachUploadedGlb(tpl.scene, tpl.animations, heads, false);
+        }
+        for (const npc of this.storyNpcs) {
+          if (this.disposed) return;
+          npc.rig.attachUploadedGlb(tpl.scene, tpl.animations, heads, false);
+          await this.waitMs(20);
+        }
+        for (const tm of this.stadiumInterior.teammates) {
+          if (this.disposed) return;
+          tm.rig.attachUploadedGlb(tpl.scene, tpl.animations, heads, false);
+          await this.waitMs(20);
+        }
       }
     });
     await this.waitMs(220);
@@ -2398,30 +2422,28 @@ export class OpenWorldEngine {
         item.turntable.scale.setScalar(scale);
       }
     }
-    // Animate Story NPCs (bobbing quest gem, gentle wave, bright pulse on active chapter NPC)
+    // Animate Story NPCs (real Mixamo skeletal idle, bobbing quest gem, bright pulse on active chapter NPC)
     const obj = getStoryObjective(this.worldState);
     for (let i = 0; i < this.storyNpcs.length; i++) {
       const n = this.storyNpcs[i];
       const isQuest = n.def.id === obj.targetNpcId;
-      n.marker.position.y = 2.35 + Math.sin(this.elapsed * (isQuest ? 4.2 : 2.1) + i) * 0.14;
+      n.marker.position.y = 2.42 + Math.sin(this.elapsed * (isQuest ? 4.2 : 2.1) + i) * 0.14;
       n.marker.rotation.y += dt * (isQuest ? 2.4 : 1.0);
       n.marker.scale.setScalar(isQuest ? 1.35 : 0.72);
       n.ringMat.opacity = isQuest ? 0.78 + Math.sin(this.elapsed * 3.8) * 0.2 : 0.38;
-      n.rightArm.rotation.x = Math.sin(this.elapsed * 1.8 + i) * 0.12;
-      n.leftArm.rotation.x = -Math.sin(this.elapsed * 1.8 + i) * 0.1;
+      n.rig.updateAnimation(dt, 0, 'idle');
     }
-    // Animate Stadium training teammates jogging open rondo routes
+    // Animate Stadium training teammates jogging open rondo routes with real running animation
     for (const tm of this.stadiumInterior.teammates) {
       const nx = tm.baseX + Math.cos(this.elapsed * 0.55 + tm.phase) * 5.2;
       const nz = tm.baseZ + Math.sin(this.elapsed * 0.48 + tm.phase) * 4.5;
       const dx = nx - tm.pos.x;
       const dz = nz - tm.pos.z;
+      const spd = dt > 0.0001 ? Math.hypot(dx, dz) / dt : 0;
       tm.pos.set(nx, 0, nz);
       tm.root.position.copy(tm.pos);
       if (Math.hypot(dx, dz) > 0.001) tm.root.rotation.y = Math.atan2(dx, dz);
-      const swing = Math.sin(this.elapsed * 7.5 + tm.phase) * 0.45;
-      tm.leftLeg.rotation.x = swing;
-      tm.rightLeg.rotation.x = -swing;
+      tm.rig.updateAnimation(dt, spd, spd > 0.4 ? 'run' : 'idle');
     }
     const pulse = 0.72 + Math.sin(this.elapsed * 3.0) * 0.28;
     if (this.stadiumHaloMat) this.stadiumHaloMat.color.setRGB(0.11 * pulse, 0.96 * pulse, 0.62 * pulse);
@@ -3386,6 +3408,8 @@ export class OpenWorldEngine {
     this.resizeObserver?.disconnect();
     this.playerRig.dispose();
     this.rivalRig?.dispose();
+    for (const npc of this.storyNpcs) npc.rig.dispose();
+    for (const tm of this.stadiumInterior.teammates) tm.rig.dispose();
     this.oceanShader.dispose();
     this.skyDome.dispose();
     disposeSharedFoliage();

@@ -20,6 +20,7 @@ export interface StoryNpcDef {
   pantsHex: string;
   skinHex: string;
   hairHex: string;
+  headVariant: NonNullable<import('./types').PlayerProfile['appearance']['headVariant']>;
   greetingTag: string;
 }
 
@@ -120,6 +121,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     pantsHex: '#1e293b',
     skinHex: '#c9936e',
     hairHex: '#1c1917',
+    headVariant: 'head_youth_2',
     greetingTag: 'Contract & Story',
   },
   {
@@ -133,6 +135,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     pantsHex: '#0f172a',
     skinHex: '#d4a37f',
     hairHex: '#475569',
+    headVariant: 'head_maldini',
     greetingTag: 'Training & Tactics',
   },
   {
@@ -145,6 +148,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     pantsHex: '#111827',
     skinHex: '#b97f5b',
     hairHex: '#09090b',
+    headVariant: 'head_latino_1',
     greetingTag: 'Street Legend',
   },
   {
@@ -157,6 +161,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     pantsHex: '#27272a',
     skinHex: '#8d5b3e',
     hairHex: '#0a0a0a',
+    headVariant: 'head_afro_1',
     greetingTag: 'Dealership Lot',
   },
   {
@@ -169,6 +174,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     pantsHex: '#334155',
     skinHex: '#e3bfa5',
     hairHex: '#0f172a',
+    headVariant: 'head_youth_1',
     greetingTag: 'Style & Press',
   },
   {
@@ -181,6 +187,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     pantsHex: '#e2e8f0',
     skinHex: '#d7a98c',
     hairHex: '#451a03',
+    headVariant: 'head_euro_1',
     greetingTag: 'Homes & Luxury',
   },
   {
@@ -193,6 +200,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     pantsHex: '#1e3a8a',
     skinHex: '#b88360',
     hairHex: '#334155',
+    headVariant: 'head_latino_2',
     greetingTag: 'Harbor & Yachts',
   },
 ];

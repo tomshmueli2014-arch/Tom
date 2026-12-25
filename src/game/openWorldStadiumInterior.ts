@@ -8,6 +8,8 @@ import {
   StoryNpcDef,
 } from './openWorldStory';
 import { StreetGoalNetRef } from './openWorldModels';
+import { PlayerRig } from './PlayerModel';
+import { PlayerProfile } from './types';
 
 export interface WalkInStadiumRefs {
   group: THREE.Group;
@@ -25,8 +27,8 @@ export interface WalkInStadiumRefs {
   matchArchPos: { x: number; z: number };
   teammates: Array<{
     root: THREE.Group;
-    leftLeg: THREE.Mesh;
-    rightLeg: THREE.Mesh;
+    rig: PlayerRig;
+    headVariant: NonNullable<PlayerProfile['appearance']['headVariant']>;
     baseX: number;
     baseZ: number;
     phase: number;
@@ -38,10 +40,9 @@ export interface WalkInStadiumRefs {
 export interface StoryNpcVisual {
   def: StoryNpcDef;
   root: THREE.Group;
+  rig: PlayerRig;
   marker: THREE.Group;
   ringMat: THREE.MeshBasicMaterial;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
 }
 
 function makeBannerTexture(title: string, subtitle: string, accent: string, bg = '#07111e'): THREE.CanvasTexture {
@@ -189,7 +190,11 @@ function makeMowedPitchTexture(): THREE.CanvasTexture {
   return t;
 }
 
-export function buildWalkInStadiumInterior(clubPrimaryHex: string, clubSecondaryHex: string): WalkInStadiumRefs {
+export function buildWalkInStadiumInterior(
+  clubPrimaryHex: string,
+  clubSecondaryHex: string,
+  baseProfile: PlayerProfile,
+): WalkInStadiumRefs {
   const group = new THREE.Group();
   const cx = STADIUM_INTERIOR_CENTER.x;
   const cz = STADIUM_INTERIOR_CENTER.z;
@@ -311,40 +316,55 @@ export function buildWalkInStadiumInterior(clubPrimaryHex: string, clubSecondary
   matchRing.position.set(STADIUM_MATCH_ARCH_POS.x + 1.5, 0.06, STADIUM_MATCH_ARCH_POS.z);
   group.add(matchArch, matchSign, matchRing);
 
-  // 3 Live Club Teammates jogging & calling for passes on the training pitch!
-  const tmCoords = [
-    { x: cx - 9, z: cz - 11, phase: 0.0 },
-    { x: cx + 9, z: cz - 9, phase: 2.1 },
-    { x: cx - 4, z: cz + 12, phase: 4.2 },
+  // 3 Live Club Teammates using REAL 3D rigged PlayerRig humanoid models!
+  const tmCoords: Array<{
+    x: number;
+    z: number;
+    phase: number;
+    name: string;
+    number: number;
+    headVariant: NonNullable<PlayerProfile['appearance']['headVariant']>;
+    skinHex: string;
+  }> = [
+    { x: cx - 9, z: cz - 11, phase: 0.0, name: 'Lucas', number: 8, headVariant: 'head_pedri', skinHex: '#e0b899' },
+    { x: cx + 9, z: cz - 9, phase: 2.1, name: 'Antoine', number: 7, headVariant: 'head_griezmann', skinHex: '#e8c4a8' },
+    { x: cx - 4, z: cz + 12, phase: 4.2, name: 'Kofi', number: 14, headVariant: 'head_afro_2', skinHex: '#8d5b3e' },
   ];
   const teammates = tmCoords.map((tc) => {
     const tRoot = new THREE.Group();
     tRoot.position.set(tc.x, 0, tc.z);
-    const bodyMat = new THREE.MeshStandardMaterial({ color: clubPrimaryHex, roughness: 0.55 });
-    const shortsMat = new THREE.MeshStandardMaterial({ color: clubSecondaryHex, roughness: 0.65 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4a37f, roughness: 0.6 });
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.26), bodyMat);
-    torso.position.y = 1.24;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), skinMat);
-    head.position.y = 1.72;
-    const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.25), shortsMat);
-    shorts.position.y = 0.85;
-    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.66, 0.14), skinMat);
-    leftLeg.position.set(-0.12, 0.42, 0);
-    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.66, 0.14), skinMat);
-    rightLeg.position.set(0.12, 0.42, 0);
+    const tmProfile: PlayerProfile = {
+      ...baseProfile,
+      id: `tm_${tc.number}` as PlayerProfile['id'],
+      name: tc.name,
+      shirtName: tc.name.toUpperCase(),
+      number: tc.number,
+      appearance: {
+        ...baseProfile.appearance,
+        headVariant: tc.headVariant,
+        skinHex: tc.skinHex,
+        jerseyPrimary: clubPrimaryHex,
+        jerseySecondary: clubSecondaryHex,
+        jerseyAccent: '#ffffff',
+        shortsHex: clubSecondaryHex,
+        socksHex: clubPrimaryHex,
+      },
+    };
+    const rig = new PlayerRig(tmProfile);
+    rig.setActiveIndicator(false);
+    rig.setNameplateVisible(false);
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.55, 0.72, 20),
+      new THREE.RingGeometry(0.58, 0.76, 24),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }),
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.04;
-    tRoot.add(torso, head, shorts, leftLeg, rightLeg, ring);
+    tRoot.add(rig.joints.root, ring);
     group.add(tRoot);
     return {
       root: tRoot,
-      leftLeg,
-      rightLeg,
+      rig,
+      headVariant: tc.headVariant,
       baseX: tc.x,
       baseZ: tc.z,
       phase: tc.phase,
@@ -371,64 +391,57 @@ export function buildWalkInStadiumInterior(clubPrimaryHex: string, clubSecondary
   };
 }
 
-export function buildStoryNpcVisual(def: StoryNpcDef): StoryNpcVisual {
+export function buildStoryNpcVisual(def: StoryNpcDef, baseProfile: PlayerProfile): StoryNpcVisual {
   const root = new THREE.Group();
   root.position.set(def.pos.x, 0, def.pos.z);
   root.rotation.y = def.pos.yaw;
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: def.skinHex, roughness: 0.6 });
-  const jerseyMat = new THREE.MeshStandardMaterial({ color: def.jerseyHex, roughness: 0.52 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: def.pantsHex, roughness: 0.66 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: def.hairHex, roughness: 0.75 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
-
-  // Ground contact shadow + talk radius ring
+  // Ground talk radius ring
   const ringMat = new THREE.MeshBasicMaterial({
     color: def.accentHex,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.58,
     depthWrite: false,
   });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.16, 28), ringMat);
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.05;
 
-  // Stylized articulate character body
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.72, 0.16), pantsMat);
-  leftLeg.position.set(-0.12, 0.4, 0);
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.72, 0.16), pantsMat);
-  rightLeg.position.set(0.12, 0.4, 0);
-  const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.24), shoeMat);
-  lShoe.position.set(-0.12, 0.045, 0.04);
-  const rShoe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.24), shoeMat);
-  rShoe.position.set(0.12, 0.045, 0.04);
+  // Real rigged 3D humanoid model (upgrades to full Mixamo GLB + real sculpted head scan!)
+  const npcProfile: PlayerProfile = {
+    ...baseProfile,
+    id: `npc_${def.id}` as PlayerProfile['id'],
+    name: def.name,
+    shirtName: def.name.split(' ')[0].toUpperCase(),
+    number: 10,
+    appearance: {
+      ...baseProfile.appearance,
+      headVariant: def.headVariant,
+      skinHex: def.skinHex,
+      hairHex: def.hairHex,
+      jerseyPrimary: def.jerseyHex,
+      jerseySecondary: def.accentHex,
+      jerseyAccent: def.accentHex,
+      kitPattern: 'solid',
+      shortsHex: def.pantsHex,
+      socksHex: def.pantsHex,
+      bootsHex: '#111827',
+    },
+  };
+  const rig = new PlayerRig(npcProfile);
+  rig.setActiveIndicator(false);
+  rig.setNameplateVisible(false);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.26), jerseyMat);
-  torso.position.y = 1.08;
-  torso.castShadow = true;
-
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.13), jerseyMat);
-  leftArm.position.set(-0.31, 1.1, 0);
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.13), jerseyMat);
-  rightArm.position.set(0.31, 1.1, 0);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.175, 14, 14), skinMat);
-  head.position.y = 1.62;
-  head.castShadow = true;
-
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
-  hair.position.set(0, 1.65, -0.02);
-
-  // Floating bobbing story diamond / ! quest marker above NPC
+  // Floating bobbing story diamond marker above NPC
   const marker = new THREE.Group();
-  marker.position.y = 2.38;
+  marker.position.y = 2.42;
   const gem = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.22, 0),
     new THREE.MeshBasicMaterial({ color: def.accentHex }),
   );
   marker.add(gem);
 
-  root.add(ring, leftLeg, rightLeg, lShoe, rShoe, torso, leftArm, rightArm, head, hair, marker);
-  return { def, root, marker, ringMat, leftArm, rightArm };
+  root.add(ring, rig.joints.root, marker);
+  return { def, root, rig, marker, ringMat };
 }
